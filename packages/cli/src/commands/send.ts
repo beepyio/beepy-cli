@@ -3,10 +3,14 @@ import type { BodyType, KeyInfo, PostCreate, PostWriteResult, Priority, Tone } f
 import { withRetries } from "../core/api.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
+  checkChannel,
+  checkCollapseKey,
+  checkEvent,
   checkUrl,
   chooseChannel,
   composeMessage,
   expiresInSeconds,
+  droppedTags,
   idempotencyKey,
   isUuid,
   MAX_INPUT_BYTES,
@@ -18,6 +22,7 @@ import { clean, fitLine } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Role } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
+import { offlineChannel, printDryRun } from "./dry-run.js";
 import {
   allChannels,
   collect,
@@ -51,6 +56,7 @@ interface SendOptions {
   readonly body?: string;
   readonly bodyType?: BodyType;
   readonly idempotencyKey?: string;
+  readonly dryRun?: boolean;
 }
 
 /** The request body: only the fields that were given. */
@@ -115,6 +121,9 @@ async function send(
   args: { title: string | undefined; text: string | undefined },
   o: SendOptions,
 ): Promise<ExitCode> {
+  if (o.channel !== undefined) checkChannel(o.channel);
+  if (o.event !== undefined) checkEvent(o.event);
+  if (o.collapseKey !== undefined) checkCollapseKey(o.collapseKey);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
   const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
   const key = idempotencyKey(o.idempotencyKey);
@@ -122,6 +131,23 @@ async function send(
   const textFromStdin = o.body !== "-" && args.text === undefined && rt.stdinIsPiped;
   const stdin = textFromStdin ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
   const message = composeMessage(args.title, args.text, stdin);
+  const extra = {
+    ...(url === undefined ? {} : { url }),
+    ...(expiresIn === undefined ? {} : { expiresIn }),
+    ...(body === undefined ? {} : { body }),
+  };
+
+  if (o.dryRun === true) {
+    const { channelId } = offlineChannel(o.channel);
+    return printDryRun(rt, out, {
+      method: "POST",
+      path: "/v1/posts",
+      idempotencyKey: key,
+      body: postBody(message.title, message.text, channelId, o, extra),
+      channel: o.channel,
+      ignoredTags: droppedTags(o.tag ?? []),
+    });
+  }
 
   const api = await signedInApi(rt, scope, {
     not_found: messages.errors.hints.send_not_found,
@@ -132,11 +158,7 @@ async function send(
   const info: KeyInfo | null =
     out.json && byId ? null : await withRetries(rt, () => api.getKey(), onRetry);
   const choice = await chooseChannel(info, o.channel, () => allChannels(rt, api, onRetry));
-  const request = postBody(message.title, message.text, choice.channelId, o, {
-    ...(url === undefined ? {} : { url }),
-    ...(expiresIn === undefined ? {} : { expiresIn }),
-    ...(body === undefined ? {} : { body }),
-  });
+  const request = postBody(message.title, message.text, choice.channelId, o, extra);
   const { data: post, replayed } = await withRetries(
     rt,
     () => api.createPost(request, key),
@@ -172,6 +194,7 @@ export const registerSend: RegisterCommand = (program, ctx) => {
     .option("--body <source>", t.options.body)
     .addOption(new Option("--body-type <type>", t.options.bodyType).choices(BODY_TYPES))
     .option("--idempotency-key <key>", t.options.idempotencyKey)
+    .option("--dry-run", messages.dryRun.option)
     .addHelpText("after", t.examples)
     .action(
       async (

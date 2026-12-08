@@ -233,6 +233,17 @@ command runs anyway (--strict makes a successful command exit 1 then).
       notStarted: (why: string) => `Could not start: ${why}.`,
     },
   },
+  dryRun: {
+    option:
+      "Check the input and print the request instead of sending it (no key or network needed)",
+    header: "Dry run: nothing was sent.",
+    noKey: "none (no key here: beepy login or BEEPY_API_KEY)",
+    channelByName: (name: string) =>
+      `The channel "${name}" is looked up by its name when this is sent.`,
+    channelImplied: "Without --channel: the key's only channel (more channels need --channel).",
+    thenWait: (call: string, wait: string) => `Then ${call} until the answer comes, up to ${wait}.`,
+    thenRunEnd: (call: string) => `The command is not run; at its end: ${call}.`,
+  },
   format: {
     /** Dates and times: 24-hour clock, day before month. */
     locale: "en-GB",
@@ -340,6 +351,12 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `--run-key takes 1 to 128 of A-Z a-z 0-9 . _ : / - (not a UUID), not "${value}".`,
     tail_invalid: (value: string) =>
       `--tail takes a number of lines from 1 to 1000, not "${value}".`,
+    title_too_long: (count: string) => `The title has ${count} characters; it takes up to 200.`,
+    text_too_long: (count: string) => `The text has ${count} characters; it takes up to 1000.`,
+    text_too_long_hint: 'Longer text fits in the body: beepy send "<title>" --body @file.',
+    event_invalid: "--event takes up to 64 characters.",
+    collapse_key_invalid: "--collapse-key takes up to 128 characters.",
+    channel_name_invalid: "--channel takes a channel id, or a name of 1 to 60 characters.",
     options: "Options:",
     fieldError: (field: string, message: string) => `${field}: ${message}`,
     hints: {

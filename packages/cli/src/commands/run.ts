@@ -5,7 +5,7 @@ import type { KeyInfo, Priority, Run, RunEnd, RunStart } from "@beepyio/sdk";
 import { withRetries, type Api } from "../core/api.js";
 import { ApiError, CliError, NetworkError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { checkUrl, chooseChannel, isUuid } from "../core/post-input.js";
+import { checkChannel, checkUrl, chooseChannel, isUuid } from "../core/post-input.js";
 import {
   checkRunKey,
   checkRunTitle,
@@ -21,10 +21,11 @@ import { clean, fitLine } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import { duration } from "../ui/time.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
+import { offlineChannel, printDryRun } from "./dry-run.js";
 import { allChannels, PRIORITIES, signedIn, whereText } from "./post-shared.js";
 import { problemJson } from "./render.js";
 
-const t = messages.run;
+const t = { ...messages.run, dryRunEnd: messages.dryRun.thenRunEnd };
 
 /** How long the command waits for the start call at most; after that it starts anyway and the line comes later. */
 const HEAD_START_MS = 2_000;
@@ -49,6 +50,7 @@ interface RunOptions {
   readonly url?: string;
   readonly channel?: string;
   readonly strict?: boolean;
+  readonly dryRun?: boolean;
 }
 
 /** The start call's outcome: the run and where it went, or why there is none. It never throws. */
@@ -301,15 +303,29 @@ async function runCommand(
   const runKey = o.runKey === undefined ? newRunKey() : checkRunKey(o.runKey);
   const tailCount = o.tail === undefined ? null : tailLines(o.tail);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
-  const report = reporter(out, title);
-
-  let apiKey: string | null = null;
+  if (o.channel !== undefined) checkChannel(o.channel);
   const request: Omit<RunStart, "channel_id"> = {
     run_key: runKey,
     title,
     ...(url === undefined ? {} : { url }),
     ...(o.priority === undefined ? {} : { priority: o.priority }),
   };
+
+  if (o.dryRun === true) {
+    const { channelId } = offlineChannel(o.channel);
+    return printDryRun(rt, out, {
+      method: "POST",
+      path: "/v1/runs",
+      idempotencyKey: randomUUID(),
+      body: { ...request, ...(channelId === undefined ? {} : { channel_id: channelId }) },
+      channel: o.channel,
+      later: { method: "POST", path: "/v1/runs/{run_id}/end", note: t.dryRunEnd },
+    });
+  }
+
+  const report = reporter(out, title);
+
+  let apiKey: string | null = null;
   const stopHeartbeat = new AbortController();
   const starting = startRun(rt, scope, request, o, out.json, (key) => {
     apiKey = key;
@@ -373,6 +389,7 @@ export const registerRun: RegisterCommand = (program, ctx) => {
     .addOption(new Option("--priority <level>", messages.send.options.priority).choices(PRIORITIES))
     .option("--url <https url>", messages.send.options.url)
     .option("--strict", t.options.strict)
+    .option("--dry-run", messages.dryRun.option)
     .addHelpText("after", t.examples)
     .action(async (argv: [string, ...string[]], _opts: RunOptions, cmd: Command) => {
       await runAction(ctx, cmd, (out, scope) =>

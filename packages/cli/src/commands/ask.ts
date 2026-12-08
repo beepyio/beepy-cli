@@ -5,9 +5,11 @@ import { buildQuestion, checkKind, checkRef, testOutcome, waitSeconds } from "..
 import { askExitCode, chosenOptions, waitForAnswer, type WaitResult } from "../core/ask-wait.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
+  checkChannel,
   checkUrl,
   chooseChannel,
   composeMessage,
+  droppedTags,
   expiresInSeconds,
   idempotencyKey,
   isUuid,
@@ -21,6 +23,7 @@ import { animates, startSpinner } from "../ui/spinner.js";
 import type { Role, Style, SymbolName } from "../ui/style.js";
 import { clock, duration, minutesLeft, timeOfDay } from "../ui/time.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
+import { offlineChannel, printDryRun } from "./dry-run.js";
 import {
   allChannels,
   collect,
@@ -52,6 +55,7 @@ interface AskOptions {
   readonly channel?: string;
   readonly idempotencyKey?: string;
   readonly testAnswer?: string;
+  readonly dryRun?: boolean;
 }
 
 /**
@@ -243,6 +247,7 @@ async function ask(
   args: { title: string | undefined; text: string | undefined },
   o: AskOptions,
 ): Promise<ExitCode> {
+  if (o.channel !== undefined) checkChannel(o.channel);
   const confirm = o.confirm === true;
   const question = buildQuestion(
     { confirm, options: o.option ?? [], allowText: o.allowText === true },
@@ -258,6 +263,33 @@ async function ask(
   const stdin =
     args.text === undefined && rt.stdinIsPiped ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
   const message = composeMessage(args.title, args.text, stdin);
+  const extra = {
+    ...(url === undefined ? {} : { url }),
+    ...(expiresIn === undefined ? {} : { expiresIn }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(ref === undefined ? {} : { ref }),
+  };
+
+  if (o.dryRun === true) {
+    const { channelId } = offlineChannel(o.channel);
+    return printDryRun(rt, out, {
+      method: "POST",
+      path: "/v1/asks",
+      idempotencyKey: key,
+      body: askBody(message, question, channelId, o, extra, test),
+      channel: o.channel,
+      ignoredTags: droppedTags(o.tag ?? []),
+      ...(waitS === null
+        ? {}
+        : {
+            later: {
+              method: "GET",
+              path: "/v1/asks/{ask_id}/wait",
+              note: (call: string) => messages.dryRun.thenWait(call, duration(waitS)),
+            },
+          }),
+    });
+  }
 
   const api = await signedInApi(rt, scope, {
     not_found: messages.errors.hints.ask_not_found,
@@ -269,19 +301,7 @@ async function ask(
   const info: KeyInfo | null =
     out.json && byId ? null : await withRetries(rt, () => api.getKey(), onRetry);
   const choice = await chooseChannel(info, o.channel, () => allChannels(rt, api, onRetry));
-  const request = askBody(
-    message,
-    question,
-    choice.channelId,
-    o,
-    {
-      ...(url === undefined ? {} : { url }),
-      ...(expiresIn === undefined ? {} : { expiresIn }),
-      ...(kind === undefined ? {} : { kind }),
-      ...(ref === undefined ? {} : { ref }),
-    },
-    test,
-  );
+  const request = askBody(message, question, choice.channelId, o, extra, test);
   const { data: created, replayed } = await withRetries(
     rt,
     () => api.createAsk(request, key),
@@ -336,6 +356,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .option("--url <https url>", messages.send.options.url)
     .option("--idempotency-key <key>", messages.send.options.idempotencyKey)
     .option("--test-answer <answer>", t.options.testAnswer)
+    .option("--dry-run", messages.dryRun.option)
     .addHelpText("after", t.examples)
     .action(
       async (
