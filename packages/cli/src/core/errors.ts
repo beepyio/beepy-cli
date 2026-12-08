@@ -32,7 +32,12 @@ export type CliErrorCode =
   | "test_answer_invalid"
   | "run_title_invalid"
   | "run_key_invalid"
-  | "tail_invalid";
+  | "tail_invalid"
+  | "title_too_long"
+  | "text_too_long"
+  | "event_invalid"
+  | "collapse_key_invalid"
+  | "channel_name_invalid";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -58,6 +63,11 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "run_title_invalid",
   "run_key_invalid",
   "tail_invalid",
+  "title_too_long",
+  "text_too_long",
+  "event_invalid",
+  "collapse_key_invalid",
+  "channel_name_invalid",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */

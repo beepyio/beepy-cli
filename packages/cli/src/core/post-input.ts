@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
-import type { Channel, KeyInfo } from "@beepyio/sdk";
+import type { Channel, IgnoredTag, KeyInfo } from "@beepyio/sdk";
 import { CliError } from "./errors.js";
 import type { Runtime } from "./runtime.js";
 
@@ -12,6 +12,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
+
+/** Limits of public.v1 (PostCreate, AskCreate, Channel), checked here so a wrong value exits 64 before any call. */
+const MAX_TITLE = 200;
+const MAX_TEXT = 1_000;
+const MAX_EVENT = 64;
+const MAX_COLLAPSE_KEY = 128;
+const MAX_CHANNEL_NAME = 60;
+const MAX_TAGS = 5;
+/** A tag the API keeps: 1–32 of `a-z 0-9 . _ -`, starting with a letter or digit (after trimming and lower-casing). */
+const TAG = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+
+const length = (text: string) => Array.from(text).length;
 
 export interface Message {
   readonly title: string;
@@ -41,12 +53,57 @@ export function composeMessage(
     const [first = "", ...rest] = lines((stdin ?? "").replace(/^\s*\n/, ""));
     const title = first.trim();
     if (title === "") throw new CliError("title_missing");
-    return { title, text: joinText([rest.join("\n")]) };
+    return checkMessage({ title, text: joinText([rest.join("\n")]) });
   }
   const [first = "", ...rest] = lines(titleArg);
   const title = first.trim();
   if (title === "") throw new CliError("title_missing");
-  return { title, text: joinText([rest.join("\n"), textArg, stdin]) };
+  return checkMessage({ title, text: joinText([rest.join("\n"), textArg, stdin]) });
+}
+
+/** Title 1–200 and text up to 1000 characters, as the API takes them. */
+function checkMessage(message: Message): Message {
+  const title = length(message.title);
+  if (title > MAX_TITLE) throw new CliError("title_too_long", String(title));
+  const text = message.text === undefined ? 0 : length(message.text);
+  if (text > MAX_TEXT) throw new CliError("text_too_long", String(text));
+  return message;
+}
+
+export function checkEvent(value: string): string {
+  if (length(value) > MAX_EVENT) throw new CliError("event_invalid");
+  return value;
+}
+
+export function checkCollapseKey(value: string): string {
+  if (length(value) > MAX_COLLAPSE_KEY) throw new CliError("collapse_key_invalid");
+  return value;
+}
+
+/** `--channel`: a channel id, or a name of 1–60 characters. */
+export function checkChannel(value: string): string {
+  const trimmed = value.trim();
+  if (!isUuid(trimmed) && (trimmed === "" || length(trimmed) > MAX_CHANNEL_NAME)) {
+    throw new CliError("channel_name_invalid");
+  }
+  return value;
+}
+
+/**
+ * The tags the API will drop, by its own rules: not of the form, or past the first 5 (after trimming, lower-casing and
+ * leaving out repeats). It drops them and still takes the post; the channel's 30-day tag cap is known only to the server.
+ */
+export function droppedTags(tags: readonly string[]): IgnoredTag[] {
+  const dropped: IgnoredTag[] = [];
+  const kept = new Set<string>();
+  for (const raw of tags) {
+    const tag = raw.trim().toLowerCase();
+    if (!TAG.test(tag)) dropped.push({ tag: raw.slice(0, 64), reason: "invalid" });
+    else if (kept.has(tag)) continue;
+    else if (kept.size >= MAX_TAGS) dropped.push({ tag: raw.slice(0, 64), reason: "too_many" });
+    else kept.add(tag);
+  }
+  return dropped;
 }
 
 /** Reads a file, refusing one larger than {@link MAX_INPUT_BYTES}. */

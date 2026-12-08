@@ -1,5 +1,6 @@
 import {
   createBeepyClient,
+  SDK_VERSION,
   type Ask,
   type AskCreate,
   type ChannelPage,
@@ -18,6 +19,9 @@ import { CLI_VERSION } from "./version.js";
 
 /** Product token in front of the SDK's own. */
 export const USER_AGENT = `beepy-cli/${CLI_VERSION}`;
+
+/** The whole User-Agent the client sends: this token, then the SDK's (`--dry-run` shows it). */
+export const CLIENT_USER_AGENT = `${USER_AGENT} beepy-sdk-ts/${SDK_VERSION}`;
 
 const TIMEOUT_MS = 15_000;
 

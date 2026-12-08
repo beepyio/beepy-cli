@@ -131,6 +131,10 @@ beepy run --title "Nightly backup" --tail 20 -- ./backup.sh
 - `--channel`, `--priority` and `--url` map to the fields of `POST /v1/runs`. `--run-key <key>` names the run; a run still running with the same key is continued instead of starting a second card (by default every call gets its own key).
 - With `--json`, beepy prints one JSON object per event on stderr (`started`, then `finished`, `failed` or `cancelled`) and leaves stdout to the command. With a test key, the card is marked `TEST` and nothing is delivered.
 
+### Dry run
+
+`--dry-run` on `send`, `resolve`, `ask` and `run` checks the input on your computer and prints the request it would send (method, URL, headers with the key masked, body; with `--json` as one JSON object) instead of sending it. It needs no key and no network, exits 0 when the input is valid and 64 when it is not, and `beepy run --dry-run` does not run the command. It cannot see what only the server knows (which channels the key reaches, a channel's name, plan limits); a test key checks those without delivering anything.
+
 ### Exit codes
 
 Exit codes are stable: a code never changes its meaning.

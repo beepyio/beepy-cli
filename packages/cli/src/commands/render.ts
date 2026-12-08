@@ -120,6 +120,7 @@ const CLI_HINTS: Partial<Record<CliError["code"], string>> = {
   title_missing: t.errors.title_missing_hint,
   channel_needs_id: t.errors.channel_needs_id_hint,
   wait_invalid: t.errors.wait_invalid_hint,
+  text_too_long: t.errors.text_too_long_hint,
 };
 
 /** What the names under an error are: the channels a key reaches, or the option keys of an ask. */
