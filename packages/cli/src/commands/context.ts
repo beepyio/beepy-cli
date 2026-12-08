@@ -1,0 +1,42 @@
+import type { Command } from "commander";
+import type { ExitCode } from "../core/exit-codes.js";
+import type { Runtime } from "../core/runtime.js";
+import type { Io } from "../ui/io.js";
+import { createOutput, type Output } from "../ui/output.js";
+import { renderError, type KeyInUse } from "./render.js";
+
+/** What every command gets: the streams, the machine, and the exit code it ends with. */
+export interface Context {
+  readonly io: Io;
+  readonly rt: Runtime;
+  exitCode: ExitCode;
+}
+
+/** Adds one command to the program. Every file in this folder exports one; the list grows command by command. */
+export type RegisterCommand = (program: Command, ctx: Context) => void;
+
+/** Per run: the key a command is using, so an error can say which key the API refused. */
+export interface Scope {
+  key: KeyInUse | null;
+}
+
+/** Runs a command body with its output; any error becomes the error screen and its exit code. */
+export async function runAction(
+  ctx: Context,
+  cmd: Command,
+  body: (out: Output, scope: Scope) => Promise<ExitCode>,
+): Promise<void> {
+  const globals = cmd.optsWithGlobals<{ json?: boolean; color?: boolean }>();
+  const out = createOutput(ctx.io, {
+    json: globals.json === true,
+    noColor: globals.color === false,
+    env: ctx.rt.env,
+    platform: ctx.rt.platform,
+  });
+  const scope: Scope = { key: null };
+  try {
+    ctx.exitCode = await body(out, scope);
+  } catch (error) {
+    ctx.exitCode = renderError(out, error, scope.key);
+  }
+}

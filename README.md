@@ -72,7 +72,36 @@ beepy send "Deploy finished" --tone success
 | `beepy run -- <command>`            | Run a command, report success or failure, keep its exit code                       |
 | `beepy status`                      | Check the connection and the account                                               |
 
-Every command supports `--json` for scripts and `--help` for details. Exit codes are stable and documented.
+Every command supports `--json` for scripts (one JSON object on stdout, no colour) and `--help` for details.
+
+### Signing in
+
+`beepy login` opens the browser, shows a matching code in the terminal and on the consent page, and keeps the API key it receives on this computer: in the macOS Keychain, in the Secret Service keyring on Linux (`secret-tool`), otherwise in a file only you can read (`~/.config/beepy/credentials.json`, `%APPDATA%\beepy` on Windows). `beepy logout` revokes that key and removes it.
+
+On a server, use a key made in the web panel: set `BEEPY_API_KEY`, or store it once with `beepy login --with-key < key.txt`. `BEEPY_API_KEY` always wins over a stored key. The CLI never prints a key, only its prefix and last four characters.
+
+| Variable           | Use                                                              |
+| ------------------ | ---------------------------------------------------------------- |
+| `BEEPY_API_KEY`    | API key to use; wins over a stored key                           |
+| `BEEPY_API_URL`    | Another API address (`https://` only; `http://` for `localhost`) |
+| `BEEPY_CONFIG_DIR` | Folder for the CLI's own files                                   |
+| `NO_COLOR`         | No colour at all ([no-color.org](https://no-color.org))          |
+| `FORCE_COLOR`      | Colour even when the output is not a terminal                    |
+
+### Exit codes
+
+Exit codes are stable: a code never changes its meaning.
+
+| Code | Meaning                                                                |
+| ---- | ---------------------------------------------------------------------- |
+| 0    | Done                                                                   |
+| 1    | Error: not signed in, key refused, API not reachable, sign-in denied … |
+| 2    | `ask`: the ask expired without an answer                               |
+| 3    | `ask`: the ask was cancelled                                           |
+| 4    | `ask --wait`: the wait ended and the ask is still open                 |
+| 5    | `ask`: denied                                                          |
+| 64   | Usage error: unknown command or option, invalid value                  |
+| 75   | Paused by Beepy for a while; try again later                           |
 
 <!-- Full command reference links here once the docs site is live. -->
 

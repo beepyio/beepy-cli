@@ -1,17 +1,22 @@
 import { Command, CommanderError } from "commander";
-import { commands } from "./commands/index.js";
+import { commands, type Context } from "./commands/index.js";
 import { ExitCode } from "./core/exit-codes.js";
+import { processRuntime, type Runtime } from "./core/runtime.js";
 import { CLI_VERSION } from "./core/version.js";
 import { messages } from "./i18n/index.js";
 import type { Io } from "./ui/io.js";
 
 /** The `beepy` program with its global options and every command. */
-export function createProgram(io: Io): Command {
+export function createProgram(ctx: Context): Command {
+  const { io } = ctx;
   const program = new Command("beepy")
     .description(messages.program.description)
     .version(CLI_VERSION, "-v, --version", messages.options.version)
     .helpOption("-h, --help", messages.options.help)
     .helpCommand("help [command]", messages.commands.help)
+    .option("--json", messages.options.json)
+    .option("--no-color", messages.options.noColor)
+    .configureHelp({ showGlobalOptions: true })
     .showHelpAfterError()
     .exitOverride()
     .configureOutput({
@@ -23,18 +28,26 @@ export function createProgram(io: Io): Command {
       },
     });
   for (const register of commands) {
-    register(program);
+    register(program, ctx);
+  }
+  for (const command of program.commands) {
+    command.exitOverride().showHelpAfterError();
   }
   return program;
 }
 
 /** Runs the CLI with the arguments after the program name and returns the exit code. */
-export async function run(argv: readonly string[], io: Io): Promise<ExitCode> {
-  const program = createProgram(io);
+export async function run(
+  argv: readonly string[],
+  io: Io,
+  rt: Runtime = processRuntime(),
+): Promise<ExitCode> {
+  const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
+  const program = createProgram(ctx);
   const args = argv.length === 0 ? ["--help"] : [...argv];
   try {
     await program.parseAsync(args, { from: "user" });
-    return ExitCode.Ok;
+    return ctx.exitCode;
   } catch (error) {
     if (error instanceof CommanderError) {
       return error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;

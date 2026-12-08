@@ -1,6 +1,15 @@
-import type { Command } from "commander";
+import type { RegisterCommand } from "./context.js";
+import { registerLogin } from "./login.js";
+import { registerLogout } from "./logout.js";
+import { registerStatus } from "./status.js";
+import { registerWhoami } from "./whoami.js";
 
-/** Adds one command to the program. Every file in this folder exports one; the list grows command by command. */
-export type RegisterCommand = (program: Command) => void;
+export type { Context, RegisterCommand } from "./context.js";
 
-export const commands: readonly RegisterCommand[] = [];
+/** Every command, in the order of `beepy --help`. */
+export const commands: readonly RegisterCommand[] = [
+  registerLogin,
+  registerLogout,
+  registerWhoami,
+  registerStatus,
+];
