@@ -1,0 +1,49 @@
+{
+  "name": "beepy-cli-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workspace for the Beepy CLI and the Beepy TypeScript SDK",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/sdk",
+    "packages/cli"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude",
+    "format:check": "prettier --check . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "generate": "npm run generate -w @beepyio/sdk",
+    "audit": "npm audit --audit-level=high",
+    "secrets": "gitleaks git --no-banner --redact .",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm run coverage && npm run build && npm run audit"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.7",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  },
+  "prettier": {
+    "printWidth": 100,
+    "endOfLine": "lf"
+  }
+}

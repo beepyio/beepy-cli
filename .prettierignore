@@ -1,0 +1,6 @@
+dist/
+coverage/
+package-lock.json
+packages/sdk/openapi/
+packages/sdk/src/generated/
+.github/assets/
