@@ -29,7 +29,10 @@ export type CliErrorCode =
   | "wait_invalid"
   | "kind_invalid"
   | "ref_invalid"
-  | "test_answer_invalid";
+  | "test_answer_invalid"
+  | "run_title_invalid"
+  | "run_key_invalid"
+  | "tail_invalid";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -52,6 +55,9 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "kind_invalid",
   "ref_invalid",
   "test_answer_invalid",
+  "run_title_invalid",
+  "run_key_invalid",
+  "tail_invalid",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */

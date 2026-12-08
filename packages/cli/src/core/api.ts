@@ -8,6 +8,9 @@ import {
   type PostCreate,
   type PostWriteResult,
   type Problem,
+  type Run,
+  type RunEnd,
+  type RunStart,
 } from "@beepyio/sdk";
 import { ApiError, NetworkError } from "./errors.js";
 import type { Runtime } from "./runtime.js";
@@ -40,6 +43,11 @@ export interface Api {
   /** Held by the server while the ask is young; `signal` ends it early (the wait's deadline, Ctrl-C). */
   waitForAsk(askId: string, signal: AbortSignal): Promise<WaitAnswer>;
   getAsk(askId: string): Promise<Ask>;
+  /** `200` (a running run with this key) counts as `replayed`. */
+  startRun(run: RunStart, idempotencyKey: string): Promise<Written<Run>>;
+  /** An empty body is a heartbeat: it keeps the run from going stale. */
+  heartbeatRun(runId: string): Promise<void>;
+  endRun(runId: string, end: RunEnd, idempotencyKey: string): Promise<Run>;
 }
 
 function isProblem(body: unknown): body is Problem {
@@ -164,6 +172,37 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
       const { data, response } = await call(baseUrl, () =>
         client.GET("/v1/asks/{ask_id}", {
           params: { path: { ask_id: askId } },
+          signal: signal(),
+        }),
+      );
+      if (data === undefined) throw toApiError(response, null);
+      return data;
+    },
+    async startRun(run, idempotencyKey) {
+      const { data, response } = await call(baseUrl, () =>
+        client.POST("/v1/runs", {
+          body: run,
+          params: { header: { "Idempotency-Key": idempotencyKey } },
+          signal: signal(),
+        }),
+      );
+      if (data === undefined) throw toApiError(response, null);
+      return { data, replayed: response.status === 200 || isReplayed(response) };
+    },
+    async heartbeatRun(runId) {
+      await call(baseUrl, () =>
+        client.PATCH("/v1/runs/{run}", {
+          params: { path: { run: runId } },
+          body: {},
+          signal: signal(),
+        }),
+      );
+    },
+    async endRun(runId, end, idempotencyKey) {
+      const { data, response } = await call(baseUrl, () =>
+        client.POST("/v1/runs/{run}/end", {
+          body: end,
+          params: { path: { run: runId }, header: { "Idempotency-Key": idempotencyKey } },
           signal: signal(),
         }),
       );

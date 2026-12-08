@@ -22,18 +22,27 @@ export const collect = (value: string, previous: readonly string[] | undefined) 
   value,
 ];
 
+/** The API with the key in use, and the key itself; the scope learns the key and the command's error advice. */
+export async function signedIn(
+  rt: Runtime,
+  scope: Scope,
+  hints: Readonly<Record<string, string>>,
+): Promise<{ readonly api: Api; readonly apiKey: string }> {
+  const apiUrl = resolveApiUrl(rt.env);
+  const key = await resolveKey(rt, apiUrl);
+  if (key === null) throw new CliError("not_signed_in");
+  scope.key = keyInUse(rt, key.key, key.source);
+  scope.hints = hints;
+  return { api: createApi(rt, apiUrl, key.key), apiKey: key.key };
+}
+
 /** The API with the key in use; the scope learns the key and the command's error advice. */
 export async function signedInApi(
   rt: Runtime,
   scope: Scope,
   hints: Readonly<Record<string, string>>,
 ): Promise<Api> {
-  const apiUrl = resolveApiUrl(rt.env);
-  const key = await resolveKey(rt, apiUrl);
-  if (key === null) throw new CliError("not_signed_in");
-  scope.key = keyInUse(rt, key.key, key.source);
-  scope.hints = hints;
-  return createApi(rt, apiUrl, key.key);
+  return (await signedIn(rt, scope, hints)).api;
 }
 
 /** One warning line on stderr before each new try of a call. */

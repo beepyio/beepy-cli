@@ -57,7 +57,8 @@ export function reachText(
   return names.length <= 3 ? names.join(", ") : t.reach.many(String(names.length));
 }
 
-function problemJson(error: unknown): Record<string, unknown> {
+/** An error as the Problem object `--json` prints. */
+export function problemJson(error: unknown): Record<string, unknown> {
   if (error instanceof ApiError) {
     if (error.problem !== null) return error.problem;
     return {

@@ -41,7 +41,7 @@ export async function run(
   argv: readonly string[],
   io: Io,
   rt: Runtime = processRuntime(),
-): Promise<ExitCode> {
+): Promise<number> {
   const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
   const program = createProgram(ctx);
   const args = argv.length === 0 ? ["--help"] : [...argv];
