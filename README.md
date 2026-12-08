@@ -19,5 +19,5 @@ _Coming with the first release._
 
 ## License
 
-The code is released under the MIT License (file added with the first release).
-The Beepy name and logos are trademarks of Beepy and are not covered by the code licence.
+The code is released under the [MIT License](LICENSE). Copyright (c) 2026 Joystery LTD.
+The Beepy name and logos are trademarks of Joystery LTD and are not covered by the code licence.
