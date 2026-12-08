@@ -125,7 +125,7 @@ export default defineConfig(
   ...cliLayers,
   sdkRuntime,
   {
-    files: ["packages/sdk/scripts/**/*.ts"],
+    files: ["packages/sdk/scripts/**/*.ts", "scripts/**/*.ts"],
     rules: { "no-console": "off" },
   },
   {

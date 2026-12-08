@@ -42,6 +42,8 @@ _Available with the first release._
 
 Every release ships SHA-256 checksums, and npm packages are published from GitHub Actions with [provenance](https://docs.npmjs.com/generating-provenance-statements). Prefer to read the install script before running it? Download it, read it, then run it.
 
+The install script puts the single-file `beepy` program (no Node.js needed) in `~/.local/bin` without `sudo`, after checking its SHA-256 against the release's `SHA256SUMS`. `BEEPY_VERSION=1.2.3` picks a version and `BEEPY_INSTALL_DIR` another folder. Programs are built for macOS (Apple silicon, Intel) and Linux (x64, arm64, glibc); on Alpine and other musl systems, and on Windows, use npm.
+
 ## Quick start
 
 ```sh
@@ -157,7 +159,7 @@ Exit codes are stable: a code never changes its meaning.
 
 ## Privacy
 
-The CLI sends no telemetry. It talks only to the Beepy API, and, at most once a day in an interactive terminal, checks whether a newer version exists (turn this off with `BEEPY_NO_UPDATE_CHECK=1`; it is always off in CI).
+The CLI sends no telemetry. It talks only to the Beepy API, and, at most once a day in an interactive terminal, checks whether a newer version exists by reading this repository's public release list on GitHub (Beepy does not see that request). When there is one, it prints one line with the update command for how you installed it. Turn this off with `BEEPY_NO_UPDATE_CHECK=1`; it is always off in CI and with `--json`.
 
 ## Security
 

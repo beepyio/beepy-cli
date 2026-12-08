@@ -103,6 +103,9 @@ export function fakeRuntime(
     nodeVersion: "22.12.0",
     homedir: dir,
     hostname: "dana-mbp.local",
+    execPath: "/usr/local/bin/node",
+    scriptPath: "/usr/local/lib/node_modules/@beepyio/cli/dist/bin/beepy.js",
+    compiled: false,
     stdinIsTTY: true,
     stdinIsPiped: false,
     fetch: async (request) => {

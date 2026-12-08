@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { fstatSync } from "node:fs";
+import { fstatSync, realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { CliError } from "./errors.js";
 
@@ -31,10 +31,16 @@ export interface Runtime {
   readonly nodeVersion: string;
   readonly homedir: string;
   readonly hostname: string;
+  /** The running program (Node, or the single-file beepy program), symlinks resolved. */
+  readonly execPath: string;
+  /** The script Node runs (symlinks resolved); "" for the single-file program. */
+  readonly scriptPath: string;
+  /** True in the single-file program built with Bun, false under Node. */
+  readonly compiled: boolean;
   readonly stdinIsTTY: boolean;
   /** stdin is a pipe, a file or a socket: something was handed in. False for a terminal, `/dev/null` and a closed stdin. */
   readonly stdinIsPiped: boolean;
-  /** The only way to the network: calls to the Beepy API the user points at. */
+  /** The only way to the network: calls to the Beepy API the user points at, and the daily "new version" check. */
   fetch(request: Request): Promise<Response>;
   /** Runs a program without a shell. Rejects (code `ENOENT`) when the program does not exist. */
   exec(file: string, args: readonly string[], input?: string): Promise<ExecResult>;
@@ -244,7 +250,23 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function realpath(path: string | undefined): string {
+  if (path === undefined || path === "") return "";
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The Bun single-file program runs its bundled code from a virtual folder (`/$bunfs/…`, `B:/~BUN/…` on Windows). */
+function isCompiled(): boolean {
+  const script = process.argv[1] ?? "";
+  return "bun" in process.versions && (script.startsWith("/$bunfs/") || script.includes("~BUN"));
+}
+
 export function processRuntime(): Runtime {
+  const compiled = isCompiled();
   return {
     env: process.env,
     platform: process.platform,
@@ -252,6 +274,9 @@ export function processRuntime(): Runtime {
     nodeVersion: process.versions.node,
     homedir: homedir(),
     hostname: hostname(),
+    execPath: realpath(process.execPath),
+    scriptPath: compiled ? "" : realpath(process.argv[1]),
+    compiled,
     stdinIsTTY: process.stdin.isTTY,
     stdinIsPiped: stdinIsPiped(),
     fetch: (request) => fetch(request),

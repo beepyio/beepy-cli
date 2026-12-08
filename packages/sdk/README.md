@@ -5,7 +5,7 @@ exists (Node.js 22+, Bun, Deno, edge runtimes) and is generated from the publish
 answer is typed.
 
 > [!NOTE]
-> In development and not published yet; the interface may change before the first release.
+> Pre-release: the interface may change before 1.0.
 
 ```ts
 import { createBeepyClient } from "@beepyio/sdk";

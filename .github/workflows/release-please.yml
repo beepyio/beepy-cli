@@ -1,0 +1,29 @@
+name: Release PR
+
+# Opens or updates the Release PR: the next version and the CHANGELOG, from the Conventional Commits on main.
+# For now it runs only when started by hand, and it never tags or makes a GitHub Release (skip-github-release). Letting a merged
+# Release PR tag a release is a separate, reviewed change (see RELEASING.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-pr:
+    name: Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "bump-minor-pre-major": true,
+  "prerelease": true,
+  "versioning": "prerelease",
+  "prerelease-type": "beta",
+  "pull-request-title-pattern": "chore: release ${version}",
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "deps", "section": "Dependencies" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
+    { "type": "chore", "section": "Miscellaneous", "hidden": true },
+    { "type": "refactor", "section": "Code refactoring", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "build", "section": "Build system", "hidden": true },
+    { "type": "ci", "section": "Continuous integration", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "beepy-cli",
+      "changelog-path": "CHANGELOG.md",
+      "release-as": "0.1.0-beta.1",
+      "extra-files": [
+        { "type": "json", "path": "packages/cli/package.json", "jsonpath": "$.version" },
+        {
+          "type": "json",
+          "path": "packages/cli/package.json",
+          "jsonpath": "$.dependencies['@beepyio/sdk']"
+        },
+        { "type": "json", "path": "packages/sdk/package.json", "jsonpath": "$.version" },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['packages/cli'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['packages/cli'].dependencies['@beepyio/sdk']"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['packages/sdk'].version"
+        },
+        { "type": "generic", "path": "packages/cli/src/core/version.ts" },
+        { "type": "generic", "path": "packages/sdk/src/version.ts" }
+      ]
+    }
+  }
+}
