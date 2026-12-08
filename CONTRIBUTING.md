@@ -1,0 +1,87 @@
+# Contributing
+
+Thanks for helping to improve the Beepy CLI and the TypeScript SDK. The project is in development: the first release is not out
+yet, and larger changes are easier to agree on in an issue before a pull request.
+
+By contributing you agree that your contribution is licensed under the [MIT License](LICENSE) of this repository, and that you
+follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems go through the [security policy](SECURITY.md), never an issue.
+
+## Setup
+
+You need Node.js 22.18 or later (24 recommended) and npm.
+
+```sh
+git clone https://github.com/beepyio/beepy-cli.git
+cd beepy-cli
+npm ci
+npm run build
+node packages/cli/dist/bin/beepy.js --help
+```
+
+## Scripts
+
+| Script              | What it does                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| `npm run check`     | Everything CI checks: lint, format, types, tests with coverage, build, audit               |
+| `npm run lint`      | ESLint (typescript-eslint strict, type-checked) including the import rules below           |
+| `npm run format`    | Prettier; `npm run format:check` only checks                                               |
+| `npm run typecheck` | TypeScript in every package                                                                |
+| `npm test`          | Vitest; `npm run coverage` adds the coverage report (80 % minimum)                         |
+| `npm run build`     | Compiles `packages/*/src` to `dist/`                                                       |
+| `npm run generate`  | Regenerates the SDK types from `packages/sdk/openapi/public.v1.yaml`                       |
+| `npm run secrets`   | Scans the git history for secrets (needs [gitleaks](https://github.com/gitleaks/gitleaks)) |
+
+## Layout
+
+```
+packages/
+  sdk/                    @beepyio/sdk: typed client for the Beepy public API
+    openapi/              the published API contract (a copy, never edited by hand)
+    scripts/              contract sync and its guard
+    src/generated/        types generated from the contract (never edited by hand)
+    src/                  client, version, public entry (index.ts)
+  cli/                    @beepyio/cli: the `beepy` command
+    src/bin/              process boundary: arguments, output streams, exit code
+    src/program.ts        the command-line program and its global options
+    src/commands/         one file per command
+    src/core/             configuration, credentials, API access, exit codes (no terminal output, no text)
+    src/ui/               terminal output: colours, symbols, JSON
+    src/i18n/             every text the user sees, by key
+```
+
+Imports go one way, and ESLint enforces it: `bin → program → commands → core | ui | i18n`.
+
+- `core/` never imports `commands/`, `ui/`, `i18n/`, `program.ts` or the argument parser, so it stays free of terminal code and text.
+- `ui/` and `i18n/` never import `core/` or `commands/`; they render or hold what they are given.
+- Only `core/` creates the API client; other folders import SDK types with `import type`.
+- The SDK uses web APIs only (`fetch`, `URL`, `Request`): no Node.js built-ins, so it runs in Node.js, Bun, Deno and edge runtimes.
+
+## The API contract and the SDK
+
+The SDK types are generated from the published contract of the Beepy public API, never written by hand. To update them:
+
+```sh
+npm run openapi:sync -w @beepyio/sdk -- <path or https URL of the published public.v1.yaml>
+npm run generate
+```
+
+The sync refuses a file that still holds comments or internal notes. CI fails when the generated types do not match the contract.
+
+## Code
+
+- TypeScript `strict`, no `any`; small functions with one job; comments say why, not what.
+- Every behaviour change has a test (Vitest, next to the package in `test/`).
+- Every text the user sees comes from `packages/cli/src/i18n/`; dates and numbers are formatted for the user's locale.
+- Exit codes and `--json` output are a public contract: never renumber a code or rename a field.
+- No telemetry. The CLI talks only to the Beepy API address it is configured for (and, at most once a day in an interactive
+  terminal, checks for a newer version).
+- API keys are never printed in full, logged or written into tests and fixtures. Use made-up keys such as `bpy_test_example`.
+- A new dependency needs a reason in the pull request: what it does, its licence and its size. Fewer is better.
+
+## Commits and pull requests
+
+- Branch from `main`: `feat/<topic>` or `fix/<topic>`.
+- Open a pull request against `main`. CI must be green and a maintainer reviews it. Pull requests are squash-merged.
+- The pull request title becomes the commit on `main`, so it follows [Conventional Commits](https://www.conventionalcommits.org/):
+  `feat(cli): add beepy send`, `fix(sdk): keep the base URL path`, `docs: explain exit codes`. Scopes: `cli`, `sdk`, `deps`.
+- Releases are cut by the maintainers from `main`.
