@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
+import { fstatSync } from "node:fs";
 import { homedir, hostname } from "node:os";
+import { CliError } from "./errors.js";
 
 export interface ExecResult {
   readonly code: number;
@@ -16,14 +18,18 @@ export interface Runtime {
   readonly homedir: string;
   readonly hostname: string;
   readonly stdinIsTTY: boolean;
+  /** stdin is a pipe, a file or a socket: something was handed in. False for a terminal, `/dev/null` and a closed stdin. */
+  readonly stdinIsPiped: boolean;
   /** The only way to the network: calls to the Beepy API the user points at. */
   fetch(request: Request): Promise<Response>;
   /** Runs a program without a shell. Rejects (code `ENOENT`) when the program does not exist. */
   exec(file: string, args: readonly string[], input?: string): Promise<ExecResult>;
   /** Opens a URL in the default browser; false when no opener could be started. */
   openUrl(url: string): Promise<boolean>;
-  readStdin(): Promise<string>;
+  /** Reads stdin to its end; with `maxBytes`, stops and fails with `input_too_large` past that size. */
+  readStdin(maxBytes?: number): Promise<string>;
   now(): number;
+  sleep(ms: number): Promise<void>;
 }
 
 const EXEC_TIMEOUT_MS = 60_000;
@@ -67,12 +73,30 @@ function openUrl(url: string): Promise<boolean> {
   });
 }
 
-async function readStdin(): Promise<string> {
+async function readStdin(maxBytes = Number.POSITIVE_INFINITY): Promise<string> {
   const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of process.stdin) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += buffer.length;
+    if (size > maxBytes) {
+      process.stdin.destroy();
+      throw new CliError("input_too_large", String(maxBytes));
+    }
+    chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/** A pipe, a file or a socket on fd 0; never a terminal or `/dev/null` (`NUL`), so a script without input never waits. */
+function stdinIsPiped(): boolean {
+  if (process.stdin.isTTY) return false;
+  try {
+    const stat = fstatSync(0);
+    return stat.isFIFO() || stat.isFile() || stat.isSocket();
+  } catch {
+    return false;
+  }
 }
 
 export function processRuntime(): Runtime {
@@ -84,10 +108,15 @@ export function processRuntime(): Runtime {
     homedir: homedir(),
     hostname: hostname(),
     stdinIsTTY: process.stdin.isTTY,
+    stdinIsPiped: stdinIsPiped(),
     fetch: (request) => fetch(request),
     exec,
     openUrl,
     readStdin,
     now: () => Date.now(),
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }),
   };
 }

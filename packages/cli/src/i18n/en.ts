@@ -18,6 +18,8 @@ export const en = {
     logout: "Sign out: revoke the key beepy login made and remove it from this computer",
     whoami: "Show the workspace, key and channels in use",
     status: "Check the connection to Beepy and the key in use",
+    send: "Send a post: a title, then text (read from stdin when piped)",
+    resolve: "Mark a post as resolved",
   },
   login: {
     options: {
@@ -77,6 +79,70 @@ export const en = {
         .filter((part) => part !== null)
         .join(", "),
   },
+  send: {
+    args: {
+      title: "First line of the post; left out, the first line of stdin",
+      text: "Text under the title; left out and piped, stdin",
+    },
+    options: {
+      channel: "Channel to send to, by name or id (needed when the key reaches more than one)",
+      priority: "How the push arrives; low is silent",
+      tone: "What the post means, shown as an icon and a colour",
+      tag: "Label for the post; repeat for more (up to 5)",
+      url: "Link the post opens (https only)",
+      event: "Free label for the kind of event, such as deploy.finished",
+      collapseKey: "Update the open post with this key instead of sending a new one",
+      expiresIn: "How long the push may still be delivered: 90s, 30m, 4h, 7d",
+      body: "Data shown in the post's viewer: - for stdin, @file, or the value itself",
+      bodyType: "How the viewer shows the body; json when it parses, else text",
+      idempotencyKey: "Send this key so a repeated run does not send twice (kept 24 h)",
+    },
+    examples: `
+Examples:
+  beepy send "Backup done"
+  beepy send "Deploy finished" "web is live" --tone success
+  df -h | beepy send "Disk report" --channel Ops
+  beepy send "Build failed" --body @build.log --body-type log
+`,
+    sent: (title: string, channel: string) => `Sent "${title}" to ${channel}`,
+    updated: (title: string, channel: string, revision: string) =>
+      `Updated "${title}" in ${channel}, revision ${revision}`,
+    unchanged: (title: string, channel: string) => `Already up to date: "${title}" in ${channel}`,
+    duplicate: (title: string, channel: string) =>
+      `Not sent again: "${title}" went to ${channel} less than a minute ago`,
+    replayed: (title: string, channel: string) =>
+      `Already sent "${title}" to ${channel} with this idempotency key`,
+    channelById: (id: string) => `channel ${id}`,
+    post: (id: string) => `Post ${id}`,
+    testKey: "Test key: nothing is delivered.",
+    tagDropped: (tag: string, why: string) => `Tag "${tag}" left out: ${why}.`,
+    tagReasons: {
+      invalid: "a tag takes a-z 0-9 . _ - only, up to 32",
+      too_many: "a post takes at most 5 tags",
+      channel_tag_cap: "the channel has all the tags it may have for 30 days",
+    } as Readonly<Record<string, string>>,
+    tagReasonOther: "the API did not take it",
+    tagNotText: "(not text)",
+  },
+  resolve: {
+    args: {
+      post: "The post id that beepy send printed",
+    },
+    resolved: (title: string) => `Resolved "${title}"`,
+    resolvedBy: (name: string) => `resolved by ${name}`,
+  },
+  tones: {
+    info: "info",
+    success: "success",
+    warning: "warning",
+    error: "error",
+  } as Readonly<Record<string, string>>,
+  retry: {
+    unreachable: "The API did not answer",
+    busy: (status: string) => `The API answered ${status}`,
+    again: (reason: string, seconds: string, next: string, max: string) =>
+      `${reason}; trying again in ${seconds}s (try ${next} of ${max}).`,
+  },
   status: {
     api: "API",
     signedIn: "Signed in",
@@ -125,8 +191,7 @@ export const en = {
     not_signed_in: "Not signed in.",
     not_signed_in_hint: "Run beepy login, or set BEEPY_API_KEY.",
     api_url_invalid: "BEEPY_API_URL is not a usable address.",
-    api_url_insecure:
-      "BEEPY_API_URL must use https (http only for this computer: 127.0.0.1, ::1, localhost).",
+    api_url_insecure: "BEEPY_API_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
     key_invalid_format: "That does not look like a Beepy API key (bpy_…).",
     key_stdin_required: "Pipe the key in: beepy login --with-key < key.txt",
     login_needs_browser: "beepy login needs a browser on this computer.",
@@ -134,6 +199,30 @@ export const en = {
     login_timeout: "No approval in 10 minutes. Run beepy login again.",
     login_listener_failed: "Could not open a local address for the browser to come back to.",
     key_store_failed: "Could not store the key on this computer.",
+    title_missing: "The post needs a title.",
+    title_missing_hint: 'Run beepy send "<title>", or pipe text in (its first line is the title).',
+    channel_required: "This key reaches several channels: choose one with --channel <name or id>.",
+    channel_not_found: (name: string) => `This key reaches no channel named "${name}".`,
+    channel_ambiguous: (name: string) =>
+      `More than one channel is named "${name}": pass its id with --channel.`,
+    channel_needs_id: "This key reaches all API channels and may not list them.",
+    channel_needs_id_hint: "Pass the channel id from the web panel with --channel.",
+    channels: "Channels:",
+    post_id_invalid: (value: string) =>
+      `"${value}" is not a post id (beepy send prints the id of each post).`,
+    url_invalid: (value: string) => `--url needs an https address, not "${value}".`,
+    expires_in_invalid: (value: string) =>
+      `--expires-in takes 1m to 7d, such as 30m, 4h or 2d, not "${value}".`,
+    idempotency_key_invalid: "--idempotency-key takes 1 to 255 visible characters, no spaces.",
+    input_too_large: "The input is larger than 256 KB, the most a post's body holds.",
+    body_file_unreadable: "Could not read the --body file.",
+    fieldError: (field: string, message: string) => `${field}: ${message}`,
+    hints: {
+      send_not_found: "The channel does not exist, or this key does not reach it.",
+      resolve_not_found:
+        "A key resolves only the posts it sent, unless it may resolve or trash any post.",
+      insufficient_scope: "Change the key's permissions in the web panel, or use another key.",
+    },
     signIn: {
       access_denied: "The sign-in was denied in the browser.",
       invalid_grant: "The sign-in code no longer works. Run beepy login again.",

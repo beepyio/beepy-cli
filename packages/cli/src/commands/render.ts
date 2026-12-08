@@ -6,6 +6,7 @@ import { keyHint } from "../core/key-mask.js";
 import { configDir, type KeySource } from "../core/key-store.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages as t } from "../i18n/index.js";
+import { clean, wrapItems } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Style } from "../ui/style.js";
 
@@ -74,7 +75,13 @@ function problemJson(error: unknown): Record<string, unknown> {
     };
   if (error instanceof SignInError)
     return { code: error.error, title: signInText(error), detail: error.description };
-  if (error instanceof CliError) return { code: error.code, title: cliText(error) };
+  if (error instanceof CliError) {
+    return {
+      code: error.code,
+      title: cliText(error),
+      ...(error.items.length > 0 ? { channels: error.items } : {}),
+    };
+  }
   return { code: "internal_error", title: error instanceof Error ? error.message : String(error) };
 }
 
@@ -92,18 +99,46 @@ function signInText(error: SignInError): string {
 }
 
 function cliText(error: CliError): string {
-  return t.errors[error.code];
+  const text = t.errors[error.code];
+  return typeof text === "function" ? text(clean(error.detail ?? "")) : text;
+}
+
+/** Codes whose detail is already part of the text, or must not be shown (an address may hold a password). */
+function showsDetail(error: CliError): boolean {
+  const text = t.errors[error.code];
+  return (
+    typeof text !== "function" &&
+    error.code !== "api_url_invalid" &&
+    error.code !== "api_url_insecure"
+  );
 }
 
 const CLI_HINTS: Partial<Record<CliError["code"], string>> = {
   not_signed_in: t.errors.not_signed_in_hint,
   login_needs_browser: t.errors.login_needs_browser_hint,
+  title_missing: t.errors.title_missing_hint,
+  channel_needs_id: t.errors.channel_needs_id_hint,
 };
 
-/** The error screen: what happened → which key → what to do → Request ID. Returns the exit code. */
-export function renderError(out: Output, error: unknown, key: KeyInUse | null): ExitCode {
+/** The exit code of an error: 75 for a pause, 64 for a wrong use of the command, else 1. */
+function exitFor(error: unknown): ExitCode {
+  if (error instanceof ApiError && error.problem?.code === "feature_paused") return ExitCode.Paused;
+  if (error instanceof CliError && error.isUsage) return ExitCode.Usage;
+  return ExitCode.Failure;
+}
+
+/**
+ * The error screen: what happened → which key → what to do → Request ID. `hints` adds a command's own advice by problem
+ * code (`not_found` means something else for send and for resolve). Returns the exit code.
+ */
+export function renderError(
+  out: Output,
+  error: unknown,
+  key: KeyInUse | null,
+  hints: Readonly<Record<string, string>> = {},
+): ExitCode {
   const paused = error instanceof ApiError && error.problem?.code === "feature_paused";
-  const exit = paused ? ExitCode.Paused : ExitCode.Failure;
+  const exit = exitFor(error);
   if (out.json) {
     out.data(problemJson(error));
     return exit;
@@ -129,8 +164,13 @@ export function renderError(out: Output, error: unknown, key: KeyInUse | null): 
         more(`${advice} ${s.paint("accent", t.errors.loginCommand)}.`);
       }
     } else {
-      lead(`${p?.title ?? t.errors.apiFailed} ${code}`);
-      if (p?.detail !== undefined) more(p.detail);
+      lead(`${clean(p?.title ?? t.errors.apiFailed)} ${code}`);
+      if (p?.detail !== undefined) more(clean(p.detail));
+      for (const field of (p?.errors ?? []).slice(0, 5)) {
+        more(t.errors.fieldError(clean(field.field), clean(field.message)));
+      }
+      const hint = hints[p?.code ?? ""];
+      if (hint !== undefined) more(hint);
     }
     if (error.requestId !== null) more(s.paint("muted", t.errors.requestId(error.requestId)));
     return exit;
@@ -148,13 +188,13 @@ export function renderError(out: Output, error: unknown, key: KeyInUse | null): 
     lead(cliText(error));
     const hint = CLI_HINTS[error.code];
     if (hint !== undefined) more(hint);
-    if (
-      error.detail !== undefined &&
-      error.code !== "api_url_invalid" &&
-      error.code !== "api_url_insecure"
-    ) {
-      more(s.paint("muted", error.detail));
+    if (error.items.length > 0) {
+      const items = error.items.map(clean);
+      const [first = "", ...rest] = wrapItems(items, out.width - 2 - t.errors.channels.length - 1);
+      more(`${t.errors.channels} ${first}`);
+      for (const line of rest) more(`${" ".repeat(t.errors.channels.length + 1)}${line}`);
     }
+    if (error.detail !== undefined && showsDetail(error)) more(s.paint("muted", error.detail));
     return exit;
   }
   lead(error instanceof Error ? error.message : String(error));

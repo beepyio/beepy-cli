@@ -104,6 +104,7 @@ export function fakeRuntime(
     homedir: dir,
     hostname: "dana-mbp.local",
     stdinIsTTY: true,
+    stdinIsPiped: false,
     fetch: async (request) => {
       requests.push(request.clone());
       return api(request);
@@ -112,6 +113,7 @@ export function fakeRuntime(
     openUrl: () => Promise.resolve(true),
     readStdin: () => Promise.resolve(""),
     now: () => (clock += 42),
+    sleep: () => Promise.resolve(),
     ...over,
     env: { BEEPY_CONFIG_DIR: dir, LANG: "en_US.UTF-8", ...over.env },
   };
