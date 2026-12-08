@@ -1,0 +1,352 @@
+import { Option, type Command } from "commander";
+import type { Ask, AskCreate, AskQuestion, KeyInfo, Priority, Tone } from "@beepyio/sdk";
+import { withRetries } from "../core/api.js";
+import { buildQuestion, checkKind, checkRef, testOutcome, waitSeconds } from "../core/ask-input.js";
+import { askExitCode, chosenOptions, waitForAnswer, type WaitResult } from "../core/ask-wait.js";
+import { ExitCode } from "../core/exit-codes.js";
+import {
+  checkUrl,
+  chooseChannel,
+  composeMessage,
+  expiresInSeconds,
+  idempotencyKey,
+  isUuid,
+  MAX_INPUT_BYTES,
+} from "../core/post-input.js";
+import type { Runtime } from "../core/runtime.js";
+import { messages } from "../i18n/index.js";
+import { clean, fitLine } from "../ui/layout.js";
+import type { Output } from "../ui/output.js";
+import { animates, startSpinner } from "../ui/spinner.js";
+import type { Role, Style, SymbolName } from "../ui/style.js";
+import { clock, duration, minutesLeft, timeOfDay } from "../ui/time.js";
+import { runAction, type RegisterCommand, type Scope } from "./context.js";
+import {
+  allChannels,
+  collect,
+  PRIORITIES,
+  retryNotice,
+  signedInApi,
+  tagWarnings,
+  TONES,
+  whereText,
+} from "./post-shared.js";
+
+const t = messages.ask;
+/** The API's own defaults; the generated request type wants them written out. */
+const DEFAULT_KIND = "other";
+const DEFAULT_EXPIRES_IN_S = 3_600;
+
+interface AskOptions {
+  readonly confirm?: boolean;
+  readonly option?: readonly string[];
+  readonly allowText?: boolean;
+  readonly wait?: true | string;
+  readonly expiresIn?: string;
+  readonly kind?: string;
+  readonly ref?: string;
+  readonly priority?: Priority;
+  readonly tone?: Tone;
+  readonly tag?: readonly string[];
+  readonly url?: string;
+  readonly channel?: string;
+  readonly idempotencyKey?: string;
+  readonly testAnswer?: string;
+}
+
+/**
+ * Where the lines for people go. Without `--wait`, and for `--confirm` (its exit code is the answer), on stdout like
+ * every result. An `--option` / `--allow-text` ask with `--wait` keeps stdout for the answer alone, so
+ * `choice=$(beepy ask … --wait)` works; its lines go to stderr.
+ */
+interface Lines {
+  readonly style: Style;
+  write(text: string): void;
+}
+
+function linesFor(out: Output, onStdout: boolean): Lines {
+  return onStdout
+    ? {
+        style: out.out,
+        write: (text) => {
+          out.line(text);
+        },
+      }
+    : {
+        style: out.err,
+        write: (text) => {
+          out.hint(text);
+        },
+      };
+}
+
+/** The request body: only the fields that were given. */
+function askBody(
+  message: { title: string; text: string | undefined },
+  question: AskQuestion,
+  channelId: string | undefined,
+  o: AskOptions,
+  extra: { url?: string; expiresIn?: number; kind?: string; ref?: string },
+  test: AskCreate["test_outcome"],
+): AskCreate {
+  return {
+    title: message.title,
+    ...(message.text === undefined ? {} : { text: message.text }),
+    questions: [question],
+    ...(channelId === undefined ? {} : { channel_id: channelId }),
+    ...(o.priority === undefined ? {} : { priority: o.priority }),
+    ...(o.tone === undefined ? {} : { tone: o.tone }),
+    ...(o.tag === undefined ? {} : { tags: [...o.tag] }),
+    ...(extra.url === undefined ? {} : { url: extra.url }),
+    expires_in: extra.expiresIn ?? DEFAULT_EXPIRES_IN_S,
+    kind: extra.kind ?? DEFAULT_KIND,
+    ...(extra.ref === undefined ? {} : { ref: extra.ref }),
+    ...(test === undefined ? {} : { test_outcome: test }),
+  };
+}
+
+/** `? Deploy web@main to prod?` and where it went, as the ask is seen while it waits. */
+function header(
+  out: Output,
+  lines: Lines,
+  ask: Ask,
+  where: string,
+  o: { confirm: boolean; replayed: boolean; testAnswer: boolean },
+): void {
+  const s = lines.style;
+  const question = (shown: string) => `${s.paint("accent", "?")} ${shown}`;
+  lines.write(fitLine(question, clean(ask.title), out.width, s.sym("ell")));
+  const sent = (shown: string) =>
+    o.replayed
+      ? `  ${t.replayed(shown)}`
+      : `  ${o.confirm ? t.sentConfirm(shown, s.sym("dot")) : t.sentOpen(shown, s.sym("dot"))}`;
+  lines.write(fitLine(sent, where, out.width, s.sym("ell")));
+  if (ask.dry_run === true) {
+    lines.write(`  ${o.testAnswer ? t.testAnswered(s.sym("dot")) : t.test(s.sym("dot"))}`);
+  }
+}
+
+/** "by Dana Whitfield", "by Sam Lee (stand-in)", "by Beepy (TEST)", or null when the API does not name the person. */
+function answeredBy(ask: Ask): string | null {
+  const answer = ask.answer;
+  if (answer === null) return null;
+  if (answer.source === "test") return t.byTest;
+  const person = answer.answered_by;
+  if (person === null) return null;
+  const name = clean(`${person.first_name} ${person.last_name}`.trim());
+  return answer.answered_as === "stand_in" ? t.byStandIn(name) : t.byPerson(name);
+}
+
+function secondsBetween(from: string, to: string): number {
+  return Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000);
+}
+
+/** The labels of the chosen options, as the person saw them. */
+function chosenLabels(ask: Ask, question: AskQuestion): string[] {
+  const labels = new Map((question.options ?? []).map((o) => [o.key, o.label]));
+  return chosenOptions(ask, question.key).map((key) => clean(labels.get(key) ?? key));
+}
+
+/** The one line that says how the wait ended. */
+function resultLine(
+  rt: Runtime,
+  out: Output,
+  s: Style,
+  result: WaitResult,
+  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode },
+): string {
+  const { ask } = result;
+  const until = () =>
+    timeOfDay(ask.expires_at, rt.now(), {
+      locale: messages.format.locale,
+      timeZone: rt.env.TZ,
+    }) ?? clean(ask.expires_at);
+  const lead = (role: Role, symbol: SymbolName, text: string) =>
+    `${s.paint(role, s.sym(symbol))} ${text}`;
+  switch (result.end) {
+    case "answered": {
+      const by = answeredBy(ask);
+      const after = duration(secondsBetween(ask.created_at, ask.answer?.answered_at ?? ""));
+      if (o.confirm) {
+        return o.exit === ExitCode.Ok
+          ? lead("success", "ok", t.approved(by, after))
+          : lead("error", "err", t.denied(by, after));
+      }
+      const labels = chosenLabels(ask, o.question);
+      const line = (shown: string) =>
+        lead("success", "ok", `${t.answered(by, after)}${shown === "" ? "" : `: ${shown}`}`);
+      return fitLine(line, labels.join(", "), out.width, s.sym("ell"));
+    }
+    case "expired":
+      return lead("warning", "warn", t.expired(until()));
+    case "cancelled":
+      return lead("warning", "warn", t.cancelledBy[ask.cancelled_by ?? ""] ?? t.cancelled);
+    case "open":
+      return lead("warning", "warn", t.noAnswer(duration(o.waitS), until()));
+    case "interrupted":
+      return lead("warning", "warn", t.stopped(until()));
+  }
+}
+
+/** The answer alone on stdout: each chosen option key on its own line, then the text. */
+function printAnswer(out: Output, ask: Ask, question: AskQuestion): void {
+  for (const key of chosenOptions(ask, question.key)) out.line(clean(key));
+  const text = ask.answer?.answers[question.key]?.text;
+  if (text !== undefined && text !== "") out.line(clean(text));
+}
+
+/** Waits with the Morse b and the time left on a terminal; elsewhere one line, then one line a minute. */
+async function waitWithProgress(
+  rt: Runtime,
+  out: Output,
+  run: { api: Awaited<ReturnType<typeof signedInApi>>; ask: Ask; waitS: number },
+): Promise<WaitResult> {
+  const s = out.err;
+  const io = out.io;
+  const moving = animates(io, s);
+  const deadline = rt.now() + run.waitS * 1000;
+  const spinner = moving
+    ? startSpinner(io, s, () => t.waitingFor(clock(deadline - rt.now()), s.sym("dot")))
+    : startSpinner(io, s, t.waitingUpTo(duration(run.waitS), s.sym("ell")));
+  const notice = retryNotice(out);
+  const controller = new AbortController();
+  const off = rt.onInterrupt(() => {
+    controller.abort();
+  });
+  try {
+    return await waitForAnswer(rt, run.api, run.ask, {
+      waitMs: run.waitS * 1000,
+      stop: controller.signal,
+      ...(moving
+        ? {}
+        : {
+            onMinute: (left: number) => {
+              out.hint(t.stillWaiting(String(minutesLeft(left)), s.sym("dot")));
+            },
+          }),
+      onRetry: (error, waitS, nextTry) => {
+        if (moving) io.err("\r\x1b[2K");
+        notice(error, waitS, nextTry);
+      },
+    });
+  } finally {
+    spinner.stop();
+    off();
+  }
+}
+
+/** `POST /v1/asks`, then with `--wait` the wait for its answer. */
+async function ask(
+  rt: Runtime,
+  out: Output,
+  scope: Scope,
+  args: { title: string | undefined; text: string | undefined },
+  o: AskOptions,
+): Promise<ExitCode> {
+  const confirm = o.confirm === true;
+  const question = buildQuestion(
+    { confirm, options: o.option ?? [], allowText: o.allowText === true },
+    { approve: t.approve, deny: t.deny },
+  );
+  const waitS = o.wait === undefined ? null : waitSeconds(o.wait);
+  const url = o.url === undefined ? undefined : checkUrl(o.url);
+  const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
+  const kind = o.kind === undefined ? undefined : checkKind(o.kind);
+  const ref = o.ref === undefined ? undefined : checkRef(o.ref);
+  const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
+  const key = idempotencyKey(o.idempotencyKey);
+  const stdin =
+    args.text === undefined && rt.stdinIsPiped ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
+  const message = composeMessage(args.title, args.text, stdin);
+
+  const api = await signedInApi(rt, scope, {
+    not_found: messages.errors.hints.ask_not_found,
+    insufficient_scope: messages.errors.hints.insufficient_scope,
+    plan_required: messages.errors.hints.plan_required,
+  });
+  const onRetry = retryNotice(out);
+  const byId = o.channel !== undefined && isUuid(o.channel.trim());
+  const info: KeyInfo | null =
+    out.json && byId ? null : await withRetries(rt, () => api.getKey(), onRetry);
+  const choice = await chooseChannel(info, o.channel, () => allChannels(rt, api, onRetry));
+  const request = askBody(
+    message,
+    question,
+    choice.channelId,
+    o,
+    {
+      ...(url === undefined ? {} : { url }),
+      ...(expiresIn === undefined ? {} : { expiresIn }),
+      ...(kind === undefined ? {} : { kind }),
+      ...(ref === undefined ? {} : { ref }),
+    },
+    test,
+  );
+  const { data: created, replayed } = await withRetries(
+    rt,
+    () => api.createAsk(request, key),
+    onRetry,
+  );
+
+  const lines = linesFor(out, waitS === null || confirm);
+  if (!out.json) {
+    header(out, lines, created, whereText(created.channel_id, choice), {
+      confirm,
+      replayed: replayed && o.idempotencyKey !== undefined,
+      testAnswer: test !== undefined,
+    });
+    tagWarnings(out, created.ignored_tags);
+  }
+  if (waitS === null) {
+    if (out.json) out.data(created);
+    else lines.write(`  ${t.askId(created.id)}`);
+    return ExitCode.Ok;
+  }
+
+  // From here a 404 is about the ask itself, not the channel it went to.
+  scope.hints = { insufficient_scope: messages.errors.hints.insufficient_scope };
+  const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
+  const exit = askExitCode(result, confirm);
+  if (out.json) {
+    out.data(result.ask);
+    return exit;
+  }
+  lines.write(resultLine(rt, out, lines.style, result, { confirm, question, waitS, exit }));
+  if (!confirm && result.end === "answered") printAnswer(out, result.ask, question);
+  return exit;
+}
+
+export const registerAsk: RegisterCommand = (program, ctx) => {
+  program
+    .command("ask")
+    .description(messages.commands.ask)
+    .argument("[title]", t.args.title)
+    .argument("[text]", t.args.text)
+    .option("--confirm", t.options.confirm)
+    .option("--option <key=Label>", t.options.option, collect)
+    .option("--allow-text", t.options.allowText)
+    .option("--wait [duration]", t.options.wait)
+    .option("--expires-in <duration>", t.options.expiresIn)
+    .option("--kind <kind>", t.options.kind)
+    .option("--ref <id>", t.options.ref)
+    .option("--channel <name or id>", messages.send.options.channel)
+    .addOption(new Option("--priority <level>", messages.send.options.priority).choices(PRIORITIES))
+    .addOption(new Option("--tone <tone>", messages.send.options.tone).choices(TONES))
+    .option("--tag <tag>", messages.send.options.tag, collect)
+    .option("--url <https url>", messages.send.options.url)
+    .option("--idempotency-key <key>", messages.send.options.idempotencyKey)
+    .option("--test-answer <answer>", t.options.testAnswer)
+    .addHelpText("after", t.examples)
+    .action(
+      async (
+        title: string | undefined,
+        text: string | undefined,
+        _opts: AskOptions,
+        cmd: Command,
+      ) => {
+        await runAction(ctx, cmd, (out, scope) =>
+          ask(ctx.rt, out, scope, { title, text }, cmd.opts<AskOptions>()),
+        );
+      },
+    );
+};

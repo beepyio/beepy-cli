@@ -20,18 +20,24 @@ export interface Spinner {
   stop(): void;
 }
 
+/** The spinner moves only in a colour terminal on stderr (CI, pipes, NO_COLOR, `--json`: no spinner, no cursor moves). */
+export function animates(io: Io, style: Style): boolean {
+  return style.level !== 0 && io.errIsTTY === true;
+}
+
 /**
- * The Morse b on stderr while waiting. Only in a colour terminal; otherwise the text is printed once as a line
- * (CI, pipes, NO_COLOR, `--json`: no spinner, no cursor moves).
+ * The Morse b on stderr while waiting; `text` may change from frame to frame (a time left). Where it cannot move, the
+ * text is printed once as a line.
  */
-export function startSpinner(io: Io, style: Style, text: string): Spinner {
-  if (style.level === 0 || io.errIsTTY !== true) {
-    io.err(`${text}\n`);
+export function startSpinner(io: Io, style: Style, text: string | (() => string)): Spinner {
+  const current = typeof text === "string" ? () => text : text;
+  if (!animates(io, style)) {
+    io.err(`${current()}\n`);
     return { stop: () => undefined };
   }
   let frame = 0;
   const draw = () => {
-    io.err(`\r${spinnerFrame(style, frame)}  ${text}`);
+    io.err(`\r${spinnerFrame(style, frame)}  ${current()}\x1b[K`);
     frame += 1;
   };
   draw();

@@ -1,14 +1,6 @@
 import { Option, type Command } from "commander";
-import type {
-  BodyType,
-  ChannelPage,
-  KeyInfo,
-  PostCreate,
-  PostWriteResult,
-  Priority,
-  Tone,
-} from "@beepyio/sdk";
-import { withRetries, type Api } from "../core/api.js";
+import type { BodyType, KeyInfo, PostCreate, PostWriteResult, Priority, Tone } from "@beepyio/sdk";
+import { withRetries } from "../core/api.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
   checkUrl,
@@ -19,7 +11,6 @@ import {
   isUuid,
   MAX_INPUT_BYTES,
   readBody,
-  type ChannelChoice,
 } from "../core/post-input.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
@@ -27,12 +18,19 @@ import { clean, fitLine } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Role } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
-import { retryNotice, signedInApi } from "./post-shared.js";
+import {
+  allChannels,
+  collect,
+  PRIORITIES,
+  retryNotice,
+  signedInApi,
+  tagWarnings,
+  TONES,
+  whereText,
+} from "./post-shared.js";
 
 const t = messages.send;
 
-const PRIORITIES: readonly Priority[] = ["low", "normal", "urgent"];
-const TONES: readonly Tone[] = ["neutral", "info", "success", "warning", "error"];
 const BODY_TYPES: readonly BodyType[] = ["text", "json", "xml", "form", "log"];
 const TONE_ROLES: Readonly<Record<string, Role>> = {
   info: "accent",
@@ -40,8 +38,6 @@ const TONE_ROLES: Readonly<Record<string, Role>> = {
   warning: "warning",
   error: "error",
 };
-/** Pages of `GET /v1/channels` read to find a channel by name (100 each). */
-const MAX_CHANNEL_PAGES = 10;
 
 interface SendOptions {
   readonly channel?: string;
@@ -55,19 +51,6 @@ interface SendOptions {
   readonly body?: string;
   readonly bodyType?: BodyType;
   readonly idempotencyKey?: string;
-}
-
-async function allChannels(rt: Runtime, api: Api, onRetry: ReturnType<typeof retryNotice>) {
-  const channels: { id: string; name: string }[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < MAX_CHANNEL_PAGES; page += 1) {
-    const at = cursor;
-    const result: ChannelPage = await withRetries(rt, () => api.listChannels(at), onRetry);
-    channels.push(...result.data);
-    cursor = result.next_cursor;
-    if (cursor === null) break;
-  }
-  return channels;
 }
 
 /** The request body: only the fields that were given. */
@@ -92,14 +75,6 @@ function postBody(
     ...(extra.body === undefined ? {} : { body: extra.body }),
     ...(o.bodyType === undefined ? {} : { body_type: o.bodyType }),
   };
-}
-
-/** Where the post went: the channel's name when this run knows it, else its id. */
-function whereText(post: PostWriteResult, choice: ChannelChoice): string {
-  const id = post.channel_id ?? null;
-  if (id === null) return t.channelById("—");
-  const name = choice.names.get(id);
-  return name === undefined ? t.channelById(id) : clean(name);
 }
 
 /** One result line, e.g. `✓ Sent "Backup done" to dana-mbp  ● success`; the title is cut so it fits the terminal. */
@@ -130,17 +105,6 @@ function resultLine(out: Output, post: PostWriteResult, where: string, replayed:
       : s.paint("success", s.sym("ok"));
   const line = (shown: string) => `${symbol} ${sentence(shown)}${tone}`;
   return fitLine(line, clean(post.title), out.width, s.sym("ell"));
-}
-
-function tagWarnings(out: Output, post: PostWriteResult): void {
-  const s = out.err;
-  for (const ignored of post.ignored_tags) {
-    const tag = ignored.tag === null ? t.tagNotText : clean(ignored.tag);
-    const why = t.tagReasons[ignored.reason] ?? t.tagReasonOther;
-    const line = (shown: string) =>
-      `${s.paint("warning", s.sym("warn"))} ${t.tagDropped(shown, why)}`;
-    out.hint(fitLine(line, tag, out.width, s.sym("ell")));
-  }
 }
 
 /** `POST /v1/posts`: one post, from the arguments and stdin. */
@@ -184,17 +148,12 @@ async function send(
     return ExitCode.Ok;
   }
   const userKey = o.idempotencyKey !== undefined;
-  out.line(resultLine(out, post, whereText(post, choice), replayed && userKey));
+  out.line(resultLine(out, post, whereText(post.channel_id, choice), replayed && userKey));
   out.line(`  ${t.post(post.id)}`);
   if (post.dry_run === true) out.line(`  ${t.testKey}`);
-  tagWarnings(out, post);
+  tagWarnings(out, post.ignored_tags);
   return ExitCode.Ok;
 }
-
-const collect = (value: string, previous: readonly string[] | undefined) => [
-  ...(previous ?? []),
-  value,
-];
 
 export const registerSend: RegisterCommand = (program, ctx) => {
   program

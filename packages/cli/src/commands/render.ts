@@ -79,7 +79,7 @@ function problemJson(error: unknown): Record<string, unknown> {
     return {
       code: error.code,
       title: cliText(error),
-      ...(error.items.length > 0 ? { channels: error.items } : {}),
+      ...(error.items.length > 0 ? { [itemsOf(error).field]: error.items } : {}),
     };
   }
   return { code: "internal_error", title: error instanceof Error ? error.message : String(error) };
@@ -118,7 +118,15 @@ const CLI_HINTS: Partial<Record<CliError["code"], string>> = {
   login_needs_browser: t.errors.login_needs_browser_hint,
   title_missing: t.errors.title_missing_hint,
   channel_needs_id: t.errors.channel_needs_id_hint,
+  wait_invalid: t.errors.wait_invalid_hint,
 };
+
+/** What the names under an error are: the channels a key reaches, or the option keys of an ask. */
+function itemsOf(error: CliError): { readonly field: string; readonly label: string } {
+  return error.code === "test_answer_invalid"
+    ? { field: "options", label: t.errors.options }
+    : { field: "channels", label: t.errors.channels };
+}
 
 /** The exit code of an error: 75 for a pause, 64 for a wrong use of the command, else 1. */
 function exitFor(error: unknown): ExitCode {
@@ -189,10 +197,11 @@ export function renderError(
     const hint = CLI_HINTS[error.code];
     if (hint !== undefined) more(hint);
     if (error.items.length > 0) {
+      const { label } = itemsOf(error);
       const items = error.items.map(clean);
-      const [first = "", ...rest] = wrapItems(items, out.width - 2 - t.errors.channels.length - 1);
-      more(`${t.errors.channels} ${first}`);
-      for (const line of rest) more(`${" ".repeat(t.errors.channels.length + 1)}${line}`);
+      const [first = "", ...rest] = wrapItems(items, out.width - 2 - label.length - 1);
+      more(`${label} ${first}`);
+      for (const line of rest) more(`${" ".repeat(label.length + 1)}${line}`);
     }
     if (error.detail !== undefined && showsDetail(error)) more(s.paint("muted", error.detail));
     return exit;

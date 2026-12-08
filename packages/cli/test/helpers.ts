@@ -114,6 +114,7 @@ export function fakeRuntime(
     readStdin: () => Promise.resolve(""),
     now: () => (clock += 42),
     sleep: () => Promise.resolve(),
+    onInterrupt: () => () => undefined,
     ...over,
     env: { BEEPY_CONFIG_DIR: dir, LANG: "en_US.UTF-8", ...over.env },
   };

@@ -20,6 +20,7 @@ export const en = {
     status: "Check the connection to Beepy and the key in use",
     send: "Send a post: a title, then text (read from stdin when piped)",
     resolve: "Mark a post as resolved",
+    ask: "Send an ask; --wait waits for the answer",
   },
   login: {
     options: {
@@ -131,6 +132,67 @@ Examples:
     resolved: (title: string) => `Resolved "${title}"`,
     resolvedBy: (name: string) => `resolved by ${name}`,
   },
+  ask: {
+    args: {
+      title: "The question; left out, the first line of stdin",
+      text: "Text under the question; left out and piped, stdin",
+    },
+    options: {
+      confirm: "Approve / Deny; exits 0 only on Approve, 5 on Deny",
+      option: "An answer to pick, as key=Label; give 2 to 4",
+      allowText: "Let the person answer in their own words (up to 280 characters)",
+      wait: "Wait for the answer (default 10m), such as --wait=30m",
+      expiresIn: "How long the ask stays open: 1m to 7d (default 1h)",
+      kind: "What the ask is about: deploy, delete, spend, access, other",
+      ref: "Your own id (a job, an order); sent back with the ask",
+      testAnswer: "Test keys only: Beepy answers with this option key or text",
+    },
+    examples: `
+Examples:
+  beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh
+  env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)
+  beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
+
+With --wait, an --option or --allow-text ask prints only the answer on stdout
+(the option key, or the text). Exit codes: 0 answered (--confirm: Approved),
+5 Denied, 2 expired, 3 cancelled, 4 no answer before the wait ended.
+`,
+    approve: "Approve",
+    deny: "Deny",
+    sentConfirm: (channel: string, dot: string) =>
+      `Sent to ${channel} ${dot} Approve or Deny in Beepy`,
+    sentOpen: (channel: string, dot: string) => `Sent to ${channel} ${dot} Answer in Beepy`,
+    replayed: (channel: string) => `Already sent to ${channel} with this idempotency key`,
+    askId: (id: string) => `Ask ${id}`,
+    test: (dot: string) => `TEST ${dot} test key: nobody is asked, nothing is delivered.`,
+    testAnswered: (dot: string) => `TEST ${dot} test key: Beepy answers it; nobody is asked.`,
+    waitingFor: (left: string, dot: string) => `Waiting for an answer ${dot} ${left} left`,
+    waitingUpTo: (wait: string, ell: string) => `Waiting for an answer (up to ${wait})${ell}`,
+    stillWaiting: (minutes: string, dot: string) => `Still waiting ${dot} ${minutes}m left`,
+    byPerson: (name: string) => `by ${name}`,
+    byStandIn: (name: string) => `by ${name} (stand-in)`,
+    byTest: "by Beepy (TEST)",
+    approved: (by: string | null, after: string) =>
+      by === null ? `Approved after ${after}` : `Approved ${by} after ${after}`,
+    denied: (by: string | null, after: string) =>
+      by === null ? `Denied after ${after}` : `Denied ${by} after ${after}`,
+    answered: (by: string | null, after: string) =>
+      by === null ? `Answered after ${after}` : `Answered ${by} after ${after}`,
+    expired: (at: string) => `No answer: the ask expired at ${at}.`,
+    cancelledBy: {
+      sender: "The ask was cancelled by its sender.",
+      member: "The ask was cancelled by an Owner or Admin.",
+      post_deleted: "The ask was cancelled: its post was deleted.",
+    } as Readonly<Record<string, string>>,
+    cancelled: "The ask was cancelled.",
+    noAnswer: (wait: string, until: string) =>
+      `No answer in ${wait}. The ask stays open in Beepy until ${until}.`,
+    stopped: (until: string) => `Stopped waiting. The ask stays open in Beepy until ${until}.`,
+  },
+  format: {
+    /** Dates and times: 24-hour clock, day before month. */
+    locale: "en-GB",
+  },
   tones: {
     info: "info",
     success: "success",
@@ -216,12 +278,28 @@ Examples:
     idempotency_key_invalid: "--idempotency-key takes 1 to 255 visible characters, no spaces.",
     input_too_large: "The input is larger than 256 KB, the most a post's body holds.",
     body_file_unreadable: "Could not read the --body file.",
+    ask_question_missing: "The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.",
+    ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",
+    option_invalid: (value: string) =>
+      `--option takes key=Label (key: a-z 0-9 _ -, up to 32), not "${value}".`,
+    option_count: (count: string) => `An ask takes 2 to 4 --option, not ${count}.`,
+    option_duplicate: (key: string) => `Two --option have the key "${key}".`,
+    wait_invalid: (value: string) => `--wait takes 1s to 7d, such as 10m or 1h, not "${value}".`,
+    wait_invalid_hint: "Write --wait=10m, or put --wait after the question.",
+    kind_invalid: (value: string) =>
+      `--kind takes a-z 0-9 _ only, up to 32, such as deploy, not "${value}".`,
+    ref_invalid: "--ref takes 1 to 128 characters.",
+    test_answer_invalid: (value: string) =>
+      `--test-answer "${value}" is not an option key of this ask.`,
+    options: "Options:",
     fieldError: (field: string, message: string) => `${field}: ${message}`,
     hints: {
       send_not_found: "The channel does not exist, or this key does not reach it.",
       resolve_not_found:
         "A key resolves only the posts it sent, unless it may resolve or trash any post.",
       insufficient_scope: "Change the key's permissions in the web panel, or use another key.",
+      ask_not_found: "The channel does not exist, or this key does not reach it.",
+      plan_required: "Asks are not on the Free plan.",
     },
     signIn: {
       access_denied: "The sign-in was denied in the browser.",

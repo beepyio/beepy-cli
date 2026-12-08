@@ -1,3 +1,4 @@
+import { registerAsk } from "./ask.js";
 import type { RegisterCommand } from "./context.js";
 import { registerLogin } from "./login.js";
 import { registerLogout } from "./logout.js";
@@ -14,6 +15,7 @@ export const commands: readonly RegisterCommand[] = [
   registerLogout,
   registerWhoami,
   registerSend,
+  registerAsk,
   registerResolve,
   registerStatus,
 ];

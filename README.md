@@ -98,6 +98,21 @@ The first line is the title and the rest is the text: from the arguments, or fro
 - Every send carries an idempotency key, and the CLI tries again (at most 3 times, same key) when the API cannot be reached or is busy, so a post is never sent twice. `--idempotency-key <key>` reuses your own key across runs, for example a CI job that is re-run.
 - `beepy send` prints where the post went and its id; `beepy resolve <post id>` closes it. With `--json`, both print the API's answer as is.
 
+### Asking and waiting
+
+`beepy ask` sends one question to the phone. It takes a title (and text) like `beepy send`, and one kind of answer:
+
+- `--confirm`: two buttons, **Approve** and **Deny**. With `--wait`, only Approve exits 0, so it can guard the next step:
+  `beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh`
+- `--option key=Label` (2 to 4), optionally with `--allow-text`: the person picks one, or writes a few words.
+- `--allow-text` alone: an answer in the person's own words (up to 280 characters).
+
+Without `--wait`, `beepy ask` prints the ask id and exits. With `--wait` (10 minutes, or `--wait=30m`) it waits for the answer: a spinner with the time left in a terminal, and in CI one line at the start and one a minute, so a quiet job is not stopped for silence. The server paces the wait; the CLI only calls again when it is told to. Ctrl-C stops waiting and leaves the ask open in Beepy.
+
+With `--wait`, an `--option` or `--allow-text` ask prints only the answer on stdout (the chosen option key, or the text), so `env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)` works; the other lines go to stderr. With `--json`, the ask is printed as the API sent it last, answer included.
+
+`--expires-in` (how long the ask stays open, default 1 hour), `--kind`, `--ref` (your own id), `--channel`, `--priority`, `--tone`, `--tag`, `--url` and `--idempotency-key` map to the fields of `POST /v1/asks`; re-running with the same `--idempotency-key` waits on the same ask. With a test key nobody is asked and the CLI prints `TEST`; `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways. Asks are not on the Free plan.
+
 ### Exit codes
 
 Exit codes are stable: a code never changes its meaning.
@@ -109,9 +124,10 @@ Exit codes are stable: a code never changes its meaning.
 | 2    | `ask`: the ask expired without an answer                               |
 | 3    | `ask`: the ask was cancelled                                           |
 | 4    | `ask --wait`: the wait ended and the ask is still open                 |
-| 5    | `ask`: denied                                                          |
+| 5    | `ask --confirm`: denied (any answer but Approve)                       |
 | 64   | Usage error: unknown option, invalid value, no title, no `--channel`   |
 | 75   | Paused by Beepy for a while; try again later                           |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                  |
 
 <!-- Full command reference links here once the docs site is live. -->
 

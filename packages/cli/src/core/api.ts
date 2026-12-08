@@ -1,5 +1,7 @@
 import {
   createBeepyClient,
+  type Ask,
+  type AskCreate,
   type ChannelPage,
   type KeyInfo,
   type Post,
@@ -16,6 +18,12 @@ export const USER_AGENT = `beepy-cli/${CLI_VERSION}`;
 
 const TIMEOUT_MS = 15_000;
 
+/** One answer of the wait call: the ask now, and while it is pending, when to call again. */
+export interface WaitAnswer {
+  readonly ask: Ask;
+  readonly retryAfterS: number | null;
+}
+
 /** An answer to a write: the object, and whether it is the stored answer of an earlier call with the same idempotency key. */
 export interface Written<T> {
   readonly data: T;
@@ -28,6 +36,10 @@ export interface Api {
   createPost(post: PostCreate, idempotencyKey: string): Promise<Written<PostWriteResult>>;
   resolvePost(postId: string, idempotencyKey: string): Promise<Written<Post>>;
   listChannels(cursor: string | null): Promise<ChannelPage>;
+  createAsk(ask: AskCreate, idempotencyKey: string): Promise<Written<Ask>>;
+  /** Held by the server while the ask is young; `signal` ends it early (the wait's deadline, Ctrl-C). */
+  waitForAsk(askId: string, signal: AbortSignal): Promise<WaitAnswer>;
+  getAsk(askId: string): Promise<Ask>;
 }
 
 function isProblem(body: unknown): body is Problem {
@@ -124,8 +136,45 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
       if (data === undefined) throw toApiError(response, null);
       return data;
     },
+    async createAsk(ask, idempotencyKey) {
+      const { data, response } = await call(baseUrl, () =>
+        client.POST("/v1/asks", {
+          body: ask,
+          params: { header: { "Idempotency-Key": idempotencyKey } },
+          signal: signal(),
+        }),
+      );
+      if (data === undefined) throw toApiError(response, null);
+      return { data, replayed: isReplayed(response) };
+    },
+    async waitForAsk(askId, stop) {
+      const { data, response } = await call(baseUrl, () =>
+        client.GET("/v1/asks/{ask_id}/wait", {
+          params: { path: { ask_id: askId } },
+          signal: AbortSignal.any([AbortSignal.timeout(WAIT_TIMEOUT_MS), stop]),
+        }),
+      );
+      if (data === undefined) throw toApiError(response, null);
+      const header = Number(response.headers.get("Retry-After") ?? "");
+      const retryAfterS =
+        data.retry_after_s ?? (Number.isInteger(header) && header > 0 ? header : null);
+      return { ask: data, retryAfterS };
+    },
+    async getAsk(askId) {
+      const { data, response } = await call(baseUrl, () =>
+        client.GET("/v1/asks/{ask_id}", {
+          params: { path: { ask_id: askId } },
+          signal: signal(),
+        }),
+      );
+      if (data === undefined) throw toApiError(response, null);
+      return data;
+    },
   };
 }
+
+/** The server holds a wait call up to 20 s; this leaves room for a slow network on top. */
+const WAIT_TIMEOUT_MS = 35_000;
 
 function isReplayed(response: Response): boolean {
   return response.headers.get("Idempotent-Replayed") === "true";
