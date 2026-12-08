@@ -1,0 +1,46 @@
+{
+  "name": "@beepyio/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript SDK for the Beepy public API: send posts, ask questions and report runs.",
+  "keywords": [
+    "beepy",
+    "notifications",
+    "push",
+    "sdk",
+    "openapi"
+  ],
+  "license": "MIT",
+  "author": "Joystery LTD",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beepyio/beepy-cli.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": "https://github.com/beepyio/beepy-cli/issues",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "generate": "openapi-typescript openapi/public.v1.yaml --output src/generated/public-v1.ts --root-types --root-types-no-schema-prefix",
+    "openapi:sync": "node scripts/openapi-sync.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  }
+}

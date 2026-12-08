@@ -1,0 +1,42 @@
+{
+  "name": "@beepyio/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Get a ping on your phone when your terminal, script or CI needs you.",
+  "keywords": [
+    "beepy",
+    "cli",
+    "notifications",
+    "push",
+    "ci",
+    "approval"
+  ],
+  "license": "MIT",
+  "author": "Joystery LTD",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beepyio/beepy-cli.git",
+    "directory": "packages/cli"
+  },
+  "bugs": "https://github.com/beepyio/beepy-cli/issues",
+  "type": "module",
+  "bin": {
+    "beepy": "dist/bin/beepy.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.d.ts"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@beepyio/sdk": "0.0.0",
+    "commander": "15.1.0"
+  }
+}

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.svg text eol=lf
+*.png binary
+packages/sdk/src/generated/** linguist-generated=true
+packages/sdk/openapi/** linguist-vendored=true

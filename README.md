@@ -32,13 +32,13 @@ Long builds, deploys, backups and AI agents run while you are away from the scre
 
 _Available with the first release._
 
-| Method | Command |
-| --- | --- |
-| npm (Node 22+) | `npm install -g @beepyio/cli` |
-| npx, no install | `npx @beepyio/cli send "Hello"` |
-| Homebrew (macOS, Linux) | `brew install beepyio/tap/beepy` |
+| Method                        | Command                                        |
+| ----------------------------- | ---------------------------------------------- |
+| npm (Node 22+)                | `npm install -g @beepyio/cli`                  |
+| npx, no install               | `npx @beepyio/cli send "Hello"`                |
+| Homebrew (macOS, Linux)       | `brew install beepyio/tap/beepy`               |
 | Install script (Linux, macOS) | `curl -fsSL https://beepy.io/install.sh \| sh` |
-| Windows | npm (above) |
+| Windows                       | npm (above)                                    |
 
 Every release ships SHA-256 checksums, and npm packages are published from GitHub Actions with [provenance](https://docs.npmjs.com/generating-provenance-statements). Prefer to read the install script before running it? Download it, read it, then run it.
 
@@ -64,13 +64,13 @@ beepy send "Deploy finished" --tone success
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `beepy login` / `logout` / `whoami` | Sign in, sign out, show who you are signed in as |
-| `beepy send "<title>" ["<text>"]` | Send one post; reads the text from stdin when piped |
-| `beepy ask "<title>"` | Ask a question (options, free text or `--confirm`); `--wait` blocks until answered |
-| `beepy run -- <command>` | Run a command, report success or failure, keep its exit code |
-| `beepy status` | Check the connection and the account |
+| Command                             | What it does                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `beepy login` / `logout` / `whoami` | Sign in, sign out, show who you are signed in as                                   |
+| `beepy send "<title>" ["<text>"]`   | Send one post; reads the text from stdin when piped                                |
+| `beepy ask "<title>"`               | Ask a question (options, free text or `--confirm`); `--wait` blocks until answered |
+| `beepy run -- <command>`            | Run a command, report success or failure, keep its exit code                       |
+| `beepy status`                      | Check the connection and the account                                               |
 
 Every command supports `--json` for scripts and `--help` for details. Exit codes are stable and documented.
 
