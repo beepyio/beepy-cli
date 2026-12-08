@@ -82,11 +82,11 @@ The CLI sends no telemetry. It talks only to the Beepy API, and, at most once a 
 
 ## Security
 
-Please do not open public issues for security problems. A private reporting channel will be listed in `SECURITY.md` before the first release.
+Please do not open public issues for security problems. Report them privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## Contributing
 
-Contributions are welcome once the first release is out. Commits follow [Conventional Commits](https://www.conventionalcommits.org/); a `CONTRIBUTING.md` will describe the setup.
+Contributions are welcome once the first release is out. [`CONTRIBUTING.md`](CONTRIBUTING.md) describes the setup, the layout and the pull request flow; commits follow [Conventional Commits](https://www.conventionalcommits.org/). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

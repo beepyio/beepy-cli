@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in the beepy CLI or the TypeScript SDK does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Never paste an API key (they start with `bpy_`) or other secrets.
+        A security problem goes through the [security policy](https://github.com/beepyio/beepy-cli/security/policy), not an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `beepy --version`, or the `@beepyio/sdk` version.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - npm
+        - npx
+        - Homebrew
+        - Install script
+        - Binary from GitHub Releases
+        - The SDK in my own code
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system, shell and Node.js version
+      placeholder: macOS 15, zsh, Node.js 24.1
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The command you ran and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The full output; `--json` output helps. Check it for keys and personal data first.
+      render: shell
