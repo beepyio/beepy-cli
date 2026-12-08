@@ -1,0 +1,422 @@
+import { describe, expect, it } from "vitest";
+import { storeKey } from "../src/core/key-store.js";
+import { run } from "../src/program.js";
+import {
+  approveInBrowser,
+  fakeRuntime,
+  json,
+  keyInfo,
+  LIVE_KEY,
+  OTHER_KEY,
+  problem,
+  recordingIo,
+  type Handler,
+} from "./helpers.js";
+
+const API = "https://api.beepy.io";
+
+const tokenAnswer = {
+  access_token: LIVE_KEY,
+  token_type: "Bearer",
+  scope: "posts:write asks:write own:read",
+  api_key_id: "0193e000-0000-7000-8000-00000000c101",
+  connection_id: "0193e500-0000-7000-8000-00000000e101",
+  workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Kestrel Labs" },
+  channel_access: "custom",
+  channels: [{ id: "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99", name: "Payments" }],
+};
+
+/** The API of these tests: the token exchange, `GET /v1/key` for known keys, and key revocation. */
+function fakeApi(
+  keys: Record<string, ReturnType<typeof keyInfo>>,
+  revoked: string[] = [],
+): Handler {
+  return async (request) => {
+    const path = new URL(request.url).pathname;
+    const key = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
+    if (path === "/oauth/token") {
+      const form = new URLSearchParams(await request.text());
+      return form.get("code") === "bpo_ac_test"
+        ? json(200, tokenAnswer)
+        : json(400, { error: "invalid_grant" });
+    }
+    const info = keys[key];
+    if (info === undefined || revoked.includes(key))
+      return problem(401, "invalid_api_key", "The API key is not valid.");
+    if (path === "/v1/key") return json(200, info);
+    if (path === "/v1/key/revoke" && request.method === "POST") {
+      revoked.push(key);
+      return new Response(null, { status: 204 });
+    }
+    return problem(404, "not_found", "Not found.");
+  };
+}
+
+function browserApproves(outcome?: Record<string, string>) {
+  const seen: { authorize?: URL; html?: string } = {};
+  const openUrl = async (url: string) => {
+    const result = await approveInBrowser(url, outcome);
+    seen.authorize = result.authorize;
+    seen.html = result.html;
+    return true;
+  };
+  return { openUrl, seen };
+}
+
+describe("beepy login", () => {
+  it("signs in through the browser, keeps the key in the keychain and says what it reaches", async () => {
+    const browser = browserApproves();
+    const { rt, keychain, requests } = fakeRuntime({
+      api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+      openUrl: browser.openUrl,
+    });
+    const io = recordingIo();
+    expect(await run(["login", "--channel", "build-01"], io, rt)).toBe(0);
+    expect(io.stderr()).toMatch(
+      /^Matching code {2}[BCDFGHJKLMNPQRSTVWXZ]{3}-[BCDFGHJKLMNPQRSTVWXZ]{3}\n/,
+    );
+    expect(io.stderr()).toContain("Only approve if the browser shows the same code.");
+    expect(io.stderr()).toMatch(/http:\/\/127\.0\.0\.1:\d+\/\n/);
+    expect(io.stdout()).toBe(
+      "✓ Signed in: Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd)\n" +
+        "  The key is in the macOS Keychain.\n" +
+        '  Next: beepy send "Hello from dana-mbp"\n',
+    );
+    expect(io.stdout() + io.stderr()).not.toContain(LIVE_KEY);
+    expect(keychain.get(API)).toBe(LIVE_KEY);
+    expect(browser.seen.authorize?.searchParams.get("channel_name")).toBe("build-01");
+    expect(browser.seen.authorize?.searchParams.get("machine_name")).toBe("dana-mbp");
+    expect(browser.seen.html).toContain("Signed in to Beepy");
+    expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/oauth/token", "/v1/key"]);
+  });
+
+  it("prints one JSON object with --json and never the key", async () => {
+    const { rt } = fakeRuntime({
+      api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+      openUrl: browserApproves().openUrl,
+    });
+    const io = recordingIo();
+    expect(await run(["login", "--json"], io, rt)).toBe(0);
+    const result = JSON.parse(io.stdout()) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      status: "signed_in",
+      workspace: { name: "Kestrel Labs" },
+      channel_access: "custom",
+      key: { prefix: "bpy_live_", last4: "x7Qd" },
+      stored_in: "keychain",
+    });
+    expect(io.stdout()).not.toContain(LIVE_KEY);
+    expect(io.stderr()).not.toContain("\x1b[");
+  });
+
+  it("says when a working key is already stored, and --new replaces and revokes it", async () => {
+    const revoked: string[] = [];
+    const api = fakeApi(
+      { [OTHER_KEY]: keyInfo({ id: "old-key", last4: "9fK2" }), [LIVE_KEY]: keyInfo() },
+      revoked,
+    );
+    const { rt, keychain } = fakeRuntime({ api, openUrl: browserApproves().openUrl });
+    await storeKey(rt, API, OTHER_KEY, { key_id: "old-key", made_by_login: true });
+    const io = recordingIo();
+    expect(await run(["login"], io, rt)).toBe(0);
+    expect(io.stdout()).toContain(
+      "✓ Already signed in: Kestrel Labs › Payments, Deploys (bpy_live_…9fK2)",
+    );
+    expect(io.stdout()).toContain("To sign in again, run beepy login --new.");
+    const again = recordingIo();
+    expect(await run(["login", "--new"], again, rt)).toBe(0);
+    expect(keychain.get(API)).toBe(LIVE_KEY);
+    expect(revoked).toEqual([OTHER_KEY]);
+    expect(again.stderr()).toContain("The key this computer used before is revoked.");
+  });
+
+  it("ends with exit 1 when the browser denies, and stores nothing", async () => {
+    const { rt, keychain } = fakeRuntime({
+      api: fakeApi({}),
+      openUrl: browserApproves({ error: "access_denied" }).openUrl,
+    });
+    const io = recordingIo();
+    expect(await run(["login"], io, rt)).toBe(1);
+    expect(io.stderr()).toContain("✗ The sign-in was denied in the browser.");
+    expect(keychain.size).toBe(0);
+  });
+
+  it("refuses to open a browser in CI and points to BEEPY_API_KEY", async () => {
+    const { rt } = fakeRuntime({ env: { CI: "true" } });
+    const io = recordingIo();
+    expect(await run(["login"], io, rt)).toBe(1);
+    expect(io.stderr()).toBe(
+      "x beepy login needs a browser on this computer.\n  In CI, make a key in the web panel and set BEEPY_API_KEY.\n".replace(
+        "x",
+        "✗",
+      ),
+    );
+  });
+
+  it("stores a piped key with --with-key after checking it, without revoking it on logout", async () => {
+    const revoked: string[] = [];
+    const { rt, keychain } = fakeRuntime({
+      api: fakeApi({ [LIVE_KEY]: keyInfo({ origin: "panel" }) }, revoked),
+      stdinIsTTY: false,
+      readStdin: () => Promise.resolve(`${LIVE_KEY}\n`),
+    });
+    const io = recordingIo();
+    expect(await run(["login", "--with-key"], io, rt)).toBe(0);
+    expect(keychain.get(API)).toBe(LIVE_KEY);
+    const out = recordingIo();
+    expect(await run(["logout"], out, rt)).toBe(0);
+    expect(revoked).toEqual([]);
+    expect(out.stdout()).toContain("The key bpy_live_…x7Qd is removed from the macOS Keychain.");
+    expect(out.stdout()).toContain("beepy login did not make this key, so it still works");
+  });
+
+  it("refuses --with-key from a terminal, a key of the wrong shape, and a key the API refuses", async () => {
+    const tty = recordingIo();
+    expect(await run(["login", "--with-key"], tty, fakeRuntime().rt)).toBe(1);
+    expect(tty.stderr()).toContain("Pipe the key in");
+    const piped = (text: string) =>
+      fakeRuntime({ api: fakeApi({}), stdinIsTTY: false, readStdin: () => Promise.resolve(text) })
+        .rt;
+    const shape = recordingIo();
+    expect(await run(["login", "--with-key"], shape, piped("hello"))).toBe(1);
+    expect(shape.stderr()).toContain("does not look like a Beepy API key");
+    const refused = recordingIo();
+    expect(await run(["login", "--with-key"], refused, piped(OTHER_KEY))).toBe(1);
+    expect(refused.stderr()).toContain("✗ The API key is not valid. (401 invalid_api_key)");
+    expect(refused.stderr()).toContain("Key: bpy_live_…9fK2 from stdin");
+    expect(refused.stderr()).toContain("Request ID: req-1");
+  });
+
+  it("checks the --channel name", async () => {
+    expect(await run(["login", "--channel", "x".repeat(61)], recordingIo(), fakeRuntime().rt)).toBe(
+      64,
+    );
+  });
+});
+
+describe("beepy logout", () => {
+  it("revokes the key beepy login made, then forgets it", async () => {
+    const revoked: string[] = [];
+    const { rt, keychain } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo() }, revoked) });
+    await storeKey(rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
+    const io = recordingIo();
+    expect(await run(["logout"], io, rt)).toBe(0);
+    expect(revoked).toEqual([LIVE_KEY]);
+    expect(keychain.size).toBe(0);
+    expect(io.stdout()).toBe(
+      "✓ Signed out.\n  The key bpy_live_…x7Qd is revoked and removed from the macOS Keychain.\n",
+    );
+    const json_ = recordingIo();
+    expect(await run(["logout", "--json"], json_, rt)).toBe(0);
+    expect(JSON.parse(json_.stdout())).toEqual({
+      status: "not_signed_in",
+      revoked: false,
+      key: null,
+      removed_from: null,
+    });
+  });
+
+  it("keeps the key when the API cannot be reached, and forgets an already revoked one", async () => {
+    const offline = fakeRuntime({
+      api: () => Promise.reject(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } })),
+    });
+    await storeKey(offline.rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
+    const io = recordingIo();
+    expect(await run(["logout"], io, offline.rt)).toBe(1);
+    expect(io.stderr()).toContain("✗ Could not reach the Beepy API at api.beepy.io. (ENOTFOUND)");
+    expect(offline.keychain.get(API)).toBe(LIVE_KEY);
+    const gone = fakeRuntime({ api: fakeApi({}) });
+    await storeKey(gone.rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
+    expect(await run(["logout"], recordingIo(), gone.rt)).toBe(0);
+    expect(gone.keychain.size).toBe(0);
+  });
+
+  it("says that BEEPY_API_KEY stays in use", async () => {
+    const io = recordingIo();
+    expect(await run(["logout"], io, fakeRuntime({ env: { BEEPY_API_KEY: LIVE_KEY } }).rt)).toBe(0);
+    expect(io.stdout()).toBe("Not signed in: no key is stored for api.beepy.io.\n");
+    expect(io.stderr()).toBe("! BEEPY_API_KEY is still set; commands keep using it.\n");
+  });
+});
+
+describe("beepy whoami", () => {
+  it("shows workspace, key, where it is stored, channels, mode, permissions and usage", async () => {
+    const { rt } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo() }) });
+    await storeKey(rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
+    const io = recordingIo();
+    expect(await run(["whoami"], io, rt)).toBe(0);
+    expect(io.stdout()).toBe(
+      [
+        "Workspace   Kestrel Labs",
+        "Key         Beepy CLI on dana-mbp · bpy_live_…x7Qd",
+        "Stored in   macOS Keychain",
+        "Channels    Payments, Deploys",
+        "Mode        live",
+        "Can         send posts, send asks, read what it sent",
+        "This month  1,204 posts, 37 asks",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says 'all API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      id: `id-${String(i)}`,
+      name: `channel-number-${String(i)}`,
+    }));
+    const env = { BEEPY_API_KEY: LIVE_KEY };
+    const all = fakeRuntime({
+      env,
+      api: fakeApi({
+        [LIVE_KEY]: keyInfo({ channel_access: "all", channels: null, mode: "test", usage: [] }),
+      }),
+    });
+    const io = recordingIo();
+    expect(await run(["whoami"], io, all.rt)).toBe(0);
+    expect(io.stdout()).toContain("Channels   all API channels\n");
+    expect(io.stdout()).toContain("Stored in  BEEPY_API_KEY\n");
+    expect(io.stdout()).toContain("Mode       test, nothing is delivered\n");
+    expect(io.stdout()).not.toContain("This month");
+    const long = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ channels: many }) }) });
+    const wrapped = recordingIo();
+    await run(["whoami"], wrapped, long.rt);
+    const lines = wrapped.stdout().split("\n");
+    expect(lines.every((line) => line.length <= 80)).toBe(true);
+    expect(
+      lines.filter((line) => line.startsWith("            channel-number")).length,
+    ).toBeGreaterThan(1);
+    const asJson = recordingIo();
+    await run(["--json", "whoami"], asJson, all.rt);
+    expect(JSON.parse(asJson.stdout())).toMatchObject({ channel_access: "all", mode: "test" });
+  });
+
+  it("ends with exit 1 when not signed in or when the key is refused", async () => {
+    const none = recordingIo();
+    expect(await run(["whoami"], none, fakeRuntime().rt)).toBe(1);
+    expect(none.stderr()).toBe("✗ Not signed in.\n  Run beepy login, or set BEEPY_API_KEY.\n");
+    const none_ = recordingIo();
+    expect(await run(["whoami", "--json"], none_, fakeRuntime().rt)).toBe(1);
+    expect(JSON.parse(none_.stdout())).toEqual({ code: "not_signed_in", title: "Not signed in." });
+    const refused = recordingIo();
+    expect(
+      await run(
+        ["whoami"],
+        refused,
+        fakeRuntime({ env: { BEEPY_API_KEY: OTHER_KEY }, api: fakeApi({}) }).rt,
+      ),
+    ).toBe(1);
+    expect(refused.stderr()).toBe(
+      [
+        "✗ The API key is not valid. (401 invalid_api_key)",
+        "  Key: bpy_live_…9fK2 from BEEPY_API_KEY",
+        "  Update BEEPY_API_KEY, or make a new key with beepy login.",
+        "  Request ID: req-1",
+        "",
+      ].join("\n"),
+    );
+    const asJson = recordingIo();
+    await run(
+      ["whoami", "--json"],
+      asJson,
+      fakeRuntime({ env: { BEEPY_API_KEY: OTHER_KEY }, api: fakeApi({}) }).rt,
+    );
+    expect(JSON.parse(asJson.stdout())).toMatchObject({ status: 401, code: "invalid_api_key" });
+  });
+
+  it("shows a paused surface without red and ends with 75", async () => {
+    const paused = fakeRuntime({
+      env: { BEEPY_API_KEY: LIVE_KEY },
+      api: () => problem(503, "feature_paused", "Paused."),
+    });
+    const io = recordingIo();
+    expect(await run(["whoami"], io, paused.rt)).toBe(75);
+    expect(io.stderr()).toMatch(/^‖ Paused\.\n/);
+  });
+});
+
+describe("beepy status", () => {
+  it("is green when the API answers and the key works", async () => {
+    const { rt } = fakeRuntime({
+      env: { BEEPY_API_KEY: LIVE_KEY },
+      api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+    });
+    const io = recordingIo();
+    expect(await run(["status"], io, rt)).toBe(0);
+    expect(io.stdout()).toBe(
+      [
+        "✓ API        api.beepy.io · 42 ms",
+        "✓ Signed in  Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd, BEEPY_API_KEY)",
+        "  Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("ends with exit 1 when not signed in, the key is refused, or the API is not there", async () => {
+    const none = recordingIo();
+    expect(await run(["status"], none, fakeRuntime({ api: fakeApi({}) }).rt)).toBe(1);
+    expect(none.stdout()).toContain("! Signed in  no · run beepy login, or set BEEPY_API_KEY");
+    const refused = recordingIo();
+    expect(
+      await run(
+        ["status"],
+        refused,
+        fakeRuntime({ env: { BEEPY_API_KEY: OTHER_KEY }, api: fakeApi({}) }).rt,
+      ),
+    ).toBe(1);
+    expect(refused.stdout()).toContain(
+      "✗ Signed in  key not valid (401 invalid_api_key) · bpy_live_…9fK2 BEEPY_API_KEY",
+    );
+    const offline = fakeRuntime({
+      env: { BEEPY_API_KEY: LIVE_KEY },
+      api: () => Promise.reject(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } })),
+    });
+    const down = recordingIo();
+    expect(await run(["status", "--json"], down, offline.rt)).toBe(1);
+    expect(JSON.parse(down.stdout())).toMatchObject({
+      api: { url: API, reachable: false, reason: "ECONNREFUSED" },
+      signed_in: false,
+      key_source: "env",
+      key: null,
+    });
+    const human = recordingIo();
+    await run(["status"], human, offline.rt);
+    expect(human.stdout()).toContain("✗ API        api.beepy.io · not reachable (ECONNREFUSED)");
+    expect(human.stdout()).toContain("! Signed in  not checked: the API is not reachable");
+  });
+});
+
+describe("colour and plain output", () => {
+  const colourEnv = { BEEPY_API_KEY: LIVE_KEY, TERM: "xterm-256color", COLORFGBG: "0;15" };
+
+  it("paints roles for the terminal's background and drops every escape code for NO_COLOR, --no-color and pipes", async () => {
+    const api = fakeApi({ [LIVE_KEY]: keyInfo() });
+    const tty = recordingIo(true);
+    await run(["status"], tty, fakeRuntime({ env: colourEnv, api }).rt);
+    expect(tty.stdout()).toContain("\x1b[38;5;29m✓\x1b[39m");
+    for (const [env, args, isTty] of [
+      [{ ...colourEnv, NO_COLOR: "1" }, ["status"], true],
+      [colourEnv, ["status", "--no-color"], true],
+      [colourEnv, ["status"], false],
+    ] as const) {
+      const io = recordingIo(isTty);
+      await run([...args], io, fakeRuntime({ env, api }).rt);
+      expect(io.stdout() + io.stderr()).not.toContain("\x1b[");
+    }
+  });
+
+  it("uses ASCII symbols outside a UTF-8 locale", async () => {
+    const io = recordingIo();
+    await run(
+      ["status"],
+      io,
+      fakeRuntime({
+        env: { BEEPY_API_KEY: LIVE_KEY, LANG: "C" },
+        api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+      }).rt,
+    );
+    expect(io.stdout()).toContain(
+      "+ Signed in  Kestrel Labs > Payments, Deploys (bpy_live_...x7Qd, BEEPY_API_KEY)",
+    );
+  });
+});

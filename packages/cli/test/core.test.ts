@@ -1,0 +1,129 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { resolveApiUrl } from "../src/core/api-url.js";
+import { isApiKeyShape, keyHint } from "../src/core/key-mask.js";
+import {
+  configDir,
+  forgetKey,
+  loadStoredKey,
+  resolveKey,
+  storeKey,
+} from "../src/core/key-store.js";
+import type { ExecResult } from "../src/core/runtime.js";
+import { fakeRuntime, LIVE_KEY } from "./helpers.js";
+
+const URL_ = "https://api.beepy.io";
+
+describe("resolveApiUrl", () => {
+  it("uses the public API, https addresses, and http only for this computer", () => {
+    expect(resolveApiUrl({})).toBe(URL_);
+    expect(resolveApiUrl({ BEEPY_API_URL: "https://api.example.test/" })).toBe(
+      "https://api.example.test",
+    );
+    expect(resolveApiUrl({ BEEPY_API_URL: "http://127.0.0.1:8000" })).toBe("http://127.0.0.1:8000");
+    expect(resolveApiUrl({ BEEPY_API_URL: "http://localhost:8000/" })).toBe(
+      "http://localhost:8000",
+    );
+    expect(resolveApiUrl({ BEEPY_API_URL: "http://[::1]:8000" })).toBe("http://[::1]:8000");
+    expect(() => resolveApiUrl({ BEEPY_API_URL: "http://api.example.test" })).toThrow(
+      expect.objectContaining({ code: "api_url_insecure" }),
+    );
+    expect(() => resolveApiUrl({ BEEPY_API_URL: "not a url" })).toThrow(
+      expect.objectContaining({ code: "api_url_invalid" }),
+    );
+    expect(() => resolveApiUrl({ BEEPY_API_URL: "https://u:p@api.example.test" })).toThrow(
+      expect.objectContaining({ code: "api_url_invalid" }),
+    );
+    expect(() => resolveApiUrl({ BEEPY_API_URL: "ftp://api.example.test" })).toThrow(
+      expect.objectContaining({ code: "api_url_invalid" }),
+    );
+  });
+});
+
+describe("key mask", () => {
+  it("shows only the prefix and the last 4", () => {
+    expect(keyHint(LIVE_KEY)).toEqual({ prefix: "bpy_live_", last4: "x7Qd" });
+    expect(keyHint("short")).toEqual({ prefix: "", last4: "" });
+    expect(isApiKeyShape(LIVE_KEY)).toBe(true);
+    expect(isApiKeyShape("bpc_live_abcdefgh12")).toBe(false);
+    expect(isApiKeyShape('bpy_live_abc" -x')).toBe(false);
+  });
+});
+
+describe("key store", () => {
+  it("keeps the key in the macOS keychain and only its id beside it", async () => {
+    const { rt, keychain, dir } = fakeRuntime();
+    expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true })).toBe(
+      "keychain",
+    );
+    expect(keychain.get(URL_)).toBe(LIVE_KEY);
+    const config = statSync(join(dir, "config.json"));
+    expect(config.mode & 0o777).toBe(0o600);
+    expect(await loadStoredKey(rt, URL_)).toEqual({
+      key: LIVE_KEY,
+      source: "keychain",
+      meta: { storage: "keychain", key_id: "k1", made_by_login: true },
+    });
+    await forgetKey(rt, URL_);
+    expect(keychain.size).toBe(0);
+    expect(await loadStoredKey(rt, URL_)).toBeNull();
+  });
+
+  it("falls back to a 0600 file when there is no keychain", async () => {
+    const { rt, dir } = fakeRuntime({ platform: "linux" });
+    expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false })).toBe("file");
+    expect(statSync(join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
+    expect((await loadStoredKey(rt, URL_))?.source).toBe("file");
+    await forgetKey(rt, URL_);
+    expect(() => statSync(join(dir, "credentials.json"))).toThrow();
+  });
+
+  it("uses secret-tool on Linux when it works", async () => {
+    const store = new Map<string, string>();
+    const exec = (file: string, args: readonly string[], input?: string): Promise<ExecResult> => {
+      expect(file).toBe("secret-tool");
+      const account = args.at(-1) ?? "";
+      if (args[0] === "store") store.set(account, input ?? "");
+      if (args[0] === "clear") store.delete(account);
+      const value = args[0] === "lookup" ? store.get(account) : "";
+      return Promise.resolve({
+        code: value === undefined ? 1 : 0,
+        stdout: value ?? "",
+        stderr: "",
+      });
+    };
+    const { rt } = fakeRuntime({ platform: "linux", exec });
+    expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true })).toBe(
+      "keyring",
+    );
+    expect((await loadStoredKey(rt, URL_))?.key).toBe(LIVE_KEY);
+    await forgetKey(rt, URL_);
+    expect(store.size).toBe(0);
+  });
+
+  it("keeps one key per API address and lets BEEPY_API_KEY win", async () => {
+    const { rt } = fakeRuntime({ platform: "win32" });
+    await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true });
+    expect(await loadStoredKey(rt, "http://127.0.0.1:8000")).toBeNull();
+    const withEnv = { ...rt, env: { ...rt.env, BEEPY_API_KEY: " bpy_test_example " } };
+    expect(await resolveKey(withEnv, URL_)).toEqual({
+      key: "bpy_test_example",
+      source: "env",
+      meta: null,
+    });
+    expect((await resolveKey(rt, URL_))?.source).toBe("file");
+  });
+
+  it("finds its folder per platform", () => {
+    const base = fakeRuntime().rt;
+    const env = { ...base.env, BEEPY_CONFIG_DIR: "" };
+    expect(configDir({ ...base, env: { ...env, XDG_CONFIG_HOME: "/x" } })).toBe(
+      join("/x", "beepy"),
+    );
+    expect(configDir({ ...base, env, homedir: "/h" })).toBe(join("/h", ".config", "beepy"));
+    expect(configDir({ ...base, env: { ...env, APPDATA: "C:/AppData" }, platform: "win32" })).toBe(
+      join("C:/AppData", "beepy"),
+    );
+  });
+});

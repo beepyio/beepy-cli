@@ -8,4 +8,7 @@ process.exitCode = await run(process.argv.slice(2), {
   err: (text) => {
     process.stderr.write(text);
   },
+  outIsTTY: process.stdout.isTTY,
+  errIsTTY: process.stderr.isTTY,
+  columns: process.stderr.columns,
 });
