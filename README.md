@@ -113,6 +113,24 @@ With `--wait`, an `--option` or `--allow-text` ask prints only the answer on std
 
 `--expires-in` (how long the ask stays open, default 1 hour), `--kind`, `--ref` (your own id), `--channel`, `--priority`, `--tone`, `--tag`, `--url` and `--idempotency-key` map to the fields of `POST /v1/asks`; re-running with the same `--idempotency-key` waits on the same ask. With a test key nobody is asked and the CLI prints `TEST`; `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways. Asks are not on the Free plan.
 
+### Wrapping a command
+
+`beepy run -- <command> [args…]` starts a progress card in Beepy, runs the command, and ends the card with **succeeded** or **failed** when the command ends:
+
+```bash
+beepy run -- npm run deploy
+beepy run --title "Nightly backup" --tail 20 -- ./backup.sh
+```
+
+- The command's input and output are left untouched (colours included). beepy's own two lines go to stderr and start with `beepy`.
+- **beepy exits with the command's own exit code**, always. If the command cannot start, the code is 127 (not found) or 126 (not runnable), as in a shell.
+- A problem with Beepy (not signed in, the API not reachable, a refused key) is one warning line; the command runs anyway, because a notification problem must never break a deploy. `--strict` makes a command that succeeded exit 1 in that case.
+- Nothing from the command's output is sent unless you pass `--tail <N>`: then the last N lines (1 to 1000) go into the end post, without colour codes and with the key in use masked. Logs can hold secrets; use it only where that is safe. With `--tail`, the output passes through a pipe, so some programs drop their colours.
+- The card's title is the program and up to two plain subcommand words (`npm run deploy`, `terraform apply`), never options or values, which often hold tokens. `--title` sets your own.
+- Ctrl-C and `SIGTERM` reach the command; a command stopped that way ends the card **cancelled**, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale once no news has come for a while. A long command keeps its card alive with a small update every 5 minutes.
+- `--channel`, `--priority` and `--url` map to the fields of `POST /v1/runs`. `--run-key <key>` names the run; a run still running with the same key is continued instead of starting a second card (by default every call gets its own key).
+- With `--json`, beepy prints one JSON object per event on stderr (`started`, then `finished`, `failed` or `cancelled`) and leaves stdout to the command. With a test key, the card is marked `TEST` and nothing is delivered.
+
 ### Exit codes
 
 Exit codes are stable: a code never changes its meaning.
@@ -128,6 +146,8 @@ Exit codes are stable: a code never changes its meaning.
 | 64   | Usage error: unknown option, invalid value, no title, no `--channel`   |
 | 75   | Paused by Beepy for a while; try again later                           |
 | 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                  |
+
+`beepy run` is the exception: it always exits with the wrapped command's own code (64 only when `beepy run` itself is used wrongly, before the command starts).
 
 <!-- Full command reference links here once the docs site is live. -->
 

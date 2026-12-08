@@ -1,5 +1,4 @@
 import type { Command } from "commander";
-import type { ExitCode } from "../core/exit-codes.js";
 import type { Runtime } from "../core/runtime.js";
 import type { Io } from "../ui/io.js";
 import { createOutput, type Output } from "../ui/output.js";
@@ -9,7 +8,8 @@ import { renderError, type KeyInUse } from "./render.js";
 export interface Context {
   readonly io: Io;
   readonly rt: Runtime;
-  exitCode: ExitCode;
+  /** One of the named exit codes, or for `beepy run` the wrapped command's own code. */
+  exitCode: number;
 }
 
 /** Adds one command to the program. Every file in this folder exports one; the list grows command by command. */
@@ -26,7 +26,7 @@ export interface Scope {
 export async function runAction(
   ctx: Context,
   cmd: Command,
-  body: (out: Output, scope: Scope) => Promise<ExitCode>,
+  body: (out: Output, scope: Scope) => Promise<number>,
 ): Promise<void> {
   const globals = cmd.optsWithGlobals<{ json?: boolean; color?: boolean }>();
   const out = createOutput(ctx.io, {

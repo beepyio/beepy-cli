@@ -115,6 +115,10 @@ export function fakeRuntime(
     now: () => (clock += 42),
     sleep: () => Promise.resolve(),
     onInterrupt: () => () => undefined,
+    hasTerminal: false,
+    spawn: () => ({ exited: Promise.resolve({ code: 0, signal: null }), kill: () => undefined }),
+    onSignals: () => () => undefined,
+    raise: () => undefined,
     ...over,
     env: { BEEPY_CONFIG_DIR: dir, LANG: "en_US.UTF-8", ...over.env },
   };

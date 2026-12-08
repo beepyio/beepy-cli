@@ -21,6 +21,7 @@ export const en = {
     send: "Send a post: a title, then text (read from stdin when piped)",
     resolve: "Mark a post as resolved",
     ask: "Send an ask; --wait waits for the answer",
+    run: "Run a command; post when it starts and ends",
   },
   login: {
     options: {
@@ -189,6 +190,49 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
       `No answer in ${wait}. The ask stays open in Beepy until ${until}.`,
     stopped: (until: string) => `Stopped waiting. The ask stays open in Beepy until ${until}.`,
   },
+  run: {
+    args: {
+      command: "The command to run and its arguments, after --",
+    },
+    options: {
+      title: "Title of the card (default: the program and its subcommand, such as npm run deploy)",
+      runKey: "Your id for the run; a run still running with the same key is continued",
+      tail: "Put the last N lines of output (1 to 1000) in the end post; logs may hold secrets",
+      strict: "Exit 1 when the command succeeded but Beepy could not be told",
+    },
+    examples: `
+Examples:
+  beepy run -- npm run deploy
+  beepy run --title "Nightly backup" --tail 20 -- ./backup.sh
+  beepy run --channel Deploys -- terraform apply -auto-approve
+
+beepy exits with the command's own exit code. The command's output is never
+sent unless you pass --tail. A problem with Beepy only prints a warning: the
+command runs anyway (--strict makes a successful command exit 1 then).
+`,
+    prefix: "beepy",
+    started: (title: string, where: string, dot: string) =>
+      `Started "${title}" ${dot} posted to ${where}`,
+    test: (dot: string) => `TEST ${dot} test key: no push, nothing is delivered.`,
+    notPosted: (reason: string) => `Not posted: ${reason}`,
+    endNotPosted: (reason: string) => `The end was not posted: ${reason}`,
+    finished: (title: string, after: string) => `"${title}" finished in ${after}`,
+    failed: (title: string, after: string) => `"${title}" failed after ${after}`,
+    stopped: (title: string, after: string) => `"${title}" stopped after ${after}`,
+    couldNotStart: (title: string, why: string) => `Could not start "${title}": ${why}`,
+    notFound: "command not found",
+    notRunnable: "not allowed to run it",
+    exit: (code: string) => `exit ${code}`,
+    posted: "posted",
+    postNotPosted: "not posted",
+    alreadyEnded: (status: string) => `already ${status} in Beepy`,
+    /** The text of the end post (English: product texts are English only). */
+    endText: {
+      exited: (code: string, after: string) => `Exit code ${code} after ${after}.`,
+      signal: (signal: string, after: string) => `Stopped by ${signal} after ${after}.`,
+      notStarted: (why: string) => `Could not start: ${why}.`,
+    },
+  },
   format: {
     /** Dates and times: 24-hour clock, day before month. */
     locale: "en-GB",
@@ -291,6 +335,11 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
     ref_invalid: "--ref takes 1 to 128 characters.",
     test_answer_invalid: (value: string) =>
       `--test-answer "${value}" is not an option key of this ask.`,
+    run_title_invalid: "--title takes 1 to 200 characters.",
+    run_key_invalid: (value: string) =>
+      `--run-key takes 1 to 128 of A-Z a-z 0-9 . _ : / - (not a UUID), not "${value}".`,
+    tail_invalid: (value: string) =>
+      `--tail takes a number of lines from 1 to 1000, not "${value}".`,
     options: "Options:",
     fieldError: (field: string, message: string) => `${field}: ${message}`,
     hints: {

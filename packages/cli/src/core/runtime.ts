@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { fstatSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { CliError } from "./errors.js";
@@ -7,6 +7,20 @@ export interface ExecResult {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
+}
+
+/** How a wrapped command ended: its exit code, or the signal that killed it (never both). */
+export interface ChildExit {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+/** A wrapped command while it runs. */
+export interface Child {
+  /** Resolves when the command ends; rejects (code `ENOENT`, `EACCES` …) when it could not start. */
+  readonly exited: Promise<ChildExit>;
+  /** Sends a signal to the command; nothing when it has already ended. */
+  kill(signal: NodeJS.Signals): void;
 }
 
 /** Everything the commands need from the machine. bin/ uses {@link processRuntime}; tests pass their own. */
@@ -33,6 +47,20 @@ export interface Runtime {
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Runs `handler` on the first Ctrl-C (a second one ends the process as usual); the returned function removes it. */
   onInterrupt(handler: () => void): () => void;
+  /** A terminal is attached to stdin, stdout or stderr: Ctrl-C there reaches every program in the foreground. */
+  readonly hasTerminal: boolean;
+  /**
+   * Starts a command the user wrapped, with stdin, stdout and stderr inherited. With `onOutput`, stdout and stderr go
+   * through a pipe instead: every byte is passed on unchanged and also handed to `onOutput`.
+   */
+  spawn(argv: readonly [string, ...string[]], onOutput?: (chunk: Uint8Array) => void): Child;
+  /** Runs `handler` on every one of these signals until the returned function removes it. */
+  onSignals(
+    signals: readonly NodeJS.Signals[],
+    handler: (signal: NodeJS.Signals) => void,
+  ): () => void;
+  /** Ends this process with `signal` once stdout and stderr are written, as the wrapped command ended. */
+  raise(signal: NodeJS.Signals): void;
 }
 
 const EXEC_TIMEOUT_MS = 60_000;
@@ -102,6 +130,104 @@ function stdinIsPiped(): boolean {
   }
 }
 
+/** After the command ends, how long its pipes may still bring output. */
+const PIPE_GRACE_MS = 500;
+
+/** cmd.exe metacharacters: an argument holding one (or a space or a quote) is quoted. */
+const CMD_SPECIAL = /[\s"&|<>^()%!]/;
+
+/**
+ * The command line for `cmd.exe /d /s /c` on Windows, so `npm`, `npx` and other `.cmd` shims run as typed. Plain
+ * arguments pass through as they are; one with a space, a quote or a cmd metacharacter is put in double quotes, with
+ * quotes and the backslashes before them escaped as programs built on the C runtime read them.
+ */
+export function windowsCommandLine(argv: readonly string[]): string {
+  return argv
+    .map((arg) => {
+      if (arg !== "" && !CMD_SPECIAL.test(arg)) return arg;
+      const escaped = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
+      return `"${escaped}"`;
+    })
+    .join(" ");
+}
+
+function spawnChild(
+  argv: readonly [string, ...string[]],
+  onOutput?: (chunk: Uint8Array) => void,
+): Child {
+  const [file, ...args] = argv;
+  const options: SpawnOptions = {
+    stdio: onOutput === undefined ? "inherit" : ["inherit", "pipe", "pipe"],
+  };
+  const child: ChildProcess =
+    process.platform === "win32"
+      ? spawn(windowsCommandLine(argv), { ...options, shell: true })
+      : spawn(file, args, options);
+  if (onOutput !== undefined) {
+    for (const [from, to] of [
+      [child.stdout, process.stdout],
+      [child.stderr, process.stderr],
+    ] as const) {
+      from?.on("data", (chunk: Buffer) => {
+        onOutput(chunk);
+      });
+      from?.pipe(to, { end: false });
+      // The reader went away (`| head -1`): close the command's pipe too, so it gets EPIPE / SIGPIPE as in a shell.
+      to.on("error", () => {
+        from?.unpipe(to);
+        from?.destroy();
+      });
+    }
+  }
+  const exited = new Promise<ChildExit>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      if (onOutput === undefined) {
+        resolve({ code, signal });
+        return;
+      }
+      // The last output may still be in the pipes; a program left running in the background may hold them open.
+      const timer = setTimeout(() => {
+        resolve({ code, signal });
+      }, PIPE_GRACE_MS);
+      child.once("close", () => {
+        clearTimeout(timer);
+        resolve({ code, signal });
+      });
+    });
+  });
+  return {
+    exited,
+    kill: (signal) => {
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    },
+  };
+}
+
+function onSignals(
+  signals: readonly NodeJS.Signals[],
+  handler: (signal: NodeJS.Signals) => void,
+): () => void {
+  for (const signal of signals) process.on(signal, handler);
+  return () => {
+    for (const signal of signals) process.off(signal, handler);
+  };
+}
+
+/**
+ * The shells' way to pass a signal death on: once stderr is written, stop listening for the signal and send it to this
+ * process. Only stderr is flushed: `beepy run` writes nothing to stdout, which may be a pipe whose reader went away.
+ */
+function raise(signal: NodeJS.Signals): void {
+  if (process.platform === "win32") return;
+  const kill = () => {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  };
+  process.stderr.on("error", kill);
+  process.stderr.write("", kill);
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted === true) {
@@ -140,5 +266,12 @@ export function processRuntime(): Runtime {
         process.off("SIGINT", handler);
       };
     },
+    // isTTY is left out (undefined) on a stream that is not a terminal.
+    hasTerminal: [process.stdin, process.stdout, process.stderr].some((stream) =>
+      Boolean(stream.isTTY as boolean | undefined),
+    ),
+    spawn: spawnChild,
+    onSignals,
+    raise,
   };
 }
