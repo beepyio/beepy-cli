@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.local/
+.env
+.env.*
+!.env.example
+*.log
+*.tgz
+.DS_Store
+.claude/settings.local.json
