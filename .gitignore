@@ -9,3 +9,5 @@ coverage/
 *.tgz
 .DS_Store
 .claude/settings.local.json
+packages/*/LICENSE
+/release/

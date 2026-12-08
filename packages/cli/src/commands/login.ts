@@ -2,6 +2,7 @@ import type { KeyInfo } from "@beepyio/sdk";
 import { InvalidArgumentError, type Command } from "commander";
 import { createApi } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
+import { isCi } from "../core/ci.js";
 import { ApiError, CliError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { isApiKeyShape } from "../core/key-mask.js";
@@ -37,12 +38,6 @@ function channelName(value: string): string {
   const name = value.trim();
   if (name.length < 1 || name.length > 60) throw new InvalidArgumentError(t.channelInvalid);
   return name;
-}
-
-/** CI runners have no browser and nobody to approve: they use a key from the web panel. */
-function isCi(env: Readonly<Record<string, string | undefined>>): boolean {
-  const ci = env.CI ?? "";
-  return ci !== "" && ci !== "0" && ci !== "false";
 }
 
 /** One shape for `--json`, whether the key is new or was already there. */

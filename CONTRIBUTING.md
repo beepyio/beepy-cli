@@ -47,6 +47,9 @@ packages/
     src/core/             configuration, credentials, API access, exit codes (no terminal output, no text)
     src/ui/               terminal output: colours, symbols, JSON
     src/i18n/             every text the user sees, by key
+install/install.sh        the curl installer (macOS, Linux): downloads a release program and checks its SHA-256
+scripts/                  release tooling: single-file programs, Homebrew formula, npm and program smoke tests
+.github/workflows/        CI, release dry run, Release PR, CodeQL, Scorecard, PR title check
 ```
 
 Imports go one way, and ESLint enforces it: `bin → program → commands → core | ui | i18n`.
@@ -84,4 +87,4 @@ The sync refuses a file that still holds comments or internal notes. CI fails wh
 - Open a pull request against `main`. CI must be green and a maintainer reviews it. Pull requests are squash-merged.
 - The pull request title becomes the commit on `main`, so it follows [Conventional Commits](https://www.conventionalcommits.org/):
   `feat(cli): add beepy send`, `fix(sdk): keep the base URL path`, `docs: explain exit codes`. Scopes: `cli`, `sdk`, `deps`.
-- Releases are cut by the maintainers from `main`.
+- Releases are cut by the maintainers from `main`; [`RELEASING.md`](RELEASING.md) describes the pipeline.

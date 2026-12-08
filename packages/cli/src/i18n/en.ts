@@ -233,6 +233,13 @@ command runs anyway (--strict makes a successful command exit 1 then).
       notStarted: (why: string) => `Could not start: ${why}.`,
     },
   },
+  update: {
+    available: (latest: string, current: string) => `beepy ${latest} is out (you have ${current}):`,
+    npm: "npm install -g @beepyio/cli",
+    npmNext: "npm install -g @beepyio/cli@next",
+    brew: "brew upgrade beepy",
+    installer: "curl -fsSL https://beepy.io/install.sh | sh",
+  },
   dryRun: {
     option:
       "Check the input and print the request instead of sending it (no key or network needed)",

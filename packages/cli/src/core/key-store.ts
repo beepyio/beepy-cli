@@ -50,7 +50,7 @@ async function readJson(path: string): Promise<unknown> {
 }
 
 /** Writes a file readable only by its owner (0600 in a 0700 folder), replacing it in one step. */
-async function writePrivate(rt: Runtime, name: string, value: unknown): Promise<void> {
+export async function writePrivate(rt: Runtime, name: string, value: unknown): Promise<void> {
   const dir = configDir(rt);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, name);

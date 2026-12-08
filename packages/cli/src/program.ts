@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { commands, type Context } from "./commands/index.js";
+import { startUpdateNotice } from "./commands/update-notice.js";
 import { ExitCode } from "./core/exit-codes.js";
 import { processRuntime, type Runtime } from "./core/runtime.js";
 import { CLI_VERSION } from "./core/version.js";
@@ -45,13 +46,15 @@ export async function run(
   const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
   const program = createProgram(ctx);
   const args = argv.length === 0 ? ["--help"] : [...argv];
+  const updateNotice = startUpdateNotice(ctx, args);
+  let code: number;
   try {
     await program.parseAsync(args, { from: "user" });
-    return ctx.exitCode;
+    code = ctx.exitCode;
   } catch (error) {
-    if (error instanceof CommanderError) {
-      return error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;
-    }
-    throw error;
+    if (!(error instanceof CommanderError)) throw error;
+    code = error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;
   }
+  await updateNotice();
+  return code;
 }

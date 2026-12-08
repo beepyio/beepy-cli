@@ -1,7 +1,6 @@
 {
   "name": "@beepyio/sdk",
   "version": "0.0.0",
-  "private": true,
   "description": "TypeScript SDK for the Beepy public API: send posts, ask questions and report runs.",
   "keywords": [
     "beepy",
@@ -34,11 +33,16 @@
   "engines": {
     "node": ">=22.12"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "generate": "openapi-typescript openapi/public.v1.yaml --output src/generated/public-v1.ts --root-types --root-types-no-schema-prefix",
-    "openapi:sync": "node scripts/openapi-sync.ts"
+    "openapi:sync": "node scripts/openapi-sync.ts",
+    "prepack": "node ../../scripts/pack-license.ts add",
+    "postpack": "node ../../scripts/pack-license.ts remove"
   },
   "dependencies": {
     "openapi-fetch": "0.17.0"
