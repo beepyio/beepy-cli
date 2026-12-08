@@ -20,7 +20,16 @@ export type CliErrorCode =
   | "expires_in_invalid"
   | "idempotency_key_invalid"
   | "input_too_large"
-  | "body_file_unreadable";
+  | "body_file_unreadable"
+  | "ask_question_missing"
+  | "ask_confirm_mixed"
+  | "option_invalid"
+  | "option_count"
+  | "option_duplicate"
+  | "wait_invalid"
+  | "kind_invalid"
+  | "ref_invalid"
+  | "test_answer_invalid";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -34,6 +43,15 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "expires_in_invalid",
   "idempotency_key_invalid",
   "input_too_large",
+  "ask_question_missing",
+  "ask_confirm_mixed",
+  "option_invalid",
+  "option_count",
+  "option_duplicate",
+  "wait_invalid",
+  "kind_invalid",
+  "ref_invalid",
+  "test_answer_invalid",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */

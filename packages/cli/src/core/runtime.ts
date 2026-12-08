@@ -29,7 +29,10 @@ export interface Runtime {
   /** Reads stdin to its end; with `maxBytes`, stops and fails with `input_too_large` past that size. */
   readStdin(maxBytes?: number): Promise<string>;
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** Resolves after `ms`, or at once when `signal` aborts (its timer is cleared, so it never keeps the process alive). */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
+  /** Runs `handler` on the first Ctrl-C (a second one ends the process as usual); the returned function removes it. */
+  onInterrupt(handler: () => void): () => void;
 }
 
 const EXEC_TIMEOUT_MS = 60_000;
@@ -99,6 +102,22 @@ function stdinIsPiped(): boolean {
   }
 }
 
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
+}
+
 export function processRuntime(): Runtime {
   return {
     env: process.env,
@@ -114,9 +133,12 @@ export function processRuntime(): Runtime {
     openUrl,
     readStdin,
     now: () => Date.now(),
-    sleep: (ms) =>
-      new Promise((resolve) => {
-        setTimeout(resolve, ms);
-      }),
+    sleep,
+    onInterrupt: (handler) => {
+      process.once("SIGINT", handler);
+      return () => {
+        process.off("SIGINT", handler);
+      };
+    },
   };
 }

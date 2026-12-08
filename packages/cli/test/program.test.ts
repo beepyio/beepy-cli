@@ -50,6 +50,7 @@ describe("beepy", () => {
       AskDenied: 5,
       Usage: 64,
       Paused: 75,
+      Interrupted: 130,
     });
   });
 });
