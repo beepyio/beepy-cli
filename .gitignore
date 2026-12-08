@@ -11,3 +11,4 @@ coverage/
 .claude/settings.local.json
 packages/*/LICENSE
 /release/
+/test-build/

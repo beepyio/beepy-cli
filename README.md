@@ -157,6 +157,23 @@ Exit codes are stable: a code never changes its meaning.
 
 <!-- Full command reference links here once the docs site is live. -->
 
+## Testing a build
+
+To try a change before it is released, build a test version from a clone (see [`CONTRIBUTING.md`](CONTRIBUTING.md) for the setup). Nothing is published.
+
+```sh
+npm run build:test
+```
+
+It writes `test-build/`: both npm packages and, on macOS and Linux with [Bun](https://bun.sh) installed, the single-file `beepy` program for this computer. The version is `<version>-test.<commits>.g<commit>` (`.dirty` with uncommitted changes), so `beepy --version` names the build. Install the packages together (the CLI needs the SDK from the same build), or run the program as it is:
+
+```sh
+npm install -g ./test-build/beepyio-sdk-*.tgz ./test-build/beepyio-cli-*.tgz
+./test-build/beepy --version
+```
+
+Point it at another API with `BEEPY_API_URL` (`https://`, or `http://` for `localhost`), for example `BEEPY_API_URL=http://localhost:8000 beepy status`. Remove it again with `npm uninstall -g @beepyio/cli @beepyio/sdk`.
+
 ## Privacy
 
 The CLI sends no telemetry. It talks only to the Beepy API, and, at most once a day in an interactive terminal, checks whether a newer version exists by reading this repository's public release list on GitHub (Beepy does not see that request). When there is one, it prints one line with the update command for how you installed it. Turn this off with `BEEPY_NO_UPDATE_CHECK=1`; it is always off in CI and with `--json`.

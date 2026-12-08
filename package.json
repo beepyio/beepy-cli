@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "npm run build --workspaces",
+    "build:test": "node scripts/test-build.ts",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude",
