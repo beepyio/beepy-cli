@@ -1,4 +1,4 @@
-/** Colour roles of the terminal style guide. Meaning is always symbol + word; colour only helps. */
+/** Colour roles for output. Meaning is always symbol + word; colour only helps. */
 export type Role = "muted" | "accent" | "success" | "warning" | "error" | "amber";
 
 /** 0 none · 1 the theme's 16 colours · 2 xterm-256 · 3 truecolor. */
@@ -7,7 +7,7 @@ export type Background = "light" | "dark";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Colour level, first match wins (terminal style guide). */
+/** Colour level, first match wins. */
 export function colorLevel(o: {
   readonly json: boolean;
   readonly noColor: boolean;
@@ -37,7 +37,7 @@ export function background(env: Env): Background | null {
   return bg === 7 || (bg >= 9 && bg <= 15) ? "light" : "dark";
 }
 
-/** ASCII symbols when the locale is not UTF-8 or on the old Windows console (rule 5). */
+/** ASCII symbols when the locale is not UTF-8 or on the old Windows console. */
 export function useAscii(env: Env, platform: NodeJS.Platform): boolean {
   if (platform === "win32") return env.WT_SESSION === undefined;
   const locale = [env.LC_ALL, env.LC_CTYPE, env.LANG].find((v) => v !== undefined && v !== "");
@@ -52,6 +52,7 @@ const SYMBOLS = {
   arr: ["›", ">"],
   dot: ["·", "-"],
   ell: ["…", "..."],
+  bullet: ["●", "*"],
 } as const;
 export type SymbolName = keyof typeof SYMBOLS;
 

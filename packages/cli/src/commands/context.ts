@@ -15,9 +15,11 @@ export interface Context {
 /** Adds one command to the program. Every file in this folder exports one; the list grows command by command. */
 export type RegisterCommand = (program: Command, ctx: Context) => void;
 
-/** Per run: the key a command is using, so an error can say which key the API refused. */
+/** Per run: the key a command is using (so an error can say which key the API refused) and its own error advice. */
 export interface Scope {
   key: KeyInUse | null;
+  /** Advice by problem code, shown under the API's error. */
+  hints: Readonly<Record<string, string>>;
 }
 
 /** Runs a command body with its output; any error becomes the error screen and its exit code. */
@@ -33,10 +35,10 @@ export async function runAction(
     env: ctx.rt.env,
     platform: ctx.rt.platform,
   });
-  const scope: Scope = { key: null };
+  const scope: Scope = { key: null, hints: {} };
   try {
     ctx.exitCode = await body(out, scope);
   } catch (error) {
-    ctx.exitCode = renderError(out, error, scope.key);
+    ctx.exitCode = renderError(out, error, scope.key, scope.hints);
   }
 }

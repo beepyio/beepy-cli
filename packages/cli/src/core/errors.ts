@@ -9,18 +9,50 @@ export type CliErrorCode =
   | "login_needs_browser"
   | "login_timeout"
   | "login_listener_failed"
-  | "key_store_failed";
+  | "key_store_failed"
+  | "title_missing"
+  | "channel_required"
+  | "channel_not_found"
+  | "channel_ambiguous"
+  | "channel_needs_id"
+  | "post_id_invalid"
+  | "url_invalid"
+  | "expires_in_invalid"
+  | "idempotency_key_invalid"
+  | "input_too_large"
+  | "body_file_unreadable";
+
+/** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
+const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
+  "title_missing",
+  "channel_required",
+  "channel_not_found",
+  "channel_ambiguous",
+  "channel_needs_id",
+  "post_id_invalid",
+  "url_invalid",
+  "expires_in_invalid",
+  "idempotency_key_invalid",
+  "input_too_large",
+]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */
 export class CliError extends Error {
   readonly code: CliErrorCode;
   readonly detail: string | undefined;
+  /** Names the person can pick from (the channels a key reaches), shown under the message. */
+  readonly items: readonly string[];
 
-  constructor(code: CliErrorCode, detail?: string) {
+  constructor(code: CliErrorCode, detail?: string, items: readonly string[] = []) {
     super(code);
     this.name = "CliError";
     this.code = code;
     this.detail = detail;
+    this.items = items;
+  }
+
+  get isUsage(): boolean {
+    return USAGE_CODES.has(this.code);
   }
 }
 
@@ -29,13 +61,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly problem: Problem | null;
   readonly requestId: string | null;
+  /** Seconds the API asked to wait (`Retry-After`, or `retry_after_s` in the problem); null when it did not say. */
+  readonly retryAfterS: number | null;
 
-  constructor(status: number, problem: Problem | null, requestId: string | null) {
+  constructor(
+    status: number,
+    problem: Problem | null,
+    requestId: string | null,
+    retryAfterS: number | null = null,
+  ) {
     super(problem?.code ?? `http_${String(status)}`);
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;
     this.requestId = requestId;
+    this.retryAfterS = retryAfterS;
   }
 }
 

@@ -68,6 +68,7 @@ beepy send "Deploy finished" --tone success
 | ----------------------------------- | ---------------------------------------------------------------------------------- |
 | `beepy login` / `logout` / `whoami` | Sign in, sign out, show who you are signed in as                                   |
 | `beepy send "<title>" ["<text>"]`   | Send one post; reads the text from stdin when piped                                |
+| `beepy resolve <post id>`           | Mark a post as resolved                                                            |
 | `beepy ask "<title>"`               | Ask a question (options, free text or `--confirm`); `--wait` blocks until answered |
 | `beepy run -- <command>`            | Run a command, report success or failure, keep its exit code                       |
 | `beepy status`                      | Check the connection and the account                                               |
@@ -88,6 +89,15 @@ On a server, use a key made in the web panel: set `BEEPY_API_KEY`, or store it o
 | `NO_COLOR`         | No colour at all ([no-color.org](https://no-color.org))          |
 | `FORCE_COLOR`      | Colour even when the output is not a terminal                    |
 
+### Sending posts
+
+The first line is the title and the rest is the text: from the arguments, or from stdin when it is piped and the text argument is left out (`df -h | beepy send "Disk report"`, or `printf "Backup done\n12 GB" | beepy send`). stdin is never read from a terminal or `/dev/null`, and not when both arguments are given; inside a `while read` loop, give both arguments or add `< /dev/null`.
+
+- `--channel <name or id>` picks the channel when the key reaches more than one; a key with one channel needs none.
+- `--priority`, `--tone`, `--tag` (up to 5), `--url` (https), `--event`, `--collapse-key` (update the open post with the same key), `--expires-in` (`30m`, `4h`, `7d`), `--body` (`-` for stdin, `@file`, or the value) and `--body-type` map to the fields of `POST /v1/posts`.
+- Every send carries an idempotency key, and the CLI tries again (at most 3 times, same key) when the API cannot be reached or is busy, so a post is never sent twice. `--idempotency-key <key>` reuses your own key across runs, for example a CI job that is re-run.
+- `beepy send` prints where the post went and its id; `beepy resolve <post id>` closes it. With `--json`, both print the API's answer as is.
+
 ### Exit codes
 
 Exit codes are stable: a code never changes its meaning.
@@ -95,12 +105,12 @@ Exit codes are stable: a code never changes its meaning.
 | Code | Meaning                                                                |
 | ---- | ---------------------------------------------------------------------- |
 | 0    | Done                                                                   |
-| 1    | Error: not signed in, key refused, API not reachable, sign-in denied … |
+| 1    | Error: not signed in, key refused, API not reachable, post not found … |
 | 2    | `ask`: the ask expired without an answer                               |
 | 3    | `ask`: the ask was cancelled                                           |
 | 4    | `ask --wait`: the wait ended and the ask is still open                 |
 | 5    | `ask`: denied                                                          |
-| 64   | Usage error: unknown command or option, invalid value                  |
+| 64   | Usage error: unknown option, invalid value, no title, no `--channel`   |
 | 75   | Paused by Beepy for a while; try again later                           |
 
 <!-- Full command reference links here once the docs site is live. -->
