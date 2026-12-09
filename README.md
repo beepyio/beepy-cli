@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-lockup-color-on-dark.svg">
-    <img alt="beepy. cli" src=".github/assets/beepy-cli-lockup-color-on-light.svg" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-banner-dark.svg">
+    <img alt="beepy. cli" src=".github/assets/beepy-cli-banner-light.svg" width="830">
   </picture>
 </p>
 
@@ -11,11 +11,21 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange.svg">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-545B65?style=flat-square&labelColor=13253D"></a>
+  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/beepyio/beepy-cli/ci.yml?branch=main&style=flat-square&label=CI&labelColor=13253D"></a>
+  <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange.svg?style=flat-square&labelColor=13253D">
 </p>
 
-<!-- Terminal demo (animated SVG) goes here before the first release. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset=".github/assets/beepy-cli-demo-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/beepy-cli-demo-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-demo-dark.svg">
+    <img alt="beepy login, beepy send and beepy ask --wait in a terminal, with the post and the ask arriving on a phone" src=".github/assets/beepy-cli-demo-light.svg" width="830">
+  </picture>
+</p>
+
+<!-- npm badge goes into the row above with the first release. -->
 
 > [!NOTE]
 > The Beepy CLI is in development and not published yet. Commands below show the planned interface and may change before the first release.
