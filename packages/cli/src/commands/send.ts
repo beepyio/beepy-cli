@@ -18,7 +18,7 @@ import {
 } from "../core/post-input.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
-import { clean, fitLine } from "../ui/layout.js";
+import { clean, fitLine, wrapWords } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Role } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
@@ -100,7 +100,7 @@ function resultLine(out: Output, post: PostWriteResult, where: string, replayed:
       case "unchanged":
         return t.unchanged(title, where);
       case "duplicate":
-        return t.duplicate(title, where);
+        return t.duplicate(title);
       default:
         return t.sent(title, where);
     }
@@ -113,7 +113,7 @@ function resultLine(out: Output, post: PostWriteResult, where: string, replayed:
   return fitLine(line, clean(post.title), out.width, s.sym("ell"));
 }
 
-/** `POST /v1/posts`: one post, from the arguments and stdin. */
+/** `POST /v1/posts`: one post, from the arguments or from stdin. */
 async function send(
   rt: Runtime,
   out: Output,
@@ -128,8 +128,10 @@ async function send(
   const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
   const key = idempotencyKey(o.idempotencyKey);
   const body = o.body === undefined ? undefined : await readBody(rt, o.body);
-  const textFromStdin = o.body !== "-" && args.text === undefined && rt.stdinIsPiped;
-  const stdin = textFromStdin ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
+  // stdin is read only when it was asked for: no title argument (the post comes from stdin) or `--body -`. A title
+  // argument never waits on stdin, so a tool or loop that leaves an open pipe on stdin does not hang the command.
+  const messageFromStdin = args.title === undefined && o.body !== "-" && rt.stdinIsPiped;
+  const stdin = messageFromStdin ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
   const message = composeMessage(args.title, args.text, stdin);
   const extra = {
     ...(url === undefined ? {} : { url }),
@@ -170,7 +172,12 @@ async function send(
     return ExitCode.Ok;
   }
   const userKey = o.idempotencyKey !== undefined;
-  out.line(resultLine(out, post, whereText(post.channel_id, choice), replayed && userKey));
+  const where = whereText(post.channel_id, choice);
+  const isReplay = replayed && userKey;
+  out.line(resultLine(out, post, where, isReplay));
+  if (post.outcome === "duplicate" && !isReplay) {
+    for (const line of wrapWords(t.duplicateWhy(where), out.width - 2)) out.line(`  ${line}`);
+  }
   out.line(`  ${t.post(post.id)}`);
   if (post.dry_run === true) out.line(`  ${t.testKey}`);
   tagWarnings(out, post.ignored_tags);

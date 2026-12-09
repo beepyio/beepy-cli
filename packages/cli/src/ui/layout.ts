@@ -24,10 +24,21 @@ export function keyValues(
 
 /** Joins items with ", " and starts a new line before an item that would pass the width; an item is never broken. */
 export function wrapItems(items: readonly string[], width: number): string[] {
+  return wrapPieces(
+    items.map((item, i) => (i < items.length - 1 ? `${item},` : item)),
+    width,
+  );
+}
+
+/** A sentence over lines of at most `width` columns, broken only at spaces. */
+export function wrapWords(text: string, width: number): string[] {
+  return wrapPieces(text.split(" "), width);
+}
+
+function wrapPieces(pieces: readonly string[], width: number): string[] {
   const lines: string[] = [];
   let line = "";
-  items.forEach((item, i) => {
-    const piece = i < items.length - 1 ? `${item},` : item;
+  for (const piece of pieces) {
     const next = line === "" ? piece : `${line} ${piece}`;
     if (line !== "" && plain(next).length > width) {
       lines.push(line);
@@ -35,7 +46,7 @@ export function wrapItems(items: readonly string[], width: number): string[] {
     } else {
       line = next;
     }
-  });
+  }
   lines.push(line);
   return lines;
 }

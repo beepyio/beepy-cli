@@ -57,18 +57,41 @@ describe("colour level", () => {
     expect(createStyle(0, null, true).paint("error", "x")).toBe("x");
     expect(plain(createStyle(2, "light", false).paint("amber", "beep"))).toBe("beep");
   });
+
+  it("paints highlighted values in amber, ours even when the background is unknown", () => {
+    const amber = "\x1b[38;2;255;152;5mWRB-QWZ\x1b[39m";
+    expect(createStyle(3, null, false).paint("highlight", "WRB-QWZ")).toBe(amber);
+    expect(createStyle(3, "dark", false).paint("highlight", "WRB-QWZ")).toBe(amber);
+    expect(createStyle(3, "light", false).paint("highlight", "WRB-QWZ")).toBe(
+      "\x1b[38;2;143;79;0mWRB-QWZ\x1b[39m",
+    );
+    expect(createStyle(2, null, false).paint("highlight", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
+    expect(createStyle(2, "dark", false).paint("highlight", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
+    expect(createStyle(2, "light", false).paint("highlight", "x")).toBe("\x1b[38;5;130mx\x1b[39m");
+    expect(createStyle(2, null, false).paint("amber", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
+    expect(createStyle(1, null, false).paint("highlight", "x")).toBe("\x1b[33mx\x1b[39m");
+    expect(createStyle(3, null, false).paint("accent", "x")).toBe("\x1b[36mx\x1b[39m");
+    for (const level of [1, 2, 3] as const) {
+      for (const bg of ["light", "dark", null] as const) {
+        expect(createStyle(level, bg, false).paint("highlight", "x")).not.toContain("[36m");
+      }
+    }
+  });
 });
 
 describe("Morse b spinner", () => {
   it("draws the frames in Unicode and ASCII", () => {
     const style = createStyle(0, null, false);
-    expect(spinnerFrame(style, 0)).toBe("━━━ • • •");
+    expect(spinnerFrame(style, 0)).toBe("━•••");
     expect(spinnerFrame(createStyle(0, null, true), 4)).toBe("-...");
     const colour = createStyle(1, null, false);
     expect(spinnerFrame(colour, 4)).toContain("\x1b[1m\x1b[33m•\x1b[39m\x1b[22m");
     expect(spinnerFrame(colour, 9)).toBe(
-      ["━━━", "•", "•", "•"].map((e) => `\x1b[2m${e}\x1b[22m`).join(" "),
+      ["━", "•", "•", "•"].map((e) => `\x1b[2m${e}\x1b[22m`).join(""),
     );
+    for (let frame = 0; frame < 12; frame += 1) {
+      expect(plain(spinnerFrame(createStyle(3, "dark", false), frame))).toHaveLength(4);
+    }
   });
 
   it("spins only on a colour terminal and clears its line", () => {

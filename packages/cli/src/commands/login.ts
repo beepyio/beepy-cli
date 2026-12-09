@@ -76,8 +76,8 @@ function printResult(out: Output, rt: Runtime, result: LoginResult, machine: str
   const head = result.status === "signed_in" ? t.signedIn : t.alreadySignedIn;
   out.line(`${s.paint("success", s.sym("ok"))} ${head} ${where} (${maskedKey(s, result.key)})`);
   out.line(`  ${t.storedIn(storageText(rt, result.stored_in, "where"))}`);
-  if (machine !== null) out.line(`  ${t.next} ${s.paint("accent", t.nextCommand(machine))}`);
-  else out.line(`  ${t.again} ${s.paint("accent", t.againCommand)}.`);
+  if (machine !== null) out.line(`  ${t.next} ${s.paint("highlight", t.nextCommand(machine))}`);
+  else out.line(`  ${t.again} ${s.paint("highlight", t.againCommand)}.`);
 }
 
 /** Revokes the key this computer used before when it is replaced: nobody could reach it from here any more. */
@@ -153,12 +153,12 @@ async function loginInBrowser(
   });
   try {
     const s = out.err;
-    out.hint(`${t.matchingCode}  ${s.bold(s.paint("accent", matchCode(pkce.challenge)))}`);
+    out.hint(`${t.matchingCode}  ${s.bold(s.paint("highlight", matchCode(pkce.challenge)))}`);
     out.hint(t.matchingHint);
     out.hint();
     if (opts.browser) await rt.openUrl(loopback.localUrl);
     out.hint(opts.browser ? t.opening : t.openManually);
-    out.hint(s.paint("accent", loopback.localUrl));
+    out.hint(s.paint("highlight", loopback.localUrl));
     out.hint();
     const spinner = startSpinner(out.io, s, `${t.waiting}${s.sym("ell")}`);
     let code: string;

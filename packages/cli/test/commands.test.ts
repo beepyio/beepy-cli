@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { storeKey } from "../src/core/key-store.js";
 import { run } from "../src/program.js";
+import { plain } from "../src/ui/style.js";
 import {
   approveInBrowser,
   fakeRuntime,
@@ -88,6 +89,22 @@ describe("beepy login", () => {
     expect(browser.seen.authorize?.searchParams.get("machine_name")).toBe("dana-mbp");
     expect(browser.seen.html).toContain("Signed in to Beepy");
     expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/oauth/token", "/v1/key"]);
+  });
+
+  it("shows the matching code, the local address and the next command in amber, not the theme's cyan", async () => {
+    const { rt } = fakeRuntime({
+      api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+      openUrl: browserApproves().openUrl,
+      env: { COLORTERM: "truecolor", LANG: "en_US.UTF-8" },
+    });
+    const io = recordingIo(true);
+    expect(await run(["login"], io, rt)).toBe(0);
+    const amber = "\x1b[38;2;255;152;5m";
+    expect(io.stderr()).toContain(`Matching code  \x1b[1m${amber}`);
+    expect(plain(io.stderr())).toMatch(/^Matching code {2}[A-Z]{3}-[A-Z]{3}\n/);
+    expect(io.stderr()).toContain(`${amber}http://127.0.0.1:`);
+    expect(io.stdout()).toContain(`${amber}beepy send "Hello from dana-mbp"`);
+    expect(io.stdout() + io.stderr()).not.toContain("\x1b[36m");
   });
 
   it("prints one JSON object with --json and never the key", async () => {
@@ -240,23 +257,36 @@ describe("beepy logout", () => {
 });
 
 describe("beepy whoami", () => {
-  it("shows workspace, key, where it is stored, channels, mode, permissions and usage", async () => {
+  it("shows workspace, key, where it is stored, channels, mode, permissions, workspace use and version", async () => {
     const { rt } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo() }) });
     await storeKey(rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
     const io = recordingIo();
     expect(await run(["whoami"], io, rt)).toBe(0);
     expect(io.stdout()).toBe(
       [
-        "Workspace   Kestrel Labs",
-        "Key         Beepy CLI on dana-mbp · bpy_live_…x7Qd",
-        "Stored in   macOS Keychain",
-        "Channels    Payments, Deploys",
-        "Mode        live",
-        "Can         send posts, send asks, read what it sent",
-        "This month  1,204 posts, 37 asks",
+        "Workspace      Kestrel Labs",
+        "Key            Beepy CLI on dana-mbp · bpy_live_…x7Qd",
+        "Stored in      macOS Keychain",
+        "Channels       Payments, Deploys",
+        "Mode           live",
+        "Can            send posts, send asks, read what it sent",
+        "Workspace use  1,204 posts, 37 asks this month (not only this key)",
+        "Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
         "",
       ].join("\n"),
     );
+  });
+
+  it("counts one post or ask in the singular", async () => {
+    const usage = [
+      { limit_key: "posts_month", limit: 100, used: 1 },
+      { limit_key: "asks_month", limit: 10, used: 1 },
+    ];
+    const env = { BEEPY_API_KEY: LIVE_KEY };
+    const one = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ usage }) }) });
+    const io = recordingIo();
+    expect(await run(["whoami"], io, one.rt)).toBe(0);
+    expect(io.stdout()).toContain("Workspace use  1 post, 1 ask this month (not only this key)\n");
   });
 
   it("says 'all API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
@@ -276,14 +306,15 @@ describe("beepy whoami", () => {
     expect(io.stdout()).toContain("Channels   all API channels\n");
     expect(io.stdout()).toContain("Stored in  BEEPY_API_KEY\n");
     expect(io.stdout()).toContain("Mode       test, nothing is delivered\n");
-    expect(io.stdout()).not.toContain("This month");
+    expect(io.stdout()).toContain("Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
+    expect(io.stdout()).not.toContain("Workspace use");
     const long = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ channels: many }) }) });
     const wrapped = recordingIo();
     await run(["whoami"], wrapped, long.rt);
     const lines = wrapped.stdout().split("\n");
     expect(lines.every((line) => line.length <= 80)).toBe(true);
     expect(
-      lines.filter((line) => line.startsWith("            channel-number")).length,
+      lines.filter((line) => line.startsWith("               channel-number")).length,
     ).toBeGreaterThan(1);
     const asJson = recordingIo();
     await run(["--json", "whoami"], asJson, all.rt);

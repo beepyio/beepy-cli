@@ -171,7 +171,7 @@ export function renderError(
         more(t.errors.keyLine(maskedKey(s, key), key.from));
         const advice =
           key.source === "env" ? t.errors.invalidKeyFromEnv : t.errors.invalidKeyStored;
-        more(`${advice} ${s.paint("accent", t.errors.loginCommand)}.`);
+        more(`${advice} ${s.paint("highlight", t.errors.loginCommand)}.`);
       }
     } else {
       lead(`${clean(p?.title ?? t.errors.apiFailed)} ${code}`);
