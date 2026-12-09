@@ -83,13 +83,16 @@ Every command supports `--json` for scripts (one JSON object on stdout, no colou
 
 On a server, use a key made in the web panel: set `BEEPY_API_KEY`, or store it once with `beepy login --with-key < key.txt`. `BEEPY_API_KEY` always wins over a stored key. The CLI never prints a key, only its prefix and last four characters.
 
-| Variable           | Use                                                              |
-| ------------------ | ---------------------------------------------------------------- |
-| `BEEPY_API_KEY`    | API key to use; wins over a stored key                           |
-| `BEEPY_API_URL`    | Another API address (`https://` only; `http://` for `localhost`) |
-| `BEEPY_CONFIG_DIR` | Folder for the CLI's own files                                   |
-| `NO_COLOR`         | No colour at all ([no-color.org](https://no-color.org))          |
-| `FORCE_COLOR`      | Colour even when the output is not a terminal                    |
+| Variable           | Use                                                                  |
+| ------------------ | -------------------------------------------------------------------- |
+| `BEEPY_API_KEY`    | API key to use; wins over a stored key                               |
+| `BEEPY_API_URL`    | Another API address (`https://` only; `http://` for `localhost`)     |
+| `BEEPY_CONFIG_DIR` | Folder for the CLI's own files                                       |
+| `NO_COLOR`         | No colour at all ([no-color.org](https://no-color.org))              |
+| `FORCE_COLOR`      | Colour even when the output is not a terminal                        |
+| `BEEPY_THEME`      | `dark` or `light`: your terminal's background, when it guesses wrong |
+
+Colours follow your terminal's background so they stay readable on dark and light themes. The CLI takes `BEEPY_THEME` first; otherwise, in an interactive terminal on this computer (not over SSH), it asks the terminal for its background colour (an answer within 45 ms counts; the answer never shows on screen); then `COLORFGBG`; and when none of these says, it uses colours that read on both. `--json`, `--no-color`, `NO_COLOR` and output that is not a terminal have no colour at all.
 
 ### Sending posts
 
@@ -110,7 +113,7 @@ The first line is the title and the rest is the text: from the arguments, or fro
 - `--option key=Label` (2 to 4), optionally with `--allow-text`: the person picks one, or writes a few words.
 - `--allow-text` alone: an answer in the person's own words (up to 280 characters).
 
-Without `--wait`, `beepy ask` prints the ask id and exits. With `--wait` (10 minutes, or `--wait=30m`) it waits for the answer: a spinner with the time left in a terminal, and in CI one line at the start and one a minute, so a quiet job is not stopped for silence. The server paces the wait; the CLI only calls again when it is told to. Ctrl-C stops waiting and leaves the ask open in Beepy.
+Without `--wait`, `beepy ask` prints the ask id and exits. With `--wait` (10 minutes, or `--wait=30m`) it waits for the answer: three pulsing dots with the time left in a terminal, and in CI one line at the start and one a minute, so a quiet job is not stopped for silence. The server paces the wait; the CLI only calls again when it is told to. Ctrl-C stops waiting and leaves the ask open in Beepy.
 
 With `--wait`, an `--option` or `--allow-text` ask prints only the answer on stdout (the chosen option key, or the text), so `env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)` works; the other lines go to stderr. With `--json`, the ask is printed as the API sent it last, answer included.
 

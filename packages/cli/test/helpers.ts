@@ -107,6 +107,7 @@ export function fakeRuntime(
     scriptPath: "/usr/local/lib/node_modules/@beepyio/cli/dist/bin/beepy.js",
     compiled: false,
     stdinIsTTY: true,
+    queryBackground: () => Promise.resolve(null),
     stdinIsPiped: false,
     fetch: async (request) => {
       requests.push(request.clone());

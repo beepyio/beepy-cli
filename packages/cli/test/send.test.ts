@@ -213,7 +213,12 @@ describe("beepy send", () => {
     const { rt: colour } = setup(api.handler, {}, { COLORTERM: "truecolor", COLORFGBG: "0;15" });
     const tty = recordingIo(true);
     expect(await run(["send", "Deploy finished", "--tone", "success"], tty, colour)).toBe(0);
-    expect(tty.stdout()).toContain("\x1b[38;2;19;119;56m●\x1b[39m success");
+    expect(tty.stdout()).toContain(
+      '\x1b[38;2;19;119;56m✓\x1b[39m \x1b[1mSent\x1b[22m "Deploy finished" to \x1b[38;2;38;77;131mPayments\x1b[39m',
+    );
+    expect(tty.stdout()).toContain(
+      "\x1b[38;2;19;119;56m●\x1b[39m \x1b[38;2;84;91;101msuccess\x1b[39m",
+    );
     const { rt: noColor } = setup(api.handler, {}, { NO_COLOR: "1", COLORTERM: "truecolor" });
     const plain = recordingIo(true);
     expect(await run(["send", "Deploy finished", "--tone", "warning"], plain, noColor)).toBe(0);

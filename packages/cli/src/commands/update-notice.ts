@@ -42,10 +42,12 @@ export function startUpdateNotice(
       noColor: argv.includes("--no-color"),
       env: ctx.rt.env,
       platform: ctx.rt.platform,
+      background: ctx.background ?? null,
+      ci: false,
     });
     const s = out.err;
     out.hint(
-      `${s.paint("muted", s.sym("arr"))} ${messages.update.available(notice.latest, notice.current)} ${s.paint("highlight", updateCommand(notice))}`,
+      `${s.paint("subtle", s.sym("arr"))} ${s.paint("muted", messages.update.available(notice.latest, notice.current))} ${s.paint("highlight", updateCommand(notice))}`,
     );
   };
 }

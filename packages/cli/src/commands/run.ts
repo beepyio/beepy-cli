@@ -180,9 +180,10 @@ async function endRun(rt: Runtime, started: Started, body: RunEnd): Promise<Ende
 /** Beepy's own lines: on stderr, each with the `beepy` prefix; with `--json`, one JSON object per event. */
 function reporter(out: Output, title: string) {
   const s = out.err;
-  const dot = s.paint("muted", s.sym("dot"));
+  const dot = s.sym("dot");
+  const em = (text: string) => s.bold(text);
   const write = (symbol: string, build: (shown: string) => string, shown: string) => {
-    const line = (text: string) => `${s.paint("muted", t.prefix)} ${symbol} ${build(text)}`;
+    const line = (text: string) => `${symbol} ${build(text)}`;
     out.hint(fitLine(line, shown, out.width, s.sym("ell")));
   };
   const warn = (text: string) => {
@@ -222,8 +223,12 @@ function reporter(out: Output, title: string) {
         return;
       }
       const where = started.where;
-      write(s.paint("muted", s.sym("arr")), (x) => t.started(x, where, dot), clean(title));
-      if (started.run.dry_run === true) out.hint(`${s.paint("muted", t.prefix)}   ${t.test(dot)}`);
+      write(
+        s.paint("subtle", s.sym("arr")),
+        (x) => s.paint("muted", t.started(x, where, dot)),
+        clean(title),
+      );
+      if (started.run.dry_run === true) out.hint(`  ${s.paint("warning", t.test(dot))}`);
     },
 
     ended(outcome: Outcome, seconds: number, started: Started, ended: Ended) {
@@ -249,40 +254,50 @@ function reporter(out: Output, title: string) {
         return;
       }
       if (ended.state === "failed") warn(t.endNotPosted(reason(ended.error)));
+      const where = started.ok ? started.where : "";
       const post =
         ended.state === "posted"
-          ? t.posted
+          ? t.posted(where)
           : ended.state === "already"
             ? t.alreadyEnded(ended.run.status)
             : t.postNotPosted;
-      const exitPart = outcome.signal ?? t.exit(String(outcome.code));
-      const tailPart = ` ${dot} ${exitPart} ${dot} ${post}`;
+      const postId = started.ok
+        ? s.paint("subtle", ` ${dot} ${messages.send.post(started.run.post_id)}`)
+        : "";
+      const failedExit = outcome.signal !== null || outcome.code !== 0;
+      const exitPart = s.paint(
+        failedExit ? "error" : "muted",
+        outcome.signal ?? t.exit(String(outcome.code)),
+      );
+      const tail = (after: string | null) =>
+        `  ${exitPart}${after === null ? "" : s.paint("subtle", ` ${dot} ${after}`)}`;
       if (outcome.notStarted !== null) {
         const why = outcome.notStarted;
         write(
           s.paint("error", s.sym("err")),
-          (x) => `${t.couldNotStart(x, why)}${tailPart}`,
+          (x) => `${t.couldNotStart(x, why, em)}${tail(null)}`,
           clean(title),
         );
       } else if (outcome.result === "succeeded") {
         write(
           s.paint("success", s.sym("ok")),
-          (x) => `${t.finished(x, after)}${tailPart}`,
+          (x) => `${t.finished(x, em)}${tail(after)}`,
           clean(title),
         );
       } else if (outcome.result === "cancelled") {
         write(
           s.paint("warning", s.sym("warn")),
-          (x) => `${t.stopped(x, after)}${tailPart}`,
+          (x) => `${t.stopped(x, em)}${tail(after)}`,
           clean(title),
         );
       } else {
         write(
           s.paint("error", s.sym("err")),
-          (x) => `${t.failed(x, after)}${tailPart}`,
+          (x) => `${t.failed(x, em)}${tail(after)}`,
           clean(title),
         );
       }
+      if (started.ok) out.hint(`  ${s.paint("muted", post)}${postId}`);
     },
   };
 }

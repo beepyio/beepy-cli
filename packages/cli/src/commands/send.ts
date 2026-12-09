@@ -91,18 +91,20 @@ function resultLine(out: Output, post: PostWriteResult, where: string, replayed:
   const tone =
     toneRole === undefined || toneWord === undefined
       ? ""
-      : `  ${s.paint(toneRole, s.sym("bullet"))} ${toneWord}`;
+      : `  ${s.paint(toneRole, s.sym("bullet"))} ${s.paint("muted", toneWord)}`;
+  const em = (text: string) => s.bold(text);
+  const channel = s.paint("accent", where);
   const sentence = (title: string) => {
-    if (replayed) return t.replayed(title, where);
+    if (replayed) return t.replayed(title, channel, em);
     switch (post.outcome) {
       case "updated":
-        return t.updated(title, where, String(post.revision));
+        return t.updated(title, channel, String(post.revision), em);
       case "unchanged":
-        return t.unchanged(title, where);
+        return t.unchanged(title, channel, em);
       case "duplicate":
-        return t.duplicate(title);
+        return t.duplicate(title, em);
       default:
-        return t.sent(title, where);
+        return t.sent(title, channel, em);
     }
   };
   const symbol =
@@ -175,11 +177,14 @@ async function send(
   const where = whereText(post.channel_id, choice);
   const isReplay = replayed && userKey;
   out.line(resultLine(out, post, where, isReplay));
+  const s = out.out;
   if (post.outcome === "duplicate" && !isReplay) {
-    for (const line of wrapWords(t.duplicateWhy(where), out.width - 2)) out.line(`  ${line}`);
+    for (const line of wrapWords(t.duplicateWhy(where), out.width - 2)) {
+      out.line(`  ${s.paint("muted", line)}`);
+    }
   }
-  out.line(`  ${t.post(post.id)}`);
-  if (post.dry_run === true) out.line(`  ${t.testKey}`);
+  out.line(`  ${s.paint("subtle", t.post(post.id))}`);
+  if (post.dry_run === true) out.line(`  ${s.paint("warning", t.testKey)}`);
   tagWarnings(out, post.ignored_tags);
   return ExitCode.Ok;
 }

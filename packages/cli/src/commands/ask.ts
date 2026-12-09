@@ -19,7 +19,7 @@ import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
-import { animates, startSpinner } from "../ui/spinner.js";
+import { startSpinner } from "../ui/spinner.js";
 import type { Role, Style, SymbolName } from "../ui/style.js";
 import { clock, duration, minutesLeft, timeOfDay } from "../ui/time.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
@@ -121,12 +121,18 @@ function header(
   const question = (shown: string) => `${s.paint("accent", "?")} ${shown}`;
   lines.write(fitLine(question, clean(ask.title), out.width, s.sym("ell")));
   const sent = (shown: string) =>
-    o.replayed
-      ? `  ${t.replayed(shown)}`
-      : `  ${o.confirm ? t.sentConfirm(shown, s.sym("dot")) : t.sentOpen(shown, s.sym("dot"))}`;
+    `  ${s.paint(
+      "muted",
+      o.replayed
+        ? t.replayed(shown)
+        : o.confirm
+          ? t.sentConfirm(shown, s.sym("dot"))
+          : t.sentOpen(shown, s.sym("dot")),
+    )}`;
   lines.write(fitLine(sent, where, out.width, s.sym("ell")));
   if (ask.dry_run === true) {
-    lines.write(`  ${o.testAnswer ? t.testAnswered(s.sym("dot")) : t.test(s.sym("dot"))}`);
+    const test = o.testAnswer ? t.testAnswered(s.sym("dot")) : t.test(s.sym("dot"));
+    lines.write(`  ${s.paint("warning", test)}`);
   }
 }
 
@@ -167,18 +173,22 @@ function resultLine(
     }) ?? clean(ask.expires_at);
   const lead = (role: Role, symbol: SymbolName, text: string) =>
     `${s.paint(role, s.sym(symbol))} ${text}`;
+  const em = (text: string) => s.bold(text);
   switch (result.end) {
     case "answered": {
       const by = answeredBy(ask);
-      const after = duration(secondsBetween(ask.created_at, ask.answer?.answered_at ?? ""));
+      const after = s.paint(
+        "subtle",
+        t.after(duration(secondsBetween(ask.created_at, ask.answer?.answered_at ?? ""))),
+      );
       if (o.confirm) {
         return o.exit === ExitCode.Ok
-          ? lead("success", "ok", t.approved(by, after))
-          : lead("error", "err", t.denied(by, after));
+          ? lead("success", "ok", `${t.approved(by, em)} ${after}`)
+          : lead("error", "err", `${t.denied(by, em)} ${after}`);
       }
       const labels = chosenLabels(ask, o.question);
       const line = (shown: string) =>
-        lead("success", "ok", `${t.answered(by, after)}${shown === "" ? "" : `: ${shown}`}`);
+        lead("success", "ok", `${t.answered(by, em)} ${after}${shown === "" ? "" : `: ${shown}`}`);
       return fitLine(line, labels.join(", "), out.width, s.sym("ell"));
     }
     case "expired":
@@ -207,11 +217,15 @@ async function waitWithProgress(
 ): Promise<WaitResult> {
   const s = out.err;
   const io = out.io;
-  const moving = animates(io, s);
+  const moving = out.moving;
   const deadline = rt.now() + run.waitS * 1000;
-  const spinner = moving
-    ? startSpinner(io, s, () => t.waitingFor(clock(deadline - rt.now()), s.sym("dot")))
-    : startSpinner(io, s, t.waitingUpTo(duration(run.waitS), s.sym("ell")));
+  const spinner = startSpinner(
+    out,
+    s,
+    () =>
+      `${s.paint("muted", t.waitingFor)}  ${s.paint("subtle", t.timeLeft(clock(deadline - rt.now())))}`,
+    t.waitingUpTo(duration(run.waitS), ""),
+  );
   const notice = retryNotice(out);
   const controller = new AbortController();
   const off = rt.onInterrupt(() => {

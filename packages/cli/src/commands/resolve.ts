@@ -15,7 +15,8 @@ const t = messages.resolve;
 
 function resultLine(out: Output, post: Post): string {
   const s = out.out;
-  const line = (shown: string) => `${s.paint("success", s.sym("ok"))} ${t.resolved(shown)}`;
+  const line = (shown: string) =>
+    `${s.paint("success", s.sym("ok"))} ${t.resolved(shown, (x) => s.bold(x))}`;
   return fitLine(line, clean(post.title), out.width, s.sym("ell"));
 }
 
@@ -55,7 +56,7 @@ async function resolve(
     by !== null && by !== undefined && by.type !== "api_key"
       ? ` ${out.out.sym("dot")} ${t.resolvedBy(clean(by.name))}`
       : "";
-  out.line(`  ${messages.send.post(post.id)}${earlier}`);
+  out.line(`  ${out.out.paint("subtle", `${messages.send.post(post.id)}${earlier}`)}`);
   return ExitCode.Ok;
 }
 

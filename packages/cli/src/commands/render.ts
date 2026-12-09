@@ -154,58 +154,64 @@ export function renderError(
     return exit;
   }
   const s = out.err;
-  const lead = (text: string, symbol: string = s.paint("error", s.sym("err"))) => {
-    out.hint(`${symbol} ${text}`);
+  const lead = (text: string, after = "", symbol: string = s.paint("error", s.sym("err"))) => {
+    out.hint(`${symbol} ${s.bold(text)}${after === "" ? "" : ` ${after}`}`);
   };
   const more = (text: string) => {
     out.hint(`  ${text}`);
   };
   if (error instanceof ApiError) {
     const p: Problem | null = error.problem;
-    const code = s.paint("muted", `(${String(error.status)} ${p?.code ?? error.message})`);
+    const code = s.paint("subtle", `(${String(error.status)} ${p?.code ?? error.message})`);
     if (paused) {
-      lead(p?.detail ?? p?.title ?? t.errors.apiFailed, s.paint("accent", s.sym("pause")));
+      lead(p?.detail ?? p?.title ?? t.errors.apiFailed, "", s.paint("accent", s.sym("pause")));
     } else if (error.status === 401) {
-      lead(`${p?.title ?? t.errors.invalidKeyTitle} ${code}`);
+      lead(p?.title ?? t.errors.invalidKeyTitle, code);
       if (key !== null) {
-        more(t.errors.keyLine(maskedKey(s, key), key.from));
+        more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));
         const advice =
           key.source === "env" ? t.errors.invalidKeyFromEnv : t.errors.invalidKeyStored;
-        more(`${advice} ${s.paint("highlight", t.errors.loginCommand)}.`);
+        more(`${s.paint("muted", advice)} ${s.paint("highlight", t.errors.loginCommand)}`);
       }
     } else {
-      lead(`${clean(p?.title ?? t.errors.apiFailed)} ${code}`);
-      if (p?.detail !== undefined) more(clean(p.detail));
+      lead(clean(p?.title ?? t.errors.apiFailed), code);
+      if (p?.detail !== undefined) more(s.paint("muted", clean(p.detail)));
       for (const field of (p?.errors ?? []).slice(0, 5)) {
-        more(t.errors.fieldError(clean(field.field), clean(field.message)));
+        more(s.paint("muted", t.errors.fieldError(clean(field.field), clean(field.message))));
       }
       const hint = hints[p?.code ?? ""];
-      if (hint !== undefined) more(hint);
+      if (hint !== undefined) more(s.paint("muted", hint));
     }
-    if (error.requestId !== null) more(s.paint("muted", t.errors.requestId(error.requestId)));
+    if (error.requestId !== null) more(s.paint("subtle", t.errors.requestId(error.requestId)));
     return exit;
   }
   if (error instanceof NetworkError) {
-    lead(`${t.errors.unreachable(apiHost(error.url))} ${s.paint("muted", `(${error.reason})`)}`);
+    lead(t.errors.unreachable(apiHost(error.url)));
+    more(s.paint("subtle", `(${error.reason})`));
+    more(
+      `${s.paint("muted", t.errors.unreachableHint)} ${s.paint("highlight", t.errors.statusCommand)}`,
+    );
     return exit;
   }
   if (error instanceof SignInError) {
     lead(signInText(error));
-    if (error.description !== null && error.description !== "") more(error.description);
+    if (error.description !== null && error.description !== "") {
+      more(s.paint("muted", clean(error.description)));
+    }
     return exit;
   }
   if (error instanceof CliError) {
     lead(cliText(error));
     const hint = CLI_HINTS[error.code];
-    if (hint !== undefined) more(hint);
+    if (hint !== undefined) more(s.paint("muted", hint));
     if (error.items.length > 0) {
       const { label } = itemsOf(error);
       const items = error.items.map(clean);
       const [first = "", ...rest] = wrapItems(items, out.width - 2 - label.length - 1);
-      more(`${label} ${first}`);
+      more(`${s.paint("muted", label)} ${first}`);
       for (const line of rest) more(`${" ".repeat(label.length + 1)}${line}`);
     }
-    if (error.detail !== undefined && showsDetail(error)) more(s.paint("muted", error.detail));
+    if (error.detail !== undefined && showsDetail(error)) more(s.paint("subtle", error.detail));
     return exit;
   }
   lead(error instanceof Error ? error.message : String(error));

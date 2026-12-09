@@ -388,7 +388,7 @@ describe("beepy ask --wait: exit codes", () => {
         "  Sent to Deploys · Approve or Deny in Beepy\n" +
         "✓ Approved by Dana Whitfield after 1m 12s\n",
     );
-    expect(io.stderr()).toBe("Waiting for an answer (up to 10m)…\n");
+    expect(io.stderr()).toBe("... Waiting for an answer (up to 10m)\n");
     expect(api.calls.paths.slice(2)).toEqual([`GET /v1/asks/${ASK_ID}/wait`]);
   });
 
@@ -459,7 +459,7 @@ describe("beepy ask --wait: exit codes", () => {
     const io = recordingIo();
     expect(await run(["ask", "Deploy?", "--confirm", "--wait=2m"], io, rt)).toBe(4);
     expect(slept).toEqual([30_000, 30_000, 30_000, 30_000]);
-    expect(io.stderr()).toBe("Waiting for an answer (up to 2m)…\nStill waiting · 1m left\n");
+    expect(io.stderr()).toBe("... Waiting for an answer (up to 2m)\nStill waiting · 1m left\n");
     expect(io.stdout()).toContain("! No answer in 2m. The ask stays open in Beepy until 14:52.\n");
     expect(api.calls.paths.at(-1)).toBe(`GET /v1/asks/${ASK_ID}`);
   });
@@ -572,7 +572,7 @@ describe("beepy ask --wait: the answer on stdout", () => {
     expect(io.stderr()).toBe(
       "? Deploy where?\n" +
         "  Sent to Deploys · Answer in Beepy\n" +
-        "Waiting for an answer (up to 10m)…\n" +
+        "... Waiting for an answer (up to 10m)\n" +
         "✓ Answered by Dana Whitfield after 1m 12s: Production\n",
     );
   });
@@ -628,7 +628,7 @@ describe("beepy ask --json", () => {
     const { rt } = clockSetup(api.handler, { COLORTERM: "truecolor" });
     expect(await run(["ask", "Deploy?", "--confirm", "--wait", "--json"], io, rt)).toBe(5);
     expect(JSON.parse(io.stdout())).toEqual(final);
-    expect(io.stderr()).toBe("Waiting for an answer (up to 10m)...\n");
+    expect(io.stderr()).toBe("... Waiting for an answer (up to 10m)\n");
   });
 
   it("prints the problem as JSON on an error", async () => {
@@ -642,15 +642,22 @@ describe("beepy ask --json", () => {
 });
 
 describe("beepy ask in a colour terminal", () => {
-  it("shows the Morse b with the time left on stderr and colours the lines", async () => {
+  it("shows the wait pulse with the time left on stderr and colours the lines", async () => {
     const api = asksApi({ waits: [json(200, answered())] });
     const { rt } = clockSetup(api.handler, { COLORTERM: "truecolor", COLORFGBG: "0;15" });
     const io = recordingIo(true);
     expect(await run(["ask", "Deploy?", "--confirm", "--wait"], io, rt)).toBe(0);
-    expect(io.stderr()).toContain("Waiting for an answer · 10:00 left");
+    expect(io.stderr()).toContain(
+      "\x1b[38;2;84;91;101mWaiting for an answer\x1b[39m  \x1b[38;2;110;118;130m10:00 left\x1b[39m",
+    );
+    expect(io.stderr()).toContain(
+      "\r\x1b[38;2;38;77;131m•\x1b[39m \x1b[38;2;110;118;130m·\x1b[39m",
+    );
     expect(io.stderr()).toContain("\r\x1b[2K");
     expect(io.stdout()).toContain("\x1b[38;2;38;77;131m?\x1b[39m Deploy web-panel@main to prod?\n");
-    expect(io.stdout()).toContain("\x1b[38;2;19;119;56m✓\x1b[39m Approved by Dana Whitfield");
+    expect(io.stdout()).toContain(
+      "\x1b[38;2;19;119;56m✓\x1b[39m \x1b[1mApproved\x1b[22m by Dana Whitfield \x1b[38;2;110;118;130mafter",
+    );
     expect(io.stdout() + io.stderr()).not.toContain(LIVE_KEY);
   });
 });

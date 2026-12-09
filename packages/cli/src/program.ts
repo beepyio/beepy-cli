@@ -18,6 +18,7 @@ export function createProgram(ctx: Context): Command {
     .option("--json", messages.options.json)
     .option("--no-color", messages.options.noColor)
     .configureHelp({ showGlobalOptions: true })
+    .addHelpText("after", messages.program.environment)
     .showHelpAfterError()
     .exitOverride()
     .configureOutput({
