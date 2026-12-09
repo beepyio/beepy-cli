@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KeyInfo } from "@beepyio/sdk";
@@ -6,6 +6,7 @@ import { keyHint } from "../src/core/key-mask.js";
 import type { Identity, Storage } from "../src/core/key-store.js";
 import { saveProfile } from "../src/core/profiles.js";
 import type { ExecResult, Runtime } from "../src/core/runtime.js";
+import { CREDENTIAL_NOT_FOUND, decodeCredentialArgs } from "../src/core/windows-store.js";
 import type { Io } from "../src/ui/io.js";
 
 export function recordingIo(tty = false): Io & { stdout: () => string; stderr: () => string } {
@@ -172,4 +173,49 @@ export async function storeKey(
     { activate: true },
   );
   return saved.storage;
+}
+
+export interface WindowsCall {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly input: string;
+  /** The `credentials.json` temp file's text when `icacls` ran on it. */
+  readonly fileText?: string;
+}
+
+/**
+ * Plays Windows for `rt.exec`: `powershell.exe` runs the Credential Manager script (read back from `-EncodedCommand`,
+ * name and key from stdin) against a Map, and `icacls.exe` records what it was asked. `credentialManager: false` acts
+ * like a PowerShell that cannot load the calls (exit 1); `icacls: false` like an `icacls` that fails.
+ */
+export function fakeWindows(o: { credentialManager?: boolean; icacls?: boolean } = {}) {
+  const credentials = new Map<string, string>();
+  const calls: WindowsCall[] = [];
+  const state = { credentialManager: o.credentialManager ?? true, icacls: o.icacls ?? true };
+  const exec = (file: string, args: readonly string[], input = ""): Promise<ExecResult> => {
+    const call: WindowsCall = file.endsWith("icacls.exe")
+      ? { file, args, input, fileText: readFileSync(args[0] ?? "", "utf8") }
+      : { file, args, input };
+    calls.push(call);
+    const result = (code: number, stdout = ""): Promise<ExecResult> =>
+      Promise.resolve({ code, stdout, stderr: "" });
+    if (file.endsWith("icacls.exe")) return result(state.icacls ? 0 : 5);
+    if (!file.endsWith("powershell.exe") || !state.credentialManager) return result(1);
+    const script = decodeCredentialArgs(args) ?? "";
+    const [target = "", key = ""] = input.split("\n");
+    if (script.includes("[BeepyCredentials]::Write(")) {
+      credentials.set(target, key);
+      return result(0);
+    }
+    if (script.includes("[BeepyCredentials]::Read(")) {
+      const found = credentials.get(target);
+      return found === undefined ? result(CREDENTIAL_NOT_FOUND) : result(0, found);
+    }
+    if (script.includes("[BeepyCredentials]::Delete(")) {
+      credentials.delete(target);
+      return result(0);
+    }
+    return result(1);
+  };
+  return { exec, credentials, calls, state };
 }

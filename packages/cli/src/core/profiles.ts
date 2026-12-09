@@ -6,6 +6,7 @@ import {
   getSecret,
   hostProfiles,
   putSecret,
+  secureFileKey,
   updateHost,
   type HostProfiles,
   type Identity,
@@ -114,9 +115,39 @@ export async function resolveKey(
   const selected = selectProfile(host, requested, new URL(apiUrl).host);
   if (selected === null) return null;
   const key = await getSecret(rt, selected.profile.secret_ref, selected.profile.storage);
-  return key === null
-    ? null
-    : { key, source: selected.profile.storage, profile: selected, profileCount };
+  if (key === null) return null;
+  const moved = await moveFileKey(rt, apiUrl, selected, key);
+  return { key, source: moved.profile.storage, profile: moved, profileCount };
+}
+
+/**
+ * Windows: a key found in the file goes to the Credential Manager on first use — the key first, then `config.json`
+ * names the new place, then the key leaves the file. Any failure leaves the key in the file, where it still works.
+ */
+async function moveFileKey(
+  rt: Runtime,
+  apiUrl: string,
+  selected: Selected,
+  key: string,
+): Promise<Selected> {
+  const { profile } = selected;
+  if (profile.storage !== "file") return selected;
+  const storage = await secureFileKey(rt, profile.secret_ref, key);
+  if (storage === null) return selected;
+  try {
+    let pointed = false;
+    await updateHost(rt, apiUrl, (host) => {
+      const now = host.profiles[selected.name];
+      if (now?.secret_ref !== profile.secret_ref || now.storage !== "file") return host;
+      pointed = true;
+      return { ...host, profiles: { ...host.profiles, [selected.name]: { ...now, storage } } };
+    });
+    if (!(pointed as boolean)) return selected;
+  } catch {
+    return selected;
+  }
+  await deleteSecret(rt, profile.secret_ref, "file").catch(() => undefined);
+  return { ...selected, profile: { ...profile, storage } };
 }
 
 /** The key a profile keeps, or null when it is gone from the store. */

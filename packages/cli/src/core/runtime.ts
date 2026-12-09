@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { fstatSync, realpathSync } from "node:fs";
+import { fstatSync, realpathSync, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";
+import { win32 } from "node:path";
 import { CliError } from "./errors.js";
 import { queryBackground } from "./terminal-query.js";
 
@@ -163,11 +164,77 @@ export function windowsCommandLine(argv: readonly string[]): string {
     .join(" ");
 }
 
+/** Commands built into cmd.exe: they are not files, so they are never looked up. */
+const CMD_BUILTINS: ReadonlySet<string> = new Set(
+  (
+    "assoc break call cd chdir cls color copy date del dir dpath echo endlocal erase exit for ftype goto if keys md " +
+    "mkdir mklink move path pause popd prompt pushd rd rem ren rename rmdir set setlocal shift start time title type " +
+    "ver verify vol"
+  ).split(" "),
+);
+const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC";
+
+/** Where Windows looks for a program: the place the command names, else the current folder and then every `PATH` folder. */
+export interface WindowsLookup {
+  readonly cwd: string;
+  readonly path: string | undefined;
+  readonly pathext: string | undefined;
+  /** False only when the path surely holds no file; a path that cannot be checked counts as a file. */
+  readonly isFile: (path: string) => boolean;
+}
+
+/**
+ * Whether cmd.exe can find `file` as cmd.exe does: a built-in command, or a file as named or with a `PATHEXT` ending.
+ * cmd.exe ends with exit code 1 for a program it cannot find, so `beepy run` checks first to report "not found" (127).
+ */
+export function windowsProgramExists(file: string, lookup: WindowsLookup): boolean {
+  if (CMD_BUILTINS.has(file.toLowerCase())) return true;
+  const endings = ["", ...(lookup.pathext ?? DEFAULT_PATHEXT).split(";").filter((e) => e !== "")];
+  const named = (base: string) => endings.some((ending) => lookup.isFile(`${base}${ending}`));
+  if (/[\\/:]/.test(file)) return named(win32.resolve(lookup.cwd, file));
+  const folders = [lookup.cwd, ...(lookup.path ?? "").split(";")]
+    .map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
+    .filter((folder) => folder !== "");
+  return folders.some((folder) => named(win32.join(folder, file)));
+}
+
+function isFileOrUnknown(path: string): boolean {
+  try {
+    return !statSync(path).isDirectory();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
+/** The error `spawn` gives for a program that does not exist, for a command cmd.exe would not find. */
+function notFound(file: string): Child {
+  const error = Object.assign(new Error(`spawn ${file} ENOENT`), {
+    code: "ENOENT",
+    syscall: `spawn ${file}`,
+    path: file,
+  });
+  const exited = Promise.reject<ChildExit>(error);
+  exited.catch(() => undefined);
+  return { exited, kill: () => undefined };
+}
+
 function spawnChild(
   argv: readonly [string, ...string[]],
   onOutput?: (chunk: Uint8Array) => void,
 ): Child {
   const [file, ...args] = argv;
+  if (
+    process.platform === "win32" &&
+    !windowsProgramExists(file, {
+      cwd: process.cwd(),
+      path: process.env.PATH,
+      pathext: process.env.PATHEXT,
+      isFile: isFileOrUnknown,
+    })
+  ) {
+    return notFound(file);
+  }
   const options: SpawnOptions = {
     stdio: onOutput === undefined ? "inherit" : ["inherit", "pipe", "pipe"],
   };

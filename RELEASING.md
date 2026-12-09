@@ -22,6 +22,7 @@ public interface; human text is not. Until 1.0 releases are `0.x` pre-releases (
    or updates one pull request with the next version and the `CHANGELOG.md` entry. One version for the whole repository: it updates
    both `package.json` files, the CLI's pin on the SDK, `package-lock.json` and both `version.ts` files
    (`release-please-config.json`). The first Release PR is pinned to `0.1.0-beta.1` (`release-as`); remove that line once it is out.
+   - Check in the Release PR diff that the README version badge (alt text and URL) shows the new version.
 3. **Release** (`.github/workflows/release.yml`): on a `vX.Y.Z` tag or by hand. It builds and checks everything a release ships:
    - npm: builds, packs (the LICENSE is copied in at pack time), installs the tarballs into an empty project and runs `beepy` on
      Linux, macOS and Windows (`scripts/smoke-npm.ts`);

@@ -370,13 +370,17 @@ describe("beepy run", () => {
     expect(s.raised).toEqual(["SIGINT"]);
   });
 
-  it("ends the run cancelled, not failed, when the command's reader went away (SIGPIPE)", async () => {
-    const api = runsApi();
-    const s = setup(api.handler, { exit: { code: null, signal: "SIGPIPE" } });
-    expect(await run(["run", "--", "yes"], recordingIo(), s.rt)).toBe(141);
-    expect(ends(api.calls)[0]?.body).toMatchObject({ result: "cancelled" });
-    expect(s.raised).toEqual(["SIGPIPE"]);
-  });
+  // Windows has no SIGPIPE: a command whose reader went away gets a write error there and ends with its own exit code.
+  it.skipIf(process.platform === "win32")(
+    "ends the run cancelled, not failed, when the command's reader went away (SIGPIPE)",
+    async () => {
+      const api = runsApi();
+      const s = setup(api.handler, { exit: { code: null, signal: "SIGPIPE" } });
+      expect(await run(["run", "--", "yes"], recordingIo(), s.rt)).toBe(141);
+      expect(ends(api.calls)[0]?.body).toMatchObject({ result: "cancelled" });
+      expect(s.raised).toEqual(["SIGPIPE"]);
+    },
+  );
 
   it("ends the run failed when the command crashes on a signal (SIGKILL, SIGSEGV)", async () => {
     const api = runsApi();

@@ -436,6 +436,10 @@ command runs anyway (--strict makes a successful command exit 1 then).
   storage: {
     keychain: { where: "the macOS Keychain", name: "macOS Keychain" },
     keyring: { where: "the system keyring", name: "system keyring" },
+    credential_manager: {
+      where: "the Windows Credential Manager",
+      name: "Windows Credential Manager",
+    },
     file: {
       where: (path: string) => `${path} (only you can read it)`,
       name: (path: string) => path,

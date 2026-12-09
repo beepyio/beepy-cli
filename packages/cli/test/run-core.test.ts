@@ -8,7 +8,7 @@ import {
   newRunKey,
   tailLines,
 } from "../src/core/run-input.js";
-import { processRuntime, windowsCommandLine } from "../src/core/runtime.js";
+import { processRuntime, windowsCommandLine, windowsProgramExists } from "../src/core/runtime.js";
 
 const code = (fn: () => unknown) => {
   try {
@@ -127,6 +127,33 @@ describe("windows command line", () => {
       'x "say \\"hi\\"" "C:\\dir with space\\\\"',
     );
     expect(windowsCommandLine(["x", 'a\\"b'])).toBe('x "a\\\\\\"b"');
+  });
+
+  it("finds a program on Windows as cmd.exe does, so a missing one is reported as not found", () => {
+    const files = new Set([
+      "c:\\work\\deploy.cmd",
+      "c:\\tools\\terraform.exe",
+      "c:\\work\\bin\\job.ps1",
+    ]);
+    const lookup = {
+      cwd: "C:\\work",
+      path: 'C:\\Windows;"C:\\tools";;',
+      pathext: ".COM;.EXE;.BAT;.CMD",
+      isFile: (path: string) => files.has(path.toLowerCase()),
+    };
+    expect(windowsProgramExists("terraform", lookup)).toBe(true);
+    expect(windowsProgramExists("TERRAFORM.EXE", lookup)).toBe(true);
+    expect(windowsProgramExists("deploy", lookup)).toBe(true);
+    expect(windowsProgramExists("bin\\job.ps1", lookup)).toBe(true);
+    expect(windowsProgramExists("C:\\tools\\terraform", lookup)).toBe(true);
+    expect(windowsProgramExists("echo", lookup)).toBe(true);
+    expect(windowsProgramExists("DIR", lookup)).toBe(true);
+    expect(windowsProgramExists("beepy-test-no-such-program", lookup)).toBe(false);
+    expect(windowsProgramExists("bin\\deploy", lookup)).toBe(false);
+    expect(windowsProgramExists("terraform", { ...lookup, path: undefined })).toBe(false);
+    expect(
+      windowsProgramExists("job", { ...lookup, cwd: "C:\\work\\bin", pathext: undefined }),
+    ).toBe(false);
   });
 });
 

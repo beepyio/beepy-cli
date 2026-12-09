@@ -50,7 +50,8 @@
           "jsonpath": "$.packages['packages/sdk'].version"
         },
         { "type": "generic", "path": "packages/cli/src/core/version.ts" },
-        { "type": "generic", "path": "packages/sdk/src/version.ts" }
+        { "type": "generic", "path": "packages/sdk/src/version.ts" },
+        { "type": "generic", "path": "README.md" }
       ]
     }
   }

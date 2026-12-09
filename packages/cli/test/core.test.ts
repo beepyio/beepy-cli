@@ -6,9 +6,14 @@ import { isApiKeyShape, keyHint } from "../src/core/key-mask.js";
 import { configDir } from "../src/core/key-store.js";
 import { forgetProfile, resolveKey } from "../src/core/profiles.js";
 import type { ExecResult } from "../src/core/runtime.js";
-import { fakeRuntime, LIVE_KEY, storeKey } from "./helpers.js";
+import { fakeRuntime, fakeWindows, LIVE_KEY, storeKey } from "./helpers.js";
 
 const URL_ = "https://api.beepy.io";
+/**
+ * POSIX: owner read / write only. Windows has no such mode bits: Node reports 0666 for every writable file, and who may
+ * read it comes from its access list (beepy sets that with icacls for the key file: windows-store.test.ts).
+ */
+const PRIVATE_MODE = process.platform === "win32" ? 0o666 : 0o600;
 
 describe("resolveApiUrl", () => {
   it("uses the public API, https addresses, and http only for this computer", () => {
@@ -54,7 +59,7 @@ describe("key store", () => {
     );
     expect(keychain.get(`${URL_}#k1`)).toBe(LIVE_KEY);
     const config = statSync(join(dir, "config.json"));
-    expect(config.mode & 0o777).toBe(0o600);
+    expect(config.mode & 0o777).toBe(PRIVATE_MODE);
     const found = await resolveKey(rt, URL_);
     expect(found).toMatchObject({ key: LIVE_KEY, source: "keychain", profileCount: 1 });
     expect(found?.profile).toMatchObject({ name: "default", source: "active" });
@@ -72,7 +77,7 @@ describe("key store", () => {
   it("falls back to a 0600 file when there is no keychain", async () => {
     const { rt, dir } = fakeRuntime({ platform: "linux" });
     expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false })).toBe("file");
-    expect(statSync(join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, "credentials.json")).mode & 0o777).toBe(PRIVATE_MODE);
     expect((await resolveKey(rt, URL_))?.source).toBe("file");
     await forgetProfile(rt, URL_, "default");
     expect(() => statSync(join(dir, "credentials.json"))).toThrow();
@@ -102,7 +107,7 @@ describe("key store", () => {
   });
 
   it("keeps one key per API address and lets BEEPY_API_KEY win", async () => {
-    const { rt } = fakeRuntime({ platform: "win32" });
+    const { rt } = fakeRuntime({ platform: "win32", exec: fakeWindows().exec });
     await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true });
     expect(await resolveKey(rt, "http://127.0.0.1:8000")).toBeNull();
     const withEnv = { ...rt, env: { ...rt.env, BEEPY_API_KEY: " bpy_test_example " } };
@@ -112,7 +117,7 @@ describe("key store", () => {
       profile: null,
       profileCount: 1,
     });
-    expect((await resolveKey(rt, URL_))?.source).toBe("file");
+    expect((await resolveKey(rt, URL_))?.source).toBe("credential_manager");
   });
 
   it("finds its folder per platform", () => {
