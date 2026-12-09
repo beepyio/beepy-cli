@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { KeyInfo, Problem } from "@beepyio/sdk";
 import { ExitCode } from "../core/exit-codes.js";
 import { ApiError, CliError, NetworkError, SignInError } from "../core/errors.js";

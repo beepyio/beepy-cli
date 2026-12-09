@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { fstatSync, realpathSync, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { KeyInfo } from "@beepyio/sdk";
 import { InvalidArgumentError, type Command } from "commander";
 import { createApi } from "../core/api.js";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 /** Where the CLI writes: the process streams in bin/, a recorder in tests. */
 export interface Io {
   out(text: string): void;

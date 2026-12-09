@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 // Copies the published Beepy public API contract into openapi/public.v1.yaml, after the guard has checked it.
 // Usage: npm run openapi:sync -w @beepyio/sdk -- <published public.v1.yaml>, or set BEEPY_OPENAPI_FILE; then npm run generate.
 import { readFile, writeFile } from "node:fs/promises";

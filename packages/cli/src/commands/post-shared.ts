@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { ChannelPage, IgnoredTags, Priority, Tone } from "@beepyio/sdk";
 import { createApi, MAX_TRIES, withRetries, type Api } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";

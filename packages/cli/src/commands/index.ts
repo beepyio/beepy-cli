@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { registerAsk } from "./ask.js";
 import { registerChannels } from "./channels.js";
 import type { RegisterCommand } from "./context.js";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 // Puts the repository LICENSE into the package being packed and takes it out again afterwards.
 // npm runs this in the package folder: `prepack` → `add`, `postpack` → `remove`. The copy is git-ignored.
 import { copyFile, rm } from "node:fs/promises";

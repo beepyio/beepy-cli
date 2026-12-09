@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { openSync, writeSync } from "node:fs";
 import { ReadStream } from "node:tty";
 

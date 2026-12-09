@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import type { Channel, IgnoredTag, KeyInfo } from "@beepyio/sdk";

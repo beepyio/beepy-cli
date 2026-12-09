@@ -105,6 +105,36 @@ const sdkRuntime = {
   },
 };
 
+/** Every hand-written source file starts with the licence header (after a shebang, if any). */
+const LICENCE_HEADER = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Joystery LTD\n";
+const licence = {
+  rules: {
+    header: {
+      meta: {
+        type: "problem",
+        fixable: "code",
+        messages: { missing: "Start the file with the licence header (see CONTRIBUTING.md)." },
+        schema: [],
+      },
+      create(context) {
+        return {
+          Program() {
+            const text = context.sourceCode.text;
+            const shebang = /^#![^\n]*\n/.exec(text)?.[0] ?? "";
+            if (text.startsWith(LICENCE_HEADER, shebang.length)) return;
+            context.report({
+              loc: { line: 1, column: 0 },
+              messageId: "missing",
+              fix: (fixer) =>
+                fixer.insertTextBeforeRange([shebang.length, shebang.length], LICENCE_HEADER),
+            });
+          },
+        };
+      },
+    },
+  },
+};
+
 export default defineConfig(
   { ignores: ["**/dist/**", "**/coverage/**", "packages/sdk/src/generated/**"] },
   js.configs.recommended,
@@ -131,5 +161,15 @@ export default defineConfig(
   {
     files: ["**/*.js"],
     extends: [tseslint.configs.disableTypeChecked],
+  },
+  {
+    files: [
+      "packages/*/src/**/*.{ts,js,mjs}",
+      "packages/*/scripts/**/*.{ts,js,mjs}",
+      "scripts/**/*.{ts,js,mjs}",
+    ],
+    ignores: ["scripts/test/**"],
+    plugins: { licence },
+    rules: { "licence/header": "error" },
   },
 );

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 // Builds a test version for trying a change before a release; nothing is published.
 // Usage: npm run build:test → test-build/: both npm tarballs and, on macOS and Linux with Bun installed, the single-file program
 // for this computer. The version is <package version>-test.<commit count>.g<commit>[.dirty], so `beepy --version` names the build.

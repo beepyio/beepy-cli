@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { plain, type Style } from "./style.js";
 
 /** Output is never wider than 80 columns, and narrower when the terminal is. */

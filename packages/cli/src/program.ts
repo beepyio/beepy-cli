@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { Command, CommanderError } from "commander";
 import { commands, type Context } from "./commands/index.js";
 import { startUpdateNotice } from "./commands/update-notice.js";

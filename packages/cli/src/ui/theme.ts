@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { Background } from "./style.js";
 
 type Env = Readonly<Record<string, string | undefined>>;

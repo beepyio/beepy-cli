@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { OAuthError, Problem } from "@beepyio/sdk";
 
 export type CliErrorCode =

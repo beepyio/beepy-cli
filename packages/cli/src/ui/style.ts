@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 /**
  * Colour roles for output, in three tiers: `primary` (the terminal's own foreground) for what happened, `muted` for
  * prose and labels, `subtle` for ids, times and separators; colour only as a signal. Meaning is always symbol + word.
