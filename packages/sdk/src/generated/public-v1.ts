@@ -902,7 +902,7 @@ export interface components {
          * @description Stable machine codes this surface can answer. New codes may be added: treat an unknown one by its HTTP status.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "invalid_api_key" | "request_signature_invalid" | "insufficient_scope" | "ip_not_allowed" | "tls_version_not_allowed" | "plan_required" | "workspace_suspended" | "capability_off" | "app_suspended" | "not_found" | "method_not_allowed" | "channel_paused" | "workspace_paused" | "connection_paused" | "connection_mode_mismatch" | "receiver_unavailable" | "connection_revoked" | "ask_already_answered" | "ask_expired" | "ask_cancelled" | "run_not_running" | "beepy_app_not_added" | "beepy_app_paused" | "idempotency_in_progress" | "unsupported_media_type" | "validation_failed" | "invalid_body" | "collapse_key_not_allowed" | "idempotency_key_reused" | "url_not_allowed" | "return_url_not_allowed" | "limit_exceeded" | "rate_limited" | "app_send_brake" | "internal_error" | "service_unavailable" | "feature_paused" | "beepy_app_unavailable";
+        ErrorCode: "invalid_request" | "invalid_api_key" | "request_signature_invalid" | "insufficient_scope" | "ip_not_allowed" | "tls_version_not_allowed" | "plan_required" | "workspace_suspended" | "capability_off" | "app_suspended" | "not_found" | "method_not_allowed" | "channel_paused" | "key_has_no_channels" | "workspace_paused" | "connection_paused" | "connection_mode_mismatch" | "receiver_unavailable" | "connection_revoked" | "ask_already_answered" | "ask_expired" | "ask_cancelled" | "run_not_running" | "beepy_app_not_added" | "beepy_app_paused" | "idempotency_in_progress" | "unsupported_media_type" | "validation_failed" | "invalid_body" | "collapse_key_not_allowed" | "idempotency_key_reused" | "url_not_allowed" | "return_url_not_allowed" | "limit_exceeded" | "rate_limited" | "app_send_brake" | "internal_error" | "service_unavailable" | "feature_paused" | "beepy_app_unavailable";
         Problem: {
             /**
              * Format: uri
@@ -1512,6 +1512,17 @@ export interface components {
                 id: components["schemas"]["Uuid"];
                 name: string;
             }[];
+            /** @description The key's default: where a post, ask or run without `channel_id` goes — the new channel the consent made, or the one picked there while it is live; `null` = none. */
+            default_channel?: {
+                id: components["schemas"]["Uuid"];
+                name: string;
+            } | null;
+            /** @description The account that approved the sign-in (the person at this computer). Key a profile by `id` (stable across e-mail changes) + workspace. */
+            account?: {
+                id: components["schemas"]["Uuid"];
+                name: string | null;
+                email: string | null;
+            };
         };
         /** @description The OAuth error form (RFC 6749 section 5.2) used by `/oauth/*` — not problem+json. */
         OAuthError: {
@@ -1587,7 +1598,7 @@ export interface components {
                 mode: components["schemas"]["ConnectMode"];
             } | null;
             /**
-             * @description (was `all` / `chosen`; `null` for a Connect server key): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" · `custom` = the channels in `channels`. What the key reaches now: `GET /v1/channels`.
+             * @description (was `all` / `chosen`; `null` for a Connect server key): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" · `custom` = the channels in `channels`. What the key reaches now: `reached_channels` or `GET /v1/channels`.
              * @enum {string|null}
              */
             channel_access: "all" | "custom" | null;
@@ -1596,6 +1607,27 @@ export interface components {
                 id: components["schemas"]["Uuid"];
                 name: string;
             }[] | null;
+            /** @description Where a post, ask or run without `channel_id` goes, while the key reaches it; `null` = none (then a key reaching exactly one listed channel uses that one, else `422 required` on `channel_id`). Set on the `beepy login` consent or in the web panel; no `/v1` call changes it. */
+            default_channel?: {
+                id: components["schemas"]["Uuid"];
+                name: string;
+            } | null;
+            /** @description The channels the key reaches now (`all` keys too; newest first, at most 200). No `channels:read` needed. */
+            reached_channels?: {
+                id: components["schemas"]["Uuid"];
+                name: string;
+                /** @enum {string} */
+                recipients: "only_me" | "team" | "custom";
+                default: boolean;
+            }[];
+            /** @description How many channels the key reaches now (may exceed the 200 in `reached_channels`). 0 → a send without a reachable channel answers `409 key_has_no_channels`. */
+            reached_count?: number;
+            /** @description The person who made the key. `email` only for a `beepy login` key (`null` for a panel key, so a CI key does not show an address); `name` / `email` `null` for a deleted account; `maker` `null` for a Connect server key. */
+            maker?: {
+                id: components["schemas"]["Uuid"];
+                name: string | null;
+                email: string | null;
+            } | null;
             /**
              * @description where the key was made; `null` for a Connect server key.
              * @enum {string|null}

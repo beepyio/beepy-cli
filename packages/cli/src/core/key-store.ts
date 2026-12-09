@@ -7,24 +7,52 @@ import type { Runtime } from "./runtime.js";
 export type Storage = "keychain" | "keyring" | "file";
 export type KeySource = Storage | "env";
 
-/** What the CLI remembers about a stored key, next to it (never the key itself). */
-export interface StoredMeta {
+/** Who a stored key belongs to, as `GET /v1/key` said when it was last read. Any field may be unknown (`null`). */
+export interface Identity {
+  readonly account_id: string | null;
+  readonly email: string | null;
+  readonly workspace_id: string | null;
+  readonly workspace_slug: string | null;
+  readonly workspace_name: string | null;
+}
+
+export interface ChannelRef {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** One stored key on this computer and what the CLI knows about it (never the key itself). */
+export interface Profile {
+  /** The keychain / keyring account name, or the `credentials.json` entry, that holds the key. */
+  readonly secret_ref: string;
   readonly storage: Storage;
   readonly key_id: string;
   /** True when `beepy login` made the key through the browser; `logout` then revokes it. */
   readonly made_by_login: boolean;
+  readonly key: { readonly prefix: string; readonly last4: string } | null;
+  /** `null` until the key was read once (a profile carried over from the first file layout). */
+  readonly identity: Identity | null;
+  /** The default channel kept on this computer for this profile, or `null`. */
+  readonly channel: ChannelRef | null;
+  readonly saved_at: string | null;
+  readonly checked_at: string | null;
 }
 
-export interface ResolvedKey {
-  readonly key: string;
-  readonly source: KeySource;
-  readonly meta: StoredMeta | null;
+/** The profiles of one API address and the one commands use when nothing else picks one. */
+export interface HostProfiles {
+  readonly active: string | null;
+  readonly profiles: Readonly<Record<string, Profile>>;
 }
 
-interface Config {
-  readonly version: 1;
-  readonly hosts: Readonly<Record<string, StoredMeta>>;
+export interface Config {
+  readonly version: 2;
+  readonly hosts: Readonly<Record<string, HostProfiles>>;
 }
+
+export const EMPTY_HOST: HostProfiles = { active: null, profiles: {} };
+const CONFIG = "config.json";
+const KEY_FILE = "credentials.json";
+const CONFIG_VERSION = 2;
 
 const SERVICE = "beepy-cli";
 const LABEL = "Beepy CLI";
@@ -60,33 +88,135 @@ export async function writePrivate(rt: Runtime, name: string, value: unknown): P
   await rename(temp, path);
 }
 
-function isMeta(value: unknown): value is StoredMeta {
-  if (typeof value !== "object" || value === null) return false;
-  const meta = value as Record<string, unknown>;
-  return (
-    (meta.storage === "keychain" || meta.storage === "keyring" || meta.storage === "file") &&
-    typeof meta.key_id === "string" &&
-    typeof meta.made_by_login === "boolean"
-  );
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
+const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const isStorage = (value: unknown): value is Storage =>
+  value === "keychain" || value === "keyring" || value === "file";
+
+function readIdentity(value: unknown): Identity | null {
+  if (!isObject(value)) return null;
+  return {
+    account_id: text(value.account_id),
+    email: text(value.email),
+    workspace_id: text(value.workspace_id),
+    workspace_slug: text(value.workspace_slug),
+    workspace_name: text(value.workspace_name),
+  };
 }
 
-async function readConfig(rt: Runtime): Promise<Config> {
-  const raw = await readJson(join(configDir(rt), "config.json"));
-  const hosts: Record<string, StoredMeta> = {};
-  if (typeof raw === "object" && raw !== null && "hosts" in raw) {
-    for (const [host, meta] of Object.entries(raw.hosts as Record<string, unknown>)) {
-      if (isMeta(meta)) hosts[host] = meta;
-    }
+function readProfile(value: unknown): Profile | null {
+  if (!isObject(value)) return null;
+  const ref = text(value.secret_ref);
+  const keyId = text(value.key_id);
+  if (ref === null || keyId === null || !isStorage(value.storage)) return null;
+  if (typeof value.made_by_login !== "boolean") return null;
+  const key = isObject(value.key) ? value.key : null;
+  const prefix = text(key?.prefix);
+  const last4 = text(key?.last4);
+  const channel = isObject(value.channel) ? value.channel : null;
+  const channelId = text(channel?.id);
+  return {
+    secret_ref: ref,
+    storage: value.storage,
+    key_id: keyId,
+    made_by_login: value.made_by_login,
+    key: prefix !== null && last4 !== null ? { prefix, last4 } : null,
+    identity: readIdentity(value.identity),
+    channel: channelId === null ? null : { id: channelId, name: text(channel?.name) ?? channelId },
+    saved_at: text(value.saved_at),
+    checked_at: text(value.checked_at),
+  };
+}
+
+function readHost(value: unknown): HostProfiles {
+  if (!isObject(value) || !isObject(value.profiles)) return EMPTY_HOST;
+  const profiles: Record<string, Profile> = {};
+  for (const [name, raw] of Object.entries(value.profiles)) {
+    const profile = readProfile(raw);
+    if (profile !== null) profiles[name] = profile;
   }
-  return { version: 1, hosts };
+  const active = text(value.active);
+  return { active: active !== null && active in profiles ? active : null, profiles };
+}
+
+/** The first layout (one key per API address) as profile `default`: the key stays where it is, under the same name. */
+function fromV1(raw: Json): Config {
+  const hosts: Record<string, HostProfiles> = {};
+  for (const [apiUrl, meta] of Object.entries(isObject(raw.hosts) ? raw.hosts : {})) {
+    if (!isObject(meta) || !isStorage(meta.storage)) continue;
+    const keyId = text(meta.key_id);
+    if (keyId === null || typeof meta.made_by_login !== "boolean") continue;
+    const profile: Profile = {
+      secret_ref: apiUrl,
+      storage: meta.storage,
+      key_id: keyId,
+      made_by_login: meta.made_by_login,
+      key: null,
+      identity: null,
+      channel: null,
+      saved_at: null,
+      checked_at: null,
+    };
+    hosts[apiUrl] = { active: "default", profiles: { default: profile } };
+  }
+  return { version: CONFIG_VERSION, hosts };
+}
+
+/**
+ * `config.json`, moved from the first layout to profiles on the first read (no secret moves). A file from a newer beepy is
+ * never read or overwritten. When the moved file cannot be written, the moved shape is still used and written next time.
+ */
+export async function readConfig(rt: Runtime): Promise<Config> {
+  const raw = await readJson(join(configDir(rt), CONFIG));
+  if (!isObject(raw)) return { version: CONFIG_VERSION, hosts: {} };
+  const version = raw.version ?? 1;
+  if (typeof version === "number" && version > CONFIG_VERSION) throw new CliError("config_too_new");
+  if (version !== CONFIG_VERSION) {
+    const moved = fromV1(raw);
+    try {
+      await writePrivate(rt, CONFIG, moved);
+    } catch {
+      // A folder that cannot be written now keeps the first layout on disk; it is moved on a later run.
+    }
+    return moved;
+  }
+  const hosts: Record<string, HostProfiles> = {};
+  for (const [apiUrl, host] of Object.entries(isObject(raw.hosts) ? raw.hosts : {})) {
+    hosts[apiUrl] = readHost(host);
+  }
+  return { version: CONFIG_VERSION, hosts };
+}
+
+/** The profiles of one API address. */
+export async function hostProfiles(rt: Runtime, apiUrl: string): Promise<HostProfiles> {
+  return (await readConfig(rt)).hosts[apiUrl] ?? EMPTY_HOST;
+}
+
+/** Reads, changes and writes the profiles of one API address; an address left with none is dropped. */
+export async function updateHost(
+  rt: Runtime,
+  apiUrl: string,
+  change: (host: HostProfiles) => HostProfiles,
+): Promise<HostProfiles> {
+  const config = await readConfig(rt);
+  const next = change(config.hosts[apiUrl] ?? EMPTY_HOST);
+  const hosts = Object.fromEntries(Object.entries(config.hosts).filter(([url]) => url !== apiUrl));
+  if (Object.keys(next.profiles).length > 0) hosts[apiUrl] = next;
+  try {
+    await writePrivate(rt, CONFIG, { version: CONFIG_VERSION, hosts });
+  } catch (error) {
+    throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
+  }
+  return next;
 }
 
 async function readKeyFile(rt: Runtime): Promise<Record<string, string>> {
-  const raw = await readJson(join(configDir(rt), "credentials.json"));
+  const raw = await readJson(join(configDir(rt), KEY_FILE));
   const keys: Record<string, string> = {};
-  if (typeof raw === "object" && raw !== null) {
-    for (const [host, key] of Object.entries(raw)) {
-      if (typeof key === "string") keys[host] = key;
+  if (isObject(raw)) {
+    for (const [ref, key] of Object.entries(raw)) {
+      if (typeof key === "string") keys[ref] = key;
     }
   }
   return keys;
@@ -167,76 +297,47 @@ async function attempt<T>(step: () => Promise<T>, otherwise: T): Promise<T> {
   }
 }
 
-async function writeKeyFile(rt: Runtime, apiUrl: string, key: string | null): Promise<void> {
+async function writeKeyFile(rt: Runtime, ref: string, key: string | null): Promise<void> {
   const current = await readKeyFile(rt);
-  if (key === null && !(apiUrl in current)) return;
-  const keys = Object.fromEntries(Object.entries(current).filter(([host]) => host !== apiUrl));
-  if (key !== null) keys[apiUrl] = key;
+  if (key === null && !(ref in current)) return;
+  const keys = Object.fromEntries(Object.entries(current).filter(([name]) => name !== ref));
+  if (key !== null) keys[ref] = key;
   if (Object.keys(keys).length === 0) {
-    await rm(join(configDir(rt), "credentials.json"), { force: true });
+    await rm(join(configDir(rt), KEY_FILE), { force: true });
     return;
   }
-  await writePrivate(rt, "credentials.json", keys);
+  await writePrivate(rt, KEY_FILE, keys);
 }
 
-async function writeMeta(rt: Runtime, apiUrl: string, meta: StoredMeta | null): Promise<void> {
-  const config = await readConfig(rt);
-  const hosts = Object.fromEntries(
-    Object.entries(config.hosts).filter(([host]) => host !== apiUrl),
-  );
-  if (meta !== null) hosts[apiUrl] = meta;
-  await writePrivate(rt, "config.json", { version: 1, hosts });
-}
-
-/** Keeps a key for one API address: the secure store when there is one, else the 0600 file. Returns where it went. */
-export async function storeKey(
-  rt: Runtime,
-  apiUrl: string,
-  key: string,
-  meta: Omit<StoredMeta, "storage">,
-): Promise<Storage> {
+/** Keeps a key under a name: the secure store when there is one, else the 0600 file. Returns where it went. */
+export async function putSecret(rt: Runtime, ref: string, key: string): Promise<Storage> {
   try {
     const secure = secureStoreFor(rt);
-    let storage: Storage = "file";
-    if (secure !== null && (await attempt(() => secure.set(apiUrl, key), false))) {
-      storage = secure.kind;
-      await writeKeyFile(rt, apiUrl, null);
-    } else {
-      await writeKeyFile(rt, apiUrl, key);
+    if (secure !== null && (await attempt(() => secure.set(ref, key), false))) {
+      await writeKeyFile(rt, ref, null);
+      return secure.kind;
     }
-    await writeMeta(rt, apiUrl, { storage, ...meta });
-    return storage;
+    await writeKeyFile(rt, ref, key);
+    return "file";
   } catch (error) {
     throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
   }
 }
 
-/** The stored key for an API address, or null. */
-export async function loadStoredKey(rt: Runtime, apiUrl: string): Promise<ResolvedKey | null> {
-  const meta = (await readConfig(rt)).hosts[apiUrl];
-  if (meta === undefined) return null;
-  let key: string | null;
-  if (meta.storage === "file") {
-    key = (await readKeyFile(rt))[apiUrl] ?? null;
-  } else {
-    const secure = secureStoreFor(rt, meta.storage);
-    key = secure === null ? null : await attempt(() => secure.get(apiUrl), null);
-  }
-  return key === null ? null : { key, source: meta.storage, meta };
+/** The key kept under a name, or null when it is gone. */
+export async function getSecret(
+  rt: Runtime,
+  ref: string,
+  storage: Storage,
+): Promise<string | null> {
+  if (storage === "file") return (await readKeyFile(rt))[ref] ?? null;
+  const secure = secureStoreFor(rt, storage);
+  return secure === null ? null : attempt(() => secure.get(ref), null);
 }
 
-/** Removes the stored key and what the CLI remembers about it. */
-export async function forgetKey(rt: Runtime, apiUrl: string): Promise<void> {
-  const meta = (await readConfig(rt)).hosts[apiUrl];
-  const secure = secureStoreFor(rt, meta?.storage);
-  if (secure !== null) await attempt(() => secure.delete(apiUrl), undefined);
-  await writeKeyFile(rt, apiUrl, null);
-  if (meta !== undefined) await writeMeta(rt, apiUrl, null);
-}
-
-/** The key commands use: `BEEPY_API_KEY` first, then the stored one. */
-export async function resolveKey(rt: Runtime, apiUrl: string): Promise<ResolvedKey | null> {
-  const fromEnv = rt.env.BEEPY_API_KEY?.trim() ?? "";
-  if (fromEnv !== "") return { key: fromEnv, source: "env", meta: null };
-  return loadStoredKey(rt, apiUrl);
+/** Removes the key kept under a name, wherever it is. */
+export async function deleteSecret(rt: Runtime, ref: string, storage: Storage): Promise<void> {
+  const secure = secureStoreFor(rt, storage);
+  if (secure !== null) await attempt(() => secure.delete(ref), undefined);
+  await writeKeyFile(rt, ref, null);
 }

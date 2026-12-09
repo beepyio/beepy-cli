@@ -4,13 +4,14 @@ import { createApi, probeApi, type Reachability } from "../core/api.js";
 import { apiHost, resolveApiUrl } from "../core/api-url.js";
 import { ApiError, NetworkError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { resolveKey, type ResolvedKey } from "../core/key-store.js";
+import type { ResolvedKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
 import type { Output } from "../ui/output.js";
-import { runAction, type RegisterCommand } from "./context.js";
-import { keyInUse, maskedKey, reachText, type KeyInUse } from "./render.js";
+import { findKey, runAction, type RegisterCommand, type Scope } from "./context.js";
+import { maskedKey, reachText, type KeyInUse } from "./render.js";
+import { profileText } from "./whoami.js";
 
 const t = messages.status;
 
@@ -60,13 +61,14 @@ function printHuman(
   c: Checked,
   shown: KeyInUse | null,
   rt: Runtime,
+  key: ResolvedKey | null,
 ): void {
   const s = out.out;
   const ok = s.paint("success", s.sym("ok"));
   const bad = s.paint("error", s.sym("err"));
   const warn = s.paint("warning", s.sym("warn"));
   const dot = ` ${s.sym("dot")} `;
-  const labels = [t.api, t.signedIn, t.version];
+  const labels = [t.api, t.signedIn, t.profile, t.version];
   const pad = Math.max(...labels.map((l) => l.length)) + 2;
   const row = (symbol: string, label: string, value: string) => {
     out.line(`${symbol} ${label.padEnd(pad)}${value}`);
@@ -88,14 +90,15 @@ function printHuman(
   } else {
     row(warn, t.signedIn, t.notSignedIn);
   }
+  if (key !== null) row(" ", t.profile, profileText(key, s));
   row(" ", t.version, t.versionLine(CLI_VERSION, rt.nodeVersion, `${rt.platform}-${rt.arch}`));
 }
 
 /** API reachable · signed in · version. Exit 0 only when the API answers and the key works. */
-async function status(rt: Runtime, out: Output): Promise<ExitCode> {
+async function status(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode> {
   const apiUrl = resolveApiUrl(rt.env);
-  const key = await resolveKey(rt, apiUrl);
-  const shown = key === null ? null : keyInUse(rt, key.key, key.source);
+  const key = await findKey(rt, scope, apiUrl);
+  const shown = key === null ? null : scope.key;
   const c = await check(rt, apiUrl, key);
   if (out.json) {
     out.data({
@@ -108,12 +111,13 @@ async function status(rt: Runtime, out: Output): Promise<ExitCode> {
       },
       signed_in: c.info !== null,
       key_source: key?.source ?? null,
+      profile: key?.profile?.name ?? null,
       key: c.info,
       problem: c.rejected?.problem ?? null,
       version: { cli: CLI_VERSION, node: rt.nodeVersion, platform: `${rt.platform}-${rt.arch}` },
     });
   } else {
-    printHuman(out, apiUrl, c, shown, rt);
+    printHuman(out, apiUrl, c, shown, rt, key);
   }
   return c.reach.reachable && c.info !== null ? ExitCode.Ok : ExitCode.Failure;
 }
@@ -123,6 +127,6 @@ export const registerStatus: RegisterCommand = (program, ctx) => {
     .command("status")
     .description(messages.commands.status)
     .action(async (_opts: unknown, cmd: Command) => {
-      await runAction(ctx, cmd, (out) => status(ctx.rt, out));
+      await runAction(ctx, cmd, (out, scope) => status(ctx.rt, out, scope));
     });
 };

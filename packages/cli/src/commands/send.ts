@@ -12,7 +12,7 @@ import {
   expiresInSeconds,
   droppedTags,
   idempotencyKey,
-  isUuid,
+  wantedById,
   MAX_INPUT_BYTES,
   readBody,
 } from "../core/post-input.js";
@@ -25,10 +25,13 @@ import { runAction, type RegisterCommand, type Scope } from "./context.js";
 import { offlineChannel, printDryRun } from "./dry-run.js";
 import {
   allChannels,
+  channelWanted,
+  toChannel,
   collect,
   PRIORITIES,
   retryNotice,
-  signedInApi,
+  placeWith,
+  signedIn,
   tagWarnings,
   TONES,
   whereText,
@@ -142,31 +145,29 @@ async function send(
   };
 
   if (o.dryRun === true) {
-    const { channelId } = offlineChannel(o.channel);
-    return printDryRun(rt, out, {
+    const { channelId, wanted } = await offlineChannel(rt, scope, o.channel);
+    return printDryRun(rt, out, scope, {
       method: "POST",
       path: "/v1/posts",
       idempotencyKey: key,
       body: postBody(message.title, message.text, channelId, o, extra),
-      channel: o.channel,
+      channel: wanted,
       ignoredTags: droppedTags(o.tag ?? []),
     });
   }
 
-  const api = await signedInApi(rt, scope, {
+  const { api, place, local } = await signedIn(rt, scope, {
     not_found: messages.errors.hints.send_not_found,
     insufficient_scope: messages.errors.hints.insufficient_scope,
   });
   const onRetry = retryNotice(out);
-  const byId = o.channel !== undefined && isUuid(o.channel.trim());
+  const wanted = channelWanted(rt, o.channel, local);
   const info: KeyInfo | null =
-    out.json && byId ? null : await withRetries(rt, () => api.getKey(), onRetry);
-  const choice = await chooseChannel(info, o.channel, () => allChannels(rt, api, onRetry));
+    out.json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey(), onRetry);
+  const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, onRetry));
   const request = postBody(message.title, message.text, choice.channelId, o, extra);
-  const { data: post, replayed } = await withRetries(
-    rt,
-    () => api.createPost(request, key),
-    onRetry,
+  const { data: post, replayed } = await toChannel(wanted, () =>
+    withRetries(rt, () => api.createPost(request, key), onRetry),
   );
 
   if (out.json) {
@@ -174,7 +175,12 @@ async function send(
     return ExitCode.Ok;
   }
   const userKey = o.idempotencyKey !== undefined;
-  const where = whereText(post.channel_id, choice);
+  const where = whereText(
+    post.channel_id,
+    choice,
+    placeWith(place, info?.workspace?.name),
+    out.out,
+  );
   const isReplay = replayed && userKey;
   out.line(resultLine(out, post, where, isReplay));
   const s = out.out;

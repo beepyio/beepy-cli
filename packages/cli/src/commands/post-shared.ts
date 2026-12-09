@@ -2,14 +2,14 @@ import type { ChannelPage, IgnoredTags, Priority, Tone } from "@beepyio/sdk";
 import { createApi, MAX_TRIES, withRetries, type Api } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
 import { ApiError, CliError } from "../core/errors.js";
-import { resolveKey } from "../core/key-store.js";
-import type { ChannelChoice } from "../core/post-input.js";
+import type { ChannelRef } from "../core/key-store.js";
+import { wantedChannel, type ChannelChoice, type WantedChannel } from "../core/post-input.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages as t } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
-import type { Scope } from "./context.js";
-import { keyInUse } from "./render.js";
+import type { Style } from "../ui/style.js";
+import { findKey, type Scope } from "./context.js";
 
 export const PRIORITIES: readonly Priority[] = ["low", "normal", "urgent"];
 export const TONES: readonly Tone[] = ["neutral", "info", "success", "warning", "error"];
@@ -22,18 +22,38 @@ export const collect = (value: string, previous: readonly string[] | undefined) 
   value,
 ];
 
+/** Where a post goes, beside the channel: the workspace, and the profile when this API address has several. */
+export interface Place {
+  readonly workspace: string | null;
+  readonly profile: string | null;
+}
+
 /** The API with the key in use, and the key itself; the scope learns the key and the command's error advice. */
 export async function signedIn(
   rt: Runtime,
   scope: Scope,
   hints: Readonly<Record<string, string>>,
-): Promise<{ readonly api: Api; readonly apiKey: string }> {
+): Promise<{
+  readonly api: Api;
+  readonly apiKey: string;
+  readonly place: Place;
+  /** The default channel the profile keeps on this computer, if any. */
+  readonly local: ChannelRef | null;
+}> {
   const apiUrl = resolveApiUrl(rt.env);
-  const key = await resolveKey(rt, apiUrl);
+  const key = await findKey(rt, scope, apiUrl);
   if (key === null) throw new CliError("not_signed_in");
-  scope.key = keyInUse(rt, key.key, key.source);
   scope.hints = hints;
-  return { api: createApi(rt, apiUrl, key.key), apiKey: key.key };
+  const place: Place = {
+    workspace: key.profile?.profile.identity?.workspace_name ?? null,
+    profile: key.profile !== null && key.profileCount > 1 ? key.profile.name : null,
+  };
+  return {
+    api: createApi(rt, apiUrl, key.key),
+    apiKey: key.key,
+    place,
+    local: key.profile?.profile.channel ?? null,
+  };
 }
 
 /** The API with the key in use; the scope learns the key and the command's error advice. */
@@ -43,6 +63,34 @@ export async function signedInApi(
   hints: Readonly<Record<string, string>>,
 ): Promise<Api> {
   return (await signedIn(rt, scope, hints)).api;
+}
+
+/** The channel asked for: `--channel`, else `BEEPY_CHANNEL`, else the profile's default on this computer. */
+export function channelWanted(
+  rt: Runtime,
+  option: string | undefined,
+  local: ChannelRef | null,
+): WantedChannel | undefined {
+  return wantedChannel(option, rt.env.BEEPY_CHANNEL, local);
+}
+
+/** A send to the local default that the API does not find (`404`) says so, instead of a bare "not found". */
+export async function toChannel<T>(
+  wanted: WantedChannel | undefined,
+  call: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (wanted?.source === "local" && error instanceof ApiError && error.status === 404)
+      throw new CliError("channel_default_gone", wanted.name ?? wanted.value);
+    throw error;
+  }
+}
+
+/** The place with the workspace the API named for this key, when this run read it. */
+export function placeWith(place: Place, workspace: string | null | undefined): Place {
+  return { ...place, workspace: workspace ?? place.workspace };
 }
 
 /** One warning line on stderr before each new try of a call. */
@@ -72,11 +120,22 @@ export async function allChannels(rt: Runtime, api: Api, onRetry: ReturnType<typ
   return channels;
 }
 
-/** Where a post or an ask went: the channel's name when this run knows it, else its id. */
-export function whereText(channelId: string | null | undefined, choice: ChannelChoice): string {
-  if (channelId === null || channelId === undefined) return t.send.channelById("—");
-  const name = choice.names.get(channelId);
-  return name === undefined ? t.send.channelById(channelId) : clean(name);
+/** Where a post or an ask went: `Acme › #ops` (the channel's id when this run has no name), `· profile acme` with several. */
+export function whereText(
+  channelId: string | null | undefined,
+  choice: ChannelChoice,
+  place: Place,
+  s: Style,
+): string {
+  const name =
+    channelId === null || channelId === undefined ? undefined : choice.names.get(channelId);
+  const channel =
+    name === undefined ? t.send.channelById(channelId ?? "—") : t.send.channelName(clean(name));
+  const where =
+    place.workspace === null
+      ? channel
+      : t.send.where(clean(place.workspace), s.sym("arr"), channel);
+  return place.profile === null ? where : t.send.viaProfile(where, s.sym("dot"), place.profile);
 }
 
 /** One warning line on stderr per tag the API left out. */

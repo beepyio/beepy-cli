@@ -11,7 +11,9 @@ export const en = {
     description: "Get a ping on your phone when your terminal, script or CI needs you.",
     environment: `
 Environment:
-  BEEPY_API_KEY   API key to use; wins over a stored key
+  BEEPY_API_KEY   API key to use; wins over a stored key and every profile
+  BEEPY_PROFILE   Profile to use; --profile wins
+  BEEPY_CHANNEL   Channel for send, ask and run; --channel wins
   BEEPY_API_URL   Another API address
   BEEPY_THEME     dark or light: your terminal's background, when colours read badly
   NO_COLOR        No colour at all
@@ -22,12 +24,15 @@ Environment:
     help: "Show help",
     json: "Print one JSON object on stdout; no colour, no spinner",
     noColor: "No colour (same as NO_COLOR=1)",
+    profile: "Use this profile (see beepy profiles)",
   },
   commands: {
     help: "Show help for a command",
     login: "Sign in with your browser and keep the API key on this computer",
     logout: "Sign out: revoke the key beepy login made and remove it from this computer",
-    whoami: "Show the workspace, key and channels in use",
+    whoami: "Show the profile, workspace, key and channels in use",
+    profiles: "List the profiles on this computer; use, rename or remove one",
+    channels: "List the channels the key reaches; keep a default on this computer",
     status: "Check the connection to Beepy and the key in use",
     send: "Send a post: a title, then text (from stdin when no title is given)",
     resolve: "Mark a post as resolved",
@@ -37,8 +42,8 @@ Environment:
   login: {
     options: {
       withKey: "Read an API key from stdin instead of signing in with the browser",
-      channel: "Name for a new channel; the consent page suggests it",
-      new: "Sign in again although a working key is stored",
+      newChannel: "Name for a new channel; the consent page suggests it",
+      new: "Sign in again in the browser (adds a profile for another workspace or account)",
       noBrowser: "Do not open the browser; print the address only",
     },
     channelInvalid: "The channel name must be 1 to 60 characters.",
@@ -48,17 +53,31 @@ Environment:
     openManually: "Open this address in a browser on this computer:",
     waiting: "Waiting for approval in the browser",
     signedIn: "Signed in:",
+    signedInAgain: "Signed in again:",
     alreadySignedIn: "Already signed in:",
-    storedIn: (where: string) => `The key is in ${where}.`,
+    profileTag: (name: string) => `(profile ${name})`,
+    storedIn: (key: string, where: string) => `The key ${key} is in ${where}.`,
+    nowUsing: (name: string) => `Commands use profile ${name} now.`,
+    addAnother: "To add another workspace or account:",
+    addAnotherCommand: "beepy login --new",
+    renameHint: (from: string, to: string) =>
+      `This workspace is already profile ${from}. Rename it: beepy profiles rename ${from} ${to}`,
     next: "Next",
     nextCommand: (machine: string) =>
       `beepy send "Hello from ${machine === "" ? "my computer" : machine}"`,
-    again: "To sign in again, run",
-    againCommand: "beepy login --new",
-    previousRevoked: "The key this computer used before is revoked.",
+    defaultCleared: (name: string) =>
+      `Default channel #${name} cleared: the new key does not reach it.`,
+    previousOfProfileRevoked: (name: string) => `The previous key of profile ${name} was revoked.`,
     previousNotRevoked:
       "The key this computer used before could not be revoked; revoke it in the web panel.",
     envWins: "BEEPY_API_KEY is set, so commands use that key, not the stored one.",
+    examples: `
+Examples:
+  beepy login
+  beepy login --new                    another workspace or account: adds a profile
+  beepy login --profile work --new     sign in as the profile named work
+  beepy login --new-channel deploys    name the new channel on the consent page
+`,
     page: {
       doneTitle: "Signed in to Beepy",
       doneText: "You can close this tab and go back to the terminal.",
@@ -75,12 +94,103 @@ Environment:
     stillWorks:
       "beepy login did not make this key, so it still works; revoke it in the web panel if you no longer need it.",
     envStill: "BEEPY_API_KEY is still set; commands keep using it.",
+    all: "Sign out of every profile of this API address",
+    profileGone: (name: string) => `Profile ${name} is removed.`,
+    nowUsing: (name: string) => `Now using profile ${name}.`,
+    chooseNext: "Several profiles are left. Choose one: beepy profiles use <name>",
+  },
+  profiles: {
+    title: (host: string) => `Profiles on ${host}`,
+    none: (host: string) => `No profiles on ${host}. Sign in with beepy login.`,
+    name: "NAME",
+    account: "ACCOUNT",
+    workspace: "WORKSPACE",
+    channel: "CHANNEL",
+    key: "KEY",
+    state: "STATE",
+    unknown: "—",
+    inUse: "in use (active profile). Switch: beepy profiles use <name>",
+    noneInUse: "None in use. Choose one: beepy profiles use <name>",
+    states: {
+      ok: "ok",
+      revoked: "key revoked",
+      unreachable: "not reachable",
+      missing: "key missing",
+    },
+    check: "Check every key with the API and refresh what is shown",
+    use: "Use this profile when no --profile or BEEPY_PROFILE picks one",
+    rename: "Rename a profile (the key stays where it is)",
+    remove: "Sign out of a profile: revoke the key beepy login made and remove it",
+    list: "List the profiles (no network unless --check)",
+    nowUsing: (name: string, who: string) =>
+      `Now using profile ${name}${who === "" ? "" : ` (${who})`}.`,
+    renamed: (from: string, to: string) => `Renamed profile ${from} to ${to}.`,
+    removedRevoked: (name: string, key: string, where: string) =>
+      `Removed profile ${name}; its key ${key} was revoked and removed from ${where}.`,
+    removedOnly: (name: string, key: string, where: string) =>
+      `Removed profile ${name}; its key ${key} was removed from ${where} (beepy login did not make it, so it still works).`,
+    examples: `
+Examples:
+  beepy profiles
+  beepy profiles use acme
+  BEEPY_PROFILE=acme beepy send "Deploy finished"
+  echo 'export BEEPY_PROFILE=acme' >> .envrc     per folder, with direnv
+`,
+  },
+  channels: {
+    titleOfProfile: (profile: string, workspace: string) =>
+      `Channels of profile ${profile} (${workspace})`,
+    titleOfKey: (workspace: string) => `Channels of this key (${workspace})`,
+    none: "This key reaches no channel. Choose channels in the web panel.",
+    name: "NAME",
+    default: "DEFAULT",
+    id: "ID",
+    markKey: "key",
+    markHere: "here",
+    more: (shown: string, total: string) => `Showing ${shown} of ${total} channels.`,
+    legendUsed: "* where send, ask and run go without --channel",
+    legendMarks: "key: the key's own default (web panel) · here: default on this computer",
+    list: "List the channels the key reaches (the default)",
+    defaultCommand: "Show the default channel, or keep one for this profile on this computer",
+    defaultArg: "Channel name or id; left out, shows the default in use",
+    clear: "Forget the default kept on this computer",
+    defaultIs: "Default channel:",
+    noDefault: "No default channel: send, ask and run need --channel.",
+    noDefaultHint: "Keep one on this computer: beepy channels default <name>",
+    sources: {
+      env: "from BEEPY_CHANNEL",
+      local: "default on this computer",
+      key: "the key's default",
+      only: "the key's only channel",
+    },
+    set: (profile: string, channel: string) => `Default channel for profile ${profile}: ${channel}`,
+    setNote: "On this computer only; the key itself is unchanged.",
+    cleared: (profile: string) =>
+      `Default channel for profile ${profile} cleared; the key's default applies.`,
+    envWins: "BEEPY_CHANNEL is set in this shell, so it still wins here.",
+    examples: `
+Examples:
+  beepy channels
+  beepy channels default deploys      send, ask and run go to #deploys
+  beepy channels default --clear
+  BEEPY_CHANNEL=alerts beepy send "Disk almost full"
+`,
   },
   whoami: {
+    profile: "Profile",
+    profileSources: {
+      option: "from --profile",
+      env: "from BEEPY_PROFILE",
+      active: "active profile",
+      only: "the only profile",
+    },
+    noProfile: "none: BEEPY_API_KEY",
+    account: "Account",
     workspace: "Workspace",
     key: "Key",
     storedIn: "Stored in",
     channels: "Channels",
+    defaultChannel: "Default channel",
     mode: "Mode",
     can: "Can",
     /** The API counts usage per workspace (plan limits), not per key. */
@@ -99,7 +209,8 @@ Environment:
       text: "Text under the title",
     },
     options: {
-      channel: "Channel to send to, by name or id (needed when the key reaches more than one)",
+      channel:
+        "Channel by name or id; else BEEPY_CHANNEL, the default on this computer, the key's default",
       priority: "How the push arrives; low is silent",
       tone: "What the post means, shown as an icon and a colour",
       tag: "Label for the post; repeat for more (up to 5)",
@@ -120,6 +231,11 @@ Examples:
   beepy send "Build failed" --body @build.log --body-type log
 `,
     sent: (title: string, channel: string, em = asIs) => `${em("Sent")} "${title}" to ${channel}`,
+    /** Where a post went: `Acme › #ops`, and the profile when there are several. */
+    where: (workspace: string, arrow: string, channel: string) =>
+      `${workspace} ${arrow} ${channel}`,
+    channelName: (name: string) => `#${name}`,
+    viaProfile: (where: string, dot: string, name: string) => `${where} ${dot} profile ${name}`,
     updated: (title: string, channel: string, revision: string, em = asIs) =>
       `${em("Updated")} "${title}" in ${channel}, revision ${revision}`,
     unchanged: (title: string, channel: string, em = asIs) =>
@@ -263,9 +379,13 @@ command runs anyway (--strict makes a successful command exit 1 then).
       "Check the input and print the request instead of sending it (no key or network needed)",
     header: "Dry run: nothing was sent.",
     noKey: "none (no key here: beepy login or BEEPY_API_KEY)",
-    channelByName: (name: string) =>
-      `The channel "${name}" is looked up by its name when this is sent.`,
-    channelImplied: "Without --channel: the key's only channel (more channels need --channel).",
+    fromOption: "--channel",
+    fromEnv: "BEEPY_CHANNEL",
+    channelByName: (name: string, from: string) =>
+      `Channel "${name}" (from ${from}) is looked up by name when this is sent.`,
+    channelById: (from: string) => `Channel id from ${from}.`,
+    channelLocal: (name: string) => `Channel #${name}: the default on this computer.`,
+    channelImplied: "No channel named: the key's default, or its only channel.",
     thenWait: (call: string, wait: string) => `Then ${call} until the answer comes, up to ${wait}.`,
     thenRunEnd: (call: string) => `The command is not run; at its end: ${call}.`,
   },
@@ -288,6 +408,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
   status: {
     api: "API",
     signedIn: "Signed in",
+    profile: "Profile",
     version: "Version",
     latency: (ms: string) => `${ms} ms`,
     unreachable: (reason: string) => `not reachable (${reason})`,
@@ -300,7 +421,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     versionMore: (node: string, platform: string) => `· Node ${node} · ${platform}`,
   },
   reach: {
-    all: "all API channels",
+    all: "all Team and Selected API channels",
     many: (n: string) => `${n} channels`,
   },
   storage: {
@@ -329,6 +450,12 @@ command runs anyway (--strict makes a successful command exit 1 then).
     invalidKeyTitle: "The API key is not valid.",
     invalidKeyFromEnv: "Update BEEPY_API_KEY, or make a new key with",
     invalidKeyStored: "Sign in again with",
+    invalidProfileKey: (name: string) => `The key of profile ${name} no longer works`,
+    invalidProfileWhy: "It was revoked, or you left the workspace.",
+    profileAdvice: (name: string) => [
+      `Sign in again: beepy login --profile ${name}`,
+      `Or remove it:  beepy profiles remove ${name}`,
+    ],
     loginCommand: "beepy login",
     unreachable: (host: string) => `Could not reach the Beepy API at ${host}.`,
     unreachableHint: "Check your connection, then run",
@@ -353,6 +480,13 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `More than one channel is named "${name}": pass its id with --channel.`,
     channel_needs_id: "This key reaches all API channels and may not list them.",
     channel_needs_id_hint: "Pass the channel id from the web panel with --channel.",
+    key_has_no_channels: "This key reaches no channel any more.",
+    key_has_no_channels_hint: "Choose channels in the web panel, or run beepy login again.",
+    channel_default_gone: (name: string) => `#${name} is not reached by this key any more.`,
+    channel_default_gone_hint: "Pick another: beepy channels default <name>, or --clear it.",
+    channel_default_needs_profile:
+      "BEEPY_API_KEY is set, so there is no profile to keep a default.",
+    channel_default_needs_profile_hint: "Set BEEPY_CHANNEL instead.",
     channels: "Channels:",
     post_id_invalid: (value: string) =>
       `"${value}" is not a post id (beepy send prints the id of each post).`,
@@ -363,6 +497,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     input_too_large: "The input is larger than 256 KB, the most a post's body holds.",
     body_file_unreadable: "Could not read the --body file.",
     ask_question_missing: "The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.",
+    ask_question_missing_hint: 'For example: beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",
     option_invalid: (value: string) =>
       `--option takes key=Label (key: a-z 0-9 _ -, up to 32), not "${value}".`,
@@ -386,6 +521,18 @@ command runs anyway (--strict makes a successful command exit 1 then).
     event_invalid: "--event takes up to 64 characters.",
     collapse_key_invalid: "--collapse-key takes up to 128 characters.",
     channel_name_invalid: "--channel takes a channel id, or a name of 1 to 60 characters.",
+    config_too_new: "The beepy settings on this computer were made by a newer beepy; update it.",
+    profile_name_invalid: (name: string) =>
+      `A profile name takes a-z 0-9 _ - (up to 32), not "${name}".`,
+    profile_not_found: (what: string) => `No profile named ${what}.`,
+    profile_not_chosen: "Several profiles and none in use. Choose one: beepy profiles use <name>",
+    profile_identity_mismatch: (detail: string) => detail,
+    profile_exists: (name: string) => `A profile named ${name} already exists.`,
+    mismatch: (name: string, has: string, got: string) =>
+      `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
+    mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",
+    envKeyWins: (what: string) => `BEEPY_API_KEY is set, so ${what} is ignored.`,
+    profiles: "Profiles:",
     options: "Options:",
     fieldError: (field: string, message: string) => `${field}: ${message}`,
     hints: {

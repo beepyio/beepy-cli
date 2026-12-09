@@ -1,17 +1,12 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveApiUrl } from "../src/core/api-url.js";
 import { isApiKeyShape, keyHint } from "../src/core/key-mask.js";
-import {
-  configDir,
-  forgetKey,
-  loadStoredKey,
-  resolveKey,
-  storeKey,
-} from "../src/core/key-store.js";
+import { configDir } from "../src/core/key-store.js";
+import { forgetProfile, resolveKey } from "../src/core/profiles.js";
 import type { ExecResult } from "../src/core/runtime.js";
-import { fakeRuntime, LIVE_KEY } from "./helpers.js";
+import { fakeRuntime, LIVE_KEY, storeKey } from "./helpers.js";
 
 const URL_ = "https://api.beepy.io";
 
@@ -57,25 +52,29 @@ describe("key store", () => {
     expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true })).toBe(
       "keychain",
     );
-    expect(keychain.get(URL_)).toBe(LIVE_KEY);
+    expect(keychain.get(`${URL_}#k1`)).toBe(LIVE_KEY);
     const config = statSync(join(dir, "config.json"));
     expect(config.mode & 0o777).toBe(0o600);
-    expect(await loadStoredKey(rt, URL_)).toEqual({
-      key: LIVE_KEY,
-      source: "keychain",
-      meta: { storage: "keychain", key_id: "k1", made_by_login: true },
+    const found = await resolveKey(rt, URL_);
+    expect(found).toMatchObject({ key: LIVE_KEY, source: "keychain", profileCount: 1 });
+    expect(found?.profile).toMatchObject({ name: "default", source: "active" });
+    expect(found?.profile?.profile).toMatchObject({
+      storage: "keychain",
+      key_id: "k1",
+      made_by_login: true,
     });
-    await forgetKey(rt, URL_);
+    expect(readFileSync(join(dir, "config.json"), "utf8")).not.toContain(LIVE_KEY);
+    await forgetProfile(rt, URL_, "default");
     expect(keychain.size).toBe(0);
-    expect(await loadStoredKey(rt, URL_)).toBeNull();
+    expect(await resolveKey(rt, URL_)).toBeNull();
   });
 
   it("falls back to a 0600 file when there is no keychain", async () => {
     const { rt, dir } = fakeRuntime({ platform: "linux" });
     expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false })).toBe("file");
     expect(statSync(join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
-    expect((await loadStoredKey(rt, URL_))?.source).toBe("file");
-    await forgetKey(rt, URL_);
+    expect((await resolveKey(rt, URL_))?.source).toBe("file");
+    await forgetProfile(rt, URL_, "default");
     expect(() => statSync(join(dir, "credentials.json"))).toThrow();
   });
 
@@ -97,20 +96,21 @@ describe("key store", () => {
     expect(await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true })).toBe(
       "keyring",
     );
-    expect((await loadStoredKey(rt, URL_))?.key).toBe(LIVE_KEY);
-    await forgetKey(rt, URL_);
+    expect((await resolveKey(rt, URL_))?.key).toBe(LIVE_KEY);
+    await forgetProfile(rt, URL_, "default");
     expect(store.size).toBe(0);
   });
 
   it("keeps one key per API address and lets BEEPY_API_KEY win", async () => {
     const { rt } = fakeRuntime({ platform: "win32" });
     await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: true });
-    expect(await loadStoredKey(rt, "http://127.0.0.1:8000")).toBeNull();
+    expect(await resolveKey(rt, "http://127.0.0.1:8000")).toBeNull();
     const withEnv = { ...rt, env: { ...rt.env, BEEPY_API_KEY: " bpy_test_example " } };
     expect(await resolveKey(withEnv, URL_)).toEqual({
       key: "bpy_test_example",
       source: "env",
-      meta: null,
+      profile: null,
+      profileCount: 1,
     });
     expect((await resolveKey(rt, URL_))?.source).toBe("file");
   });

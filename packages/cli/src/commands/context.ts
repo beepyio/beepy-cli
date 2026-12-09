@@ -1,11 +1,13 @@
 import type { Command } from "commander";
 import { isCi } from "../core/ci.js";
+import { resolveKey, type ResolvedKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import type { Io } from "../ui/io.js";
 import { createOutput, levels, type Output } from "../ui/output.js";
 import type { Background } from "../ui/style.js";
 import { detectBackground } from "../ui/theme.js";
-import { renderError, type KeyInUse } from "./render.js";
+import { messages } from "../i18n/index.js";
+import { keyInUse, renderError, type KeyInUse } from "./render.js";
 
 /** What every command gets: the streams, the machine, and the exit code it ends with. */
 export interface Context {
@@ -25,6 +27,31 @@ export interface Scope {
   key: KeyInUse | null;
   /** Advice by problem code, shown under the API's error. */
   hints: Readonly<Record<string, string>>;
+  /** The global `--profile`, when given. */
+  readonly profile: string | undefined;
+  /** One warning line on stderr. */
+  readonly warn: (text: string) => void;
+}
+
+/** The key a command uses (`BEEPY_API_KEY`, else the selected profile); the scope learns it for the error screen. */
+export async function findKey(
+  rt: Runtime,
+  scope: Scope,
+  apiUrl: string,
+): Promise<ResolvedKey | null> {
+  const found = await resolveKey(rt, apiUrl, {
+    profile: scope.profile,
+    warn: (_code, requested) => {
+      const what =
+        requested.source === "option"
+          ? `--profile ${requested.name}`
+          : `BEEPY_PROFILE (${requested.name})`;
+      scope.warn(messages.errors.envKeyWins(what));
+    },
+  });
+  if (found !== null)
+    scope.key = keyInUse(rt, found.key, found.source, found.profile?.name ?? null);
+  return found;
 }
 
 /** Runs a command body with its output; any error becomes the error screen and its exit code. */
@@ -33,7 +60,7 @@ export async function runAction(
   cmd: Command,
   body: (out: Output, scope: Scope) => Promise<number>,
 ): Promise<void> {
-  const globals = cmd.optsWithGlobals<{ json?: boolean; color?: boolean }>();
+  const globals = cmd.optsWithGlobals<{ json?: boolean; color?: boolean; profile?: string }>();
   const o = {
     json: globals.json === true,
     noColor: globals.color === false,
@@ -53,7 +80,14 @@ export async function runAction(
     query: (timeoutMs) => ctx.rt.queryBackground(timeoutMs),
   });
   const out = createOutput(ctx.io, { ...o, background: ctx.background });
-  const scope: Scope = { key: null, hints: {} };
+  const scope: Scope = {
+    key: null,
+    hints: {},
+    profile: globals.profile,
+    warn: (text) => {
+      if (!out.json) out.hint(`${out.err.paint("warning", out.err.sym("warn"))} ${text}`);
+    },
+  };
   try {
     ctx.exitCode = await body(out, scope);
   } catch (error) {

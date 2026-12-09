@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { storeKey } from "../src/core/key-store.js";
 import { run } from "../src/program.js";
 import { plain } from "../src/ui/style.js";
 import {
@@ -12,6 +11,7 @@ import {
   problem,
   recordingIo,
   type Handler,
+  storeKey,
 } from "./helpers.js";
 
 const API = "https://api.beepy.io";
@@ -72,7 +72,7 @@ describe("beepy login", () => {
       openUrl: browser.openUrl,
     });
     const io = recordingIo();
-    expect(await run(["login", "--channel", "build-01"], io, rt)).toBe(0);
+    expect(await run(["login", "--new-channel", "build-01"], io, rt)).toBe(0);
     expect(io.stderr()).toMatch(
       /^Opening your browser\. If it did not open, go to:\n {2}http:\/\/127\.0\.0\.1:\d+\/\n\n/,
     );
@@ -83,12 +83,12 @@ describe("beepy login", () => {
       "  Only approve if the browser shows the same code.\n\n... Waiting for approval in the browser…\n",
     );
     expect(io.stdout()).toBe(
-      "✓ Signed in: Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd)\n" +
-        "  The key is in the macOS Keychain.\n" +
+      "✓ Signed in: Kestrel Labs › Payments, Deploys (profile default)\n" +
+        "  The key bpy_live_…x7Qd is in the macOS Keychain.\n" +
         '  Next  beepy send "Hello from dana-mbp"\n',
     );
     expect(io.stdout() + io.stderr()).not.toContain(LIVE_KEY);
-    expect(keychain.get(API)).toBe(LIVE_KEY);
+    expect([...keychain.values()]).toEqual([LIVE_KEY]);
     expect(browser.seen.authorize?.searchParams.get("channel_name")).toBe("build-01");
     expect(browser.seen.authorize?.searchParams.get("machine_name")).toBe("dana-mbp");
     expect(browser.seen.html).toContain("Signed in to Beepy");
@@ -151,14 +151,16 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(0);
     expect(io.stdout()).toContain(
-      "✓ Already signed in: Kestrel Labs › Payments, Deploys (bpy_live_…9fK2)",
+      "✓ Already signed in: Kestrel Labs › Payments, Deploys (profile default)\n" +
+        "  The key bpy_live_…9fK2 is in the macOS Keychain.\n",
     );
-    expect(io.stdout()).toContain("To sign in again, run beepy login --new\n");
+    expect(io.stdout()).toContain("To add another workspace or account: beepy login --new\n");
     const again = recordingIo();
     expect(await run(["login", "--new"], again, rt)).toBe(0);
-    expect(keychain.get(API)).toBe(LIVE_KEY);
+    expect([...keychain.values()]).toEqual([LIVE_KEY]);
     expect(revoked).toEqual([OTHER_KEY]);
-    expect(again.stderr()).toContain("The key this computer used before is revoked.");
+    expect(again.stdout()).toContain("✓ Signed in again: Kestrel Labs");
+    expect(again.stderr()).toContain("The previous key of profile default was revoked.");
   });
 
   it("ends with exit 1 when the browser denies, and stores nothing", async () => {
@@ -193,7 +195,7 @@ describe("beepy login", () => {
     });
     const io = recordingIo();
     expect(await run(["login", "--with-key"], io, rt)).toBe(0);
-    expect(keychain.get(API)).toBe(LIVE_KEY);
+    expect([...keychain.values()]).toEqual([LIVE_KEY]);
     const out = recordingIo();
     expect(await run(["logout"], out, rt)).toBe(0);
     expect(revoked).toEqual([]);
@@ -218,10 +220,14 @@ describe("beepy login", () => {
     expect(refused.stderr()).toContain("Request ID: req-1");
   });
 
-  it("checks the --channel name", async () => {
-    expect(await run(["login", "--channel", "x".repeat(61)], recordingIo(), fakeRuntime().rt)).toBe(
-      64,
-    );
+  it("checks the --new-channel name; --channel is not a login option", async () => {
+    expect(
+      await run(["login", "--new-channel", "x".repeat(61)], recordingIo(), fakeRuntime().rt),
+    ).toBe(64);
+    const old = recordingIo();
+    expect(await run(["login", "--channel", "ops"], old, fakeRuntime().rt)).toBe(64);
+    expect(old.stderr()).toContain("error: unknown option '--channel'");
+    expect(old.stderr()).toContain("--new-channel <name>");
   });
 });
 
@@ -257,7 +263,7 @@ describe("beepy logout", () => {
     expect(io.stderr()).toContain(
       "✗ Could not reach the Beepy API at api.beepy.io.\n  (ENOTFOUND)\n  Check your connection, then run beepy status\n",
     );
-    expect(offline.keychain.get(API)).toBe(LIVE_KEY);
+    expect([...offline.keychain.values()]).toEqual([LIVE_KEY]);
     const gone = fakeRuntime({ api: fakeApi({}) });
     await storeKey(gone.rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
     expect(await run(["logout"], recordingIo(), gone.rt)).toBe(0);
@@ -282,14 +288,16 @@ describe("beepy whoami", () => {
       [
         "Kestrel Labs › Beepy CLI on dana-mbp",
         "",
-        "  Workspace      Kestrel Labs",
-        "  Key            Beepy CLI on dana-mbp  bpy_live_…x7Qd",
-        "  Stored in      macOS Keychain",
-        "  Channels       Payments, Deploys",
-        "  Mode           live",
-        "  Can            send posts, send asks, read what it sent",
-        "  Workspace use  1,204 posts, 37 asks this month (not only this key)",
-        "  Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
+        "  Profile          default · active profile",
+        "  Workspace        Kestrel Labs",
+        "  Key              Beepy CLI on dana-mbp  bpy_live_…x7Qd",
+        "  Stored in        macOS Keychain",
+        "  Channels         Payments, Deploys",
+        "  Default channel  none",
+        "  Mode             live",
+        "  Can              send posts, send asks, read what it sent",
+        "  Workspace use    1,204 posts, 37 asks this month (not only this key)",
+        "  Version          beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
         "",
       ].join("\n"),
     );
@@ -305,11 +313,11 @@ describe("beepy whoami", () => {
     const io = recordingIo();
     expect(await run(["whoami"], io, one.rt)).toBe(0);
     expect(io.stdout()).toContain(
-      "  Workspace use  1 post, 1 ask this month (not only this key)\n",
+      "  Workspace use    1 post, 1 ask this month (not only this key)\n",
     );
   });
 
-  it("says 'all API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
+  it("says 'all Team and Selected API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       id: `id-${String(i)}`,
       name: `channel-number-${String(i)}`,
@@ -323,10 +331,11 @@ describe("beepy whoami", () => {
     });
     const io = recordingIo();
     expect(await run(["whoami"], io, all.rt)).toBe(0);
-    expect(io.stdout()).toContain("  Channels       all API channels\n");
-    expect(io.stdout()).toContain("  Stored in      BEEPY_API_KEY\n");
-    expect(io.stdout()).toContain("  Mode           test, nothing is delivered\n");
-    expect(io.stdout()).toContain("  Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
+    expect(io.stdout()).toContain("  Channels         all Team and Selected API channels\n");
+    expect(io.stdout()).toContain("  Profile          none: BEEPY_API_KEY\n");
+    expect(io.stdout()).toContain("  Stored in        BEEPY_API_KEY\n");
+    expect(io.stdout()).toContain("  Mode             test, nothing is delivered\n");
+    expect(io.stdout()).toContain("  Version          beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
     expect(io.stdout()).not.toContain("Workspace use");
     const long = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ channels: many }) }) });
     const wrapped = recordingIo();
@@ -334,11 +343,15 @@ describe("beepy whoami", () => {
     const lines = wrapped.stdout().split("\n");
     expect(lines.every((line) => line.length <= 80)).toBe(true);
     expect(
-      lines.filter((line) => line.startsWith("                 channel-number")).length,
+      lines.filter((line) => line.startsWith("                   channel-number")).length,
     ).toBeGreaterThan(1);
     const asJson = recordingIo();
     await run(["--json", "whoami"], asJson, all.rt);
-    expect(JSON.parse(asJson.stdout())).toMatchObject({ channel_access: "all", mode: "test" });
+    expect(JSON.parse(asJson.stdout())).toMatchObject({
+      channel_access: "all",
+      mode: "test",
+      cli: { profile: null, profile_source: null, local_channel: null },
+    });
   });
 
   it("ends with exit 1 when not signed in or when the key is refused", async () => {
@@ -397,6 +410,7 @@ describe("beepy status", () => {
       [
         "✓ API        api.beepy.io · 42 ms",
         "✓ Signed in  Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd, BEEPY_API_KEY)",
+        "  Profile    none: BEEPY_API_KEY",
         "  Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
         "",
       ].join("\n"),

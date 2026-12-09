@@ -15,6 +15,9 @@ export type CliErrorCode =
   | "channel_not_found"
   | "channel_ambiguous"
   | "channel_needs_id"
+  | "key_has_no_channels"
+  | "channel_default_gone"
+  | "channel_default_needs_profile"
   | "post_id_invalid"
   | "url_invalid"
   | "expires_in_invalid"
@@ -37,7 +40,13 @@ export type CliErrorCode =
   | "text_too_long"
   | "event_invalid"
   | "collapse_key_invalid"
-  | "channel_name_invalid";
+  | "channel_name_invalid"
+  | "config_too_new"
+  | "profile_name_invalid"
+  | "profile_not_found"
+  | "profile_not_chosen"
+  | "profile_identity_mismatch"
+  | "profile_exists";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -68,6 +77,7 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "event_invalid",
   "collapse_key_invalid",
   "channel_name_invalid",
+  "profile_name_invalid",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */

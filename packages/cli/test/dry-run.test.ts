@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { storeKey } from "../src/core/key-store.js";
 import type { Child } from "../src/core/runtime.js";
 import { run } from "../src/program.js";
-import { fakeRuntime, LIVE_KEY, recordingIo } from "./helpers.js";
+import { fakeRuntime, LIVE_KEY, recordingIo, storeKey } from "./helpers.js";
 
 const CHANNEL = "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99";
 const POST_ID = "0193f0a9-4d2e-7c11-b0a1-6f5e4d3c2b1a";
@@ -69,9 +68,7 @@ describe("send --dry-run", () => {
       JSON.stringify({ title: "Deploy done", text: "web is live", tone: "success" }, null, 2),
     );
     expect(out + io.stderr()).not.toContain(LIVE_KEY);
-    expect(io.stderr()).toContain(
-      "  Without --channel: the key's only channel (more channels need --channel).\n",
-    );
+    expect(io.stderr()).toContain("  No channel named: the key's default, or its only channel.\n");
   });
 
   it("--json prints the request as one object: every option in the body, a channel id as is", async () => {
@@ -160,7 +157,7 @@ describe("send --dry-run", () => {
     const io = recordingIo();
     await run(["send", "Hi", "--channel", "Deploys", "--dry-run"], io, m.rt);
     expect(io.stderr()).toContain(
-      'The channel "Deploys" is looked up by its name when this is sent.',
+      'Channel "Deploys" (from --channel) is looked up by name when this is sent.',
     );
   });
 

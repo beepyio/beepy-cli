@@ -19,10 +19,17 @@ export interface KeyInUse {
   readonly source: ShownSource;
   /** "BEEPY_API_KEY", "macOS Keychain", "~/.config/beepy/credentials.json" … */
   readonly from: string;
+  /** The profile the key belongs to, when it came from one. */
+  readonly profile: string | null;
 }
 
-export function keyInUse(rt: Runtime, key: string, source: ShownSource): KeyInUse {
-  return { ...keyHint(key), source, from: storageText(rt, source, "name") };
+export function keyInUse(
+  rt: Runtime,
+  key: string,
+  source: ShownSource,
+  profile: string | null = null,
+): KeyInUse {
+  return { ...keyHint(key), source, from: storageText(rt, source, "name"), profile };
 }
 
 /** `bpy_live_…x7Qd`: never more of a key than its prefix and last 4. */
@@ -118,16 +125,27 @@ const CLI_HINTS: Partial<Record<CliError["code"], string>> = {
   not_signed_in: t.errors.not_signed_in_hint,
   login_needs_browser: t.errors.login_needs_browser_hint,
   title_missing: t.errors.title_missing_hint,
+  ask_question_missing: t.errors.ask_question_missing_hint,
+  profile_identity_mismatch: t.errors.mismatchAfter,
   channel_needs_id: t.errors.channel_needs_id_hint,
+  key_has_no_channels: t.errors.key_has_no_channels_hint,
+  channel_default_gone: t.errors.channel_default_gone_hint,
+  channel_default_needs_profile: t.errors.channel_default_needs_profile_hint,
   wait_invalid: t.errors.wait_invalid_hint,
   text_too_long: t.errors.text_too_long_hint,
 };
 
+/** Advice for API problems any command can meet. */
+const API_HINTS: Readonly<Record<string, string>> = {
+  key_has_no_channels: t.errors.key_has_no_channels_hint,
+};
+
 /** What the names under an error are: the channels a key reaches, or the option keys of an ask. */
 function itemsOf(error: CliError): { readonly field: string; readonly label: string } {
-  return error.code === "test_answer_invalid"
-    ? { field: "options", label: t.errors.options }
-    : { field: "channels", label: t.errors.channels };
+  if (error.code === "test_answer_invalid") return { field: "options", label: t.errors.options };
+  if (error.code === "profile_not_found" || error.code === "profile_not_chosen")
+    return { field: "profiles", label: t.errors.profiles };
+  return { field: "channels", label: t.errors.channels };
 }
 
 /** The exit code of an error: 75 for a pause, 64 for a wrong use of the command, else 1. */
@@ -165,6 +183,11 @@ export function renderError(
     const code = s.paint("subtle", `(${String(error.status)} ${p?.code ?? error.message})`);
     if (paused) {
       lead(p?.detail ?? p?.title ?? t.errors.apiFailed, "", s.paint("accent", s.sym("pause")));
+    } else if (error.status === 401 && key !== null && key.profile !== null) {
+      lead(t.errors.invalidProfileKey(key.profile), code);
+      more(s.paint("muted", t.errors.invalidProfileWhy));
+      more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));
+      for (const line of t.errors.profileAdvice(key.profile)) more(s.paint("muted", line));
     } else if (error.status === 401) {
       lead(p?.title ?? t.errors.invalidKeyTitle, code);
       if (key !== null) {
@@ -179,7 +202,7 @@ export function renderError(
       for (const field of (p?.errors ?? []).slice(0, 5)) {
         more(s.paint("muted", t.errors.fieldError(clean(field.field), clean(field.message))));
       }
-      const hint = hints[p?.code ?? ""];
+      const hint = hints[p?.code ?? ""] ?? API_HINTS[p?.code ?? ""];
       if (hint !== undefined) more(s.paint("muted", hint));
     }
     if (error.requestId !== null) more(s.paint("subtle", t.errors.requestId(error.requestId)));
