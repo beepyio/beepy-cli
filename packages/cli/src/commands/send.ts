@@ -6,6 +6,7 @@ import { withRetries } from "../core/api.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
   checkChannel,
+  checkTags,
   checkCollapseKey,
   checkEvent,
   checkUrl,
@@ -130,6 +131,7 @@ async function send(
 ): Promise<ExitCode> {
   if (o.channel !== undefined) checkChannel(o.channel);
   if (o.event !== undefined) checkEvent(o.event);
+  checkTags(o.tag ?? []);
   if (o.collapseKey !== undefined) checkCollapseKey(o.collapseKey);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
   const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);

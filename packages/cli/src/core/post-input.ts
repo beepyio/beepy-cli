@@ -91,21 +91,22 @@ export function checkChannel(value: string): string {
   return value;
 }
 
+const normalTag = (raw: string) => raw.trim().toLowerCase();
+
+/** `--tag`: up to 5 different tags (after trimming and lower-casing), as the API takes them; more exits 64. */
+export function checkTags(tags: readonly string[]): void {
+  const count = new Set(tags.map(normalTag)).size;
+  if (count > MAX_TAGS) throw new CliError("tags_too_many", String(count));
+}
+
 /**
- * The tags the API will drop, by its own rules: not of the form, or past the first 5 (after trimming, lower-casing and
- * leaving out repeats). It drops them and still takes the post; the channel's 30-day tag cap is known only to the server.
+ * The tags the API will drop, by its own rules: not of the form (after trimming and lower-casing). It drops them and
+ * still takes the post; the channel's 30-day tag cap is known only to the server. More than 5 is refused before.
  */
 export function droppedTags(tags: readonly string[]): IgnoredTag[] {
-  const dropped: IgnoredTag[] = [];
-  const kept = new Set<string>();
-  for (const raw of tags) {
-    const tag = raw.trim().toLowerCase();
-    if (!TAG.test(tag)) dropped.push({ tag: raw.slice(0, 64), reason: "invalid" });
-    else if (kept.has(tag)) continue;
-    else if (kept.size >= MAX_TAGS) dropped.push({ tag: raw.slice(0, 64), reason: "too_many" });
-    else kept.add(tag);
-  }
-  return dropped;
+  return tags
+    .filter((raw) => !TAG.test(normalTag(raw)))
+    .map((raw) => ({ tag: raw.slice(0, 64), reason: "invalid" as const }));
 }
 
 /** Reads a file, refusing one larger than {@link MAX_INPUT_BYTES}. */

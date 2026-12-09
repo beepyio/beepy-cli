@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Child } from "../src/core/runtime.js";
+import { ExitCode } from "../src/core/exit-codes.js";
 import { run } from "../src/program.js";
 import { fakeRuntime, LIVE_KEY, recordingIo, storeKey } from "./helpers.js";
 
@@ -162,20 +163,39 @@ describe("send --dry-run", () => {
   });
 
   it("warns about tags the API would drop, keeps them in the body and still exits 0", async () => {
-    const tags = ["a", "b", "B", "c", "d", "e", "f", "Bad Tag!"].flatMap((tag) => ["--tag", tag]);
+    const tags = ["a", "b", "B", " b ", "c", "Bad Tag!"].flatMap((tag) => ["--tag", tag]);
     const { code, printed } = await dryJson(["send", "Hi", ...tags]);
     expect(code).toBe(0);
-    expect(printed.body?.tags).toEqual(["a", "b", "B", "c", "d", "e", "f", "Bad Tag!"]);
-    expect(printed.ignored_tags).toEqual([
-      { tag: "f", reason: "too_many" },
-      { tag: "Bad Tag!", reason: "invalid" },
-    ]);
+    expect(printed.body?.tags).toEqual(["a", "b", "B", " b ", "c", "Bad Tag!"]);
+    expect(printed.ignored_tags).toEqual([{ tag: "Bad Tag!", reason: "invalid" }]);
 
     const m = offline();
     const io = recordingIo();
     expect(await run(["send", "Hi", "--tag", "Bad Tag!", "--dry-run"], io, m.rt)).toBe(0);
     expect(io.stderr()).toContain('Tag "Bad Tag!" left out');
   });
+
+  it.each([["send"], ["ask", "--confirm"]])(
+    "%s refuses more than 5 different tags with exit 64, in --dry-run and --json too",
+    async (...command) => {
+      const tags = ["a", "b", "c", "d", "e", "f"].flatMap((tag) => ["--tag", tag]);
+      const args = [...command, "Hi", ...tags];
+      const plain = recordingIo();
+      expect(await run([...args, "--dry-run"], plain, offline().rt)).toBe(ExitCode.Usage);
+      expect(plain.stdout()).toBe("");
+      expect(plain.stderr()).toContain("Up to 5 tags (--tag) are taken, not 6.");
+      const json = recordingIo();
+      expect(await run(["--json", ...args, "--dry-run"], json, offline().rt)).toBe(ExitCode.Usage);
+      expect(JSON.parse(json.stdout())).toEqual({
+        code: "tags_too_many",
+        title: "Up to 5 tags (--tag) are taken, not 6.",
+      });
+      const repeats = ["a", "A", "b", "c", "d", "e"].flatMap((tag) => ["--tag", tag]);
+      expect(
+        await run([...command, "Hi", ...repeats, "--dry-run"], recordingIo(), offline().rt),
+      ).toBe(0);
+    },
+  );
 
   it("reads stdin as a real send does: its first line is the title", async () => {
     const m = offline({}, "Backup failed\ndisk full\n");
@@ -317,7 +337,7 @@ describe("ask --dry-run", () => {
   });
 
   it.each([
-    [["ask", "Go?"], "The ask needs answers"],
+    [["ask", "Go?"], "The question needs answers"],
     [["ask", "Go?", "--confirm", "--option", "a=A"], "--confirm is Approve / Deny only"],
     [["ask", "Go?", "--confirm", "--wait", "9d"], "--wait takes 1s to 7d"],
     [["ask", "Go?", "--confirm", "--kind", "Deploy!"], "--kind takes a-z 0-9 _ only"],

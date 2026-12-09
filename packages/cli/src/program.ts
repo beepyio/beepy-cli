@@ -111,13 +111,29 @@ function plain(message: string): string {
   return message.replace(/^error: /, "").split("\n")[0] ?? "";
 }
 
+/**
+ * A value the option does not take, in words: `option '--tone <tone>' argument 'loud' is invalid. Allowed choices are
+ * a, b.` → `--tone takes a, b, not "loud".`; a check of our own already says what is wrong after `is invalid.`.
+ */
+function invalidValue(message: string): string {
+  const text = plain(message);
+  const found = /^option '([^']*)' argument '(.*)' is invalid\.\s*(.*)$/.exec(text);
+  if (found === null) return text;
+  const [, flags = "", value = "", rest = ""] = found;
+  const choices = /^Allowed choices are (.*)\.$/.exec(rest)?.[1];
+  if (choices !== undefined) {
+    return messages.errors.optionChoices(flags.replace(/\s*[<[].*$/, ""), choices, value);
+  }
+  return rest === "" ? text : rest;
+}
+
 const PARSER_CODES: Readonly<Record<string, readonly [CliErrorCode, (message: string) => string]>> =
   {
     "commander.unknownCommand": ["unknown_command", quoted],
     "commander.unknownOption": ["unknown_option", quoted],
     "commander.optionMissingArgument": ["option_value_missing", flagsOf],
     "commander.missingMandatoryOptionValue": ["option_required", flagsOf],
-    "commander.invalidArgument": ["option_value_invalid", plain],
+    "commander.invalidArgument": ["option_value_invalid", invalidValue],
     "commander.missingArgument": ["argument_missing", quoted],
   };
 

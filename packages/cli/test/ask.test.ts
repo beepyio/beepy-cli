@@ -282,13 +282,16 @@ describe("beepy ask: the question", () => {
     const plain = recordingIo();
     expect(await run(["ask", "Deploy?"], plain, rt)).toBe(64);
     expect(plain.stderr()).toBe(
-      "✗ The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.\n" +
+      "✗ The question needs answers: --confirm, 2 to 4 --option, or --allow-text.\n" +
         '  For example: beepy ask "Deploy?" --confirm --wait\n',
     );
   });
 
   it.each([
-    [["ask", "Deploy?"], "The ask needs answers: --confirm, 2 to 4 --option, or --allow-text."],
+    [
+      ["ask", "Deploy?"],
+      "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
+    ],
     [["ask", "Deploy?", "--confirm", "--allow-text"], "--confirm is Approve / Deny only"],
     [
       ["ask", "Deploy?", "--option", "Yes"],
@@ -391,8 +394,8 @@ describe("beepy ask: the question", () => {
       answers: { confirm: { options: ["deny"] } },
       after_s: 2,
     });
-    expect(io.stdout()).toContain("  TEST · test key: Beepy answers it; nobody is asked.\n");
-    expect(io.stdout()).toContain("✗ Denied by Beepy (TEST) after 2s\n");
+    expect(io.stderr()).toContain("  TEST · test key: Beepy answers it; nobody is asked.\n");
+    expect(io.stdout()).toBe("✗ Denied by Beepy (TEST) after 2s\n");
   });
 
   it("says nobody is asked for a test key's ask without --test-answer", async () => {
@@ -423,12 +426,12 @@ describe("beepy ask --wait: exit codes", () => {
     const { rt } = clockSetup(api.handler);
     const io = recordingIo();
     expect(await run(confirmWait, io, rt)).toBe(0);
-    expect(io.stdout()).toBe(
+    expect(io.stdout()).toBe("✓ Approved by Dana Whitfield after 1m 12s\n");
+    expect(io.stderr()).toBe(
       "? Deploy web-panel@main to prod?\n" +
         "  Sent to Hugsy › #Deploys · Approve or Deny in Beepy\n" +
-        "✓ Approved by Dana Whitfield after 1m 12s\n",
+        "... Waiting for an answer (up to 10m)\n",
     );
-    expect(io.stderr()).toBe("... Waiting for an answer (up to 10m)\n");
     expect(api.calls.paths.slice(2)).toEqual([`GET /v1/asks/${ASK_ID}/wait`]);
   });
 
@@ -499,8 +502,10 @@ describe("beepy ask --wait: exit codes", () => {
     const io = recordingIo();
     expect(await run(["ask", "Deploy?", "--confirm", "--wait=2m"], io, rt)).toBe(4);
     expect(slept).toEqual([30_000, 30_000, 30_000, 30_000]);
-    expect(io.stderr()).toBe("... Waiting for an answer (up to 2m)\nStill waiting · 1m left\n");
-    expect(io.stdout()).toContain("! No answer in 2m. The ask stays open in Beepy until 14:52.\n");
+    expect(io.stderr()).toContain(
+      "... Waiting for an answer (up to 2m)\nStill waiting · 1m left\n",
+    );
+    expect(io.stdout()).toBe("! No answer in 2m. The ask stays open in Beepy until 14:52.\n");
     expect(api.calls.paths.at(-1)).toBe(`GET /v1/asks/${ASK_ID}`);
   });
 
@@ -694,7 +699,7 @@ describe("beepy ask in a colour terminal", () => {
       "\r\x1b[38;2;38;77;131m•\x1b[39m \x1b[38;2;110;118;130m·\x1b[39m",
     );
     expect(io.stderr()).toContain("\r\x1b[2K");
-    expect(io.stdout()).toContain("\x1b[38;2;38;77;131m?\x1b[39m Deploy web-panel@main to prod?\n");
+    expect(io.stderr()).toContain("\x1b[38;2;38;77;131m?\x1b[39m Deploy web-panel@main to prod?\n");
     expect(io.stdout()).toContain(
       "\x1b[38;2;19;119;56m✓\x1b[39m \x1b[1mApproved\x1b[22m by Dana Whitfield \x1b[38;2;110;118;130mafter",
     );

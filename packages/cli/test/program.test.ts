@@ -84,6 +84,27 @@ describe("beepy", () => {
         { code: "too_many_arguments", title: "Too many arguments for beepy profiles use." },
       ],
       [
+        "an ask without its question",
+        ["--json", "ask"],
+        { code: "ask_title_missing", title: "The ask needs a question." },
+      ],
+      [
+        "an ask whose question has no answers",
+        ["--json", "ask", "Deploy?"],
+        {
+          code: "ask_question_missing",
+          title: "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
+        },
+      ],
+      [
+        "a value an option does not take",
+        ["--json", "send", "x", "--tone", "loud"],
+        {
+          code: "option_value_invalid",
+          title: '--tone takes neutral, info, success, warning, error, not "loud".',
+        },
+      ],
+      [
         "help for an unknown command",
         ["--json", "help", "sned"],
         { code: "unknown_command", title: "Unknown command: sned. See beepy --help." },
@@ -104,7 +125,7 @@ describe("beepy", () => {
       );
       const body = JSON.parse(io.stdout()) as { code: string; title: string };
       expect(body.code).toBe("option_value_invalid");
-      expect(body.title).toContain("'loud' is invalid");
+      expect(body.title).toBe('--priority takes low, normal, urgent, not "loud".');
       expect(io.stderr()).toBe("");
     });
 

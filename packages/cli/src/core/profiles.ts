@@ -225,9 +225,13 @@ export async function saveProfile(
   name: string,
   k: NewKey,
   o: { readonly activate: boolean },
-): Promise<{ readonly storage: Storage; readonly previous: Profile | null }> {
+): Promise<{
+  readonly storage: Storage;
+  readonly fellBackFrom: Storage | null;
+  readonly previous: Profile | null;
+}> {
   const ref = `${apiUrl}#${k.key_id}`;
-  const storage = await putSecret(rt, ref, k.key);
+  const { storage, fellBackFrom } = await putSecret(rt, ref, k.key);
   const now = new Date().toISOString();
   let previous: Profile | null = null;
   await updateHost(rt, apiUrl, (host) => {
@@ -250,7 +254,7 @@ export async function saveProfile(
   });
   const old = previous as Profile | null;
   if (old !== null && old.secret_ref !== ref) await deleteSecret(rt, old.secret_ref, old.storage);
-  return { storage, previous: old };
+  return { storage, fellBackFrom, previous: old };
 }
 
 /** Keeps what `GET /v1/key` said about a profile's key, so `profiles` can show it without a call. */

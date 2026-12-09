@@ -5,7 +5,7 @@ import { resolveApiUrl } from "../src/core/api-url.js";
 import { isApiKeyShape, keyHint } from "../src/core/key-mask.js";
 import { configDir } from "../src/core/key-store.js";
 import { forgetProfile, resolveKey } from "../src/core/profiles.js";
-import type { ExecResult } from "../src/core/runtime.js";
+import { processRuntime, type ExecResult } from "../src/core/runtime.js";
 import { fakeRuntime, fakeWindows, LIVE_KEY, storeKey } from "./helpers.js";
 
 const URL_ = "https://api.beepy.io";
@@ -118,6 +118,14 @@ describe("key store", () => {
       profileCount: 1,
     });
     expect((await resolveKey(rt, URL_))?.source).toBe("credential_manager");
+  });
+
+  it("stops a program that runs past the time it was given", async () => {
+    const started = Date.now();
+    await expect(
+      processRuntime().exec(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], undefined, 200),
+    ).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it("finds its folder per platform", () => {

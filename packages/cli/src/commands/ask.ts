@@ -8,6 +8,7 @@ import { askExitCode, chosenOptions, waitForAnswer, type WaitResult } from "../c
 import { ExitCode } from "../core/exit-codes.js";
 import {
   checkChannel,
+  checkTags,
   checkUrl,
   chooseChannel,
   composeMessage,
@@ -67,9 +68,9 @@ interface AskOptions {
 }
 
 /**
- * Where the lines for people go. Without `--wait`, and for `--confirm` (its exit code is the answer), on stdout like
- * every result. An `--option` / `--allow-text` ask with `--wait` keeps stdout for the answer alone, so
- * `choice=$(beepy ask … --wait)` works; its lines go to stderr.
+ * Where the lines for people go. Without `--wait`, on stdout like every result. With `--wait`, stdout holds only the
+ * result: the result line of `--confirm`, or the answer alone of `--option` / `--allow-text`, so
+ * `choice=$(beepy ask … --wait)` works; every other line goes to stderr.
  */
 interface Lines {
   readonly style: Style;
@@ -270,20 +271,22 @@ async function ask(
   o: AskOptions,
 ): Promise<ExitCode> {
   if (o.channel !== undefined) checkChannel(o.channel);
+  // `--wait Deploy?` takes the question as its value: that error, with its hint, comes first.
+  const waitS = o.wait === undefined ? null : waitSeconds(o.wait);
+  // The question is always an argument: a missing one is a usage error, never a wait on stdin.
+  if (args.title === undefined) throw new CliError("ask_title_missing");
   const confirm = o.confirm === true;
   const question = buildQuestion(
     { confirm, options: o.option ?? [], allowText: o.allowText === true },
     { approve: t.approve, deny: t.deny },
   );
-  const waitS = o.wait === undefined ? null : waitSeconds(o.wait);
+  checkTags(o.tag ?? []);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
   const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
   const kind = o.kind === undefined ? undefined : checkKind(o.kind);
   const ref = o.ref === undefined ? undefined : checkRef(o.ref);
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
   const key = idempotencyKey(o.idempotencyKey);
-  // The question is always an argument: a missing one is a usage error, never a wait on stdin.
-  if (args.title === undefined) throw new CliError("ask_title_missing");
   // stdin is read only for `--body -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
   const body = o.body === undefined ? undefined : await readBody(rt, o.body);
   const message = composeMessage(args.title, args.text, body);
@@ -330,7 +333,7 @@ async function ask(
     withRetries(rt, () => api.createAsk(request, key), onRetry),
   );
 
-  const lines = linesFor(out, waitS === null || confirm);
+  const lines = linesFor(out, waitS === null);
   if (!out.json) {
     header(
       out,
@@ -359,7 +362,8 @@ async function ask(
     out.data(result.ask);
     return exit;
   }
-  lines.write(resultLine(rt, out, lines.style, result, { confirm, question, waitS, exit }));
+  const last = confirm ? linesFor(out, true) : lines;
+  last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
   if (!confirm && result.end === "answered") printAnswer(out, result.ask, question);
   return exit;
 }
