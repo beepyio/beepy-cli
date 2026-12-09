@@ -191,9 +191,9 @@ describe("beepy run", () => {
     expect(await run(["run", "--", "npm", "run", "deploy"], io, s.rt)).toBe(0);
     expect(io.stdout()).toBe("");
     expect(io.stderr()).toBe(
-      '› Started "npm run deploy" · posted to Kestrel Labs › #Deploys\n' +
+      '› Started "npm run deploy" · posted to Hugsy › #Deploys\n' +
         '✓ Finished "npm run deploy"  exit 0 · 3m 12s\n' +
-        `  Posted to Kestrel Labs › #Deploys · Post ${POST_ID}\n`,
+        `  Posted to Hugsy › #Deploys · Post ${POST_ID}\n`,
     );
     expect(s.spawned).toEqual([{ argv: ["npm", "run", "deploy"], piped: false }]);
     expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -397,7 +397,7 @@ describe("beepy run", () => {
       const io = recordingIo();
       expect(await run(["run", "--", "./deploy.sh"], io, s.rt)).toBe(exit);
       expect(io.stderr()).toContain(
-        `✗ Could not start "./deploy.sh": ${why}  exit ${String(exit)}\n  Posted to Kestrel Labs › #Deploys`,
+        `✗ Could not start "./deploy.sh": ${why}  exit ${String(exit)}\n  Posted to Hugsy › #Deploys`,
       );
       expect(ends(api.calls)[0]?.body).toEqual({
         result: "failed",
@@ -441,11 +441,15 @@ describe("beepy run", () => {
   });
 
   it("does not hold the command for a slow start: it starts after the head start and the line comes later", async () => {
-    let answer: (r: Response) => void = () => undefined;
+    // The start call is held until the command has run; the command waits for the call to arrive (no turn counting).
+    let arrived: (answer: (r: Response) => void) => void = () => undefined;
+    const startArrived = new Promise<(r: Response) => void>((resolve) => {
+      arrived = resolve;
+    });
     const api = runsApi({
       start: () =>
         new Promise<Response>((resolve) => {
-          answer = resolve;
+          arrived(resolve);
         }),
     });
     const order: string[] = [];
@@ -453,7 +457,8 @@ describe("beepy run", () => {
       over: {
         sleep: (ms) => (ms === HEAD_START_MS ? Promise.resolve() : new Promise(() => undefined)),
       },
-      beforeExit: () => {
+      beforeExit: async () => {
+        const answer = await startArrived;
         order.push("command");
         answer(json(201, runOf()));
       },
@@ -581,8 +586,8 @@ describe("beepy run", () => {
     const io = recordingIo(true);
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
     expect(io.stderr()).toBe(
-      '> Started "make" - posted to Kestrel Labs > #Deploys\n+ Finished "make"  exit 0 - 3m 12s\n' +
-        `  Posted to Kestrel Labs > #Deploys - Post ${POST_ID}\n`,
+      '> Started "make" - posted to Hugsy > #Deploys\n+ Finished "make"  exit 0 - 3m 12s\n' +
+        `  Posted to Hugsy > #Deploys - Post ${POST_ID}\n`,
     );
   });
 });

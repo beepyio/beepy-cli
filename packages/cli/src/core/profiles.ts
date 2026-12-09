@@ -142,7 +142,7 @@ export function sameIdentity(a: Identity | null, b: Identity): boolean {
   return a.account_id === null || b.account_id === null || a.account_id === b.account_id;
 }
 
-/** A workspace name as a profile name: `Kestrel Labs` → `kestrel-labs`. */
+/** A workspace name as a profile name: `Hugsy` → `hugsy`. */
 export function slugify(name: string): string {
   const slug = name
     .normalize("NFKD")

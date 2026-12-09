@@ -19,7 +19,23 @@ export interface paths {
         put?: never;
         /**
          * Send a post (or update the open post with the same collapse key)
-         * @description With a `collapse_key`, an open post with the same key in the channel is updated in place (`outcome: updated`, `revision` + 1; sound only when the priority rose); an identical update changes nothing (`outcome: unchanged`). The same content from the same key within 60 s returns the first post (`outcome: duplicate`). `text/plain` (one-line sending): the first line is the title, the rest is the text; `channel_id`, `priority`, `event` and `collapse_key` may be given as query parameters (no content and no link in a URL). A key whose list is exactly one channel implies it; any other key must send `channel_id`. **Connect server key** (scope `connect:send`): `connection_id` is required and `channel_id` is not allowed. Caps: `title` ≤ 120, `body` ≤ 16 KB, `url` only on the app's verified domains, `urgent` is delivered as `normal` unless the person allowed urgent posts (`priority_applied`). When the receiving side cannot take the post the answer is `409 receiver_unavailable` with no numbers. The app's own rate cap (not final yet, per-app override by Beepy staff): 60 posts an hour per connection, then `429 limit_exceeded` with `limit_key: connect_posts_connection_hour`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused` with `surface: connect_sends`, `scope` and `Retry-After`. An API key whose workspace goes past its limit with overage while Beepy has overage switched off: `503 feature_paused` (`surface: overage`); retry with the same `Idempotency-Key`. **Test key:** the same checks and answer with `dry_run: true`; nothing is delivered and no quota is used (`test_requests_day` instead).
+         * @description Door A of the ingest pipeline. With a `collapse_key`, an open post with the same key in the channel is
+         *     updated in place (`outcome: updated`, `revision` + 1; sound only when the priority rose); an identical update
+         *     changes nothing (`outcome: unchanged`). The same content from the same key within 60 s returns the first post
+         *     (`outcome: duplicate`).
+         *     `text/plain` (one-line sending): the first line is the title, the rest is the text; `channel_id`, `priority`,
+         *     `event` and `collapse_key` may be given as query parameters (no content and no link in a URL). A key whose list is exactly one channel implies it; any other key must send `channel_id`.
+         *     **Connect server key** (scope `connect:send`): `connection_id` is required and `channel_id` is not
+         *     allowed. Caps: `title` ≤ 120, `body` ≤ 16 KB, `url` only on the app's verified domains, `urgent` is delivered as
+         *     `normal` unless the person allowed urgent posts (`priority_applied`). When the receiving side cannot take the
+         *     post the answer is `409 receiver_unavailable` with no numbers. The app's own rate cap (not final yet, per-app
+         *     override by Beepy staff): 60 posts an hour per connection, then `429 limit_exceeded` with `limit_key:
+         *     connect_posts_connection_hour`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503
+         *     feature_paused` with `surface: connect_sends`, `scope` and `Retry-After`. An API key whose
+         *     workspace goes past its limit with overage while Beepy has overage switched off: `503 feature_paused`
+         *     (`surface: overage`); retry with the same `Idempotency-Key`.
+         *     **Test key:** the same checks and answer with `dry_run: true`; nothing is delivered and no
+         *     quota is used (`test_requests_day` instead).
          */
         post: operations["createPost"];
         delete?: never;
@@ -103,7 +119,11 @@ export interface paths {
         };
         /**
          * Delivery report of a post
-         * @description Counts for every caller that may read the post. The per-recipient rows need `posts:read`; with `own:read` alone `recipients` is empty (a CI key learns no member names — counts only). The words are `sent` and `confirmed`, never "delivered". A dry-run post (test key): `counts.recipients` and `counts.skipped` = the people it would have reached at send time, every other count `0`, `recipients` empty.
+         * @description Counts for every caller that may read the post. The per-recipient rows need `posts:read`; with `own:read`
+         *     alone `recipients` is empty (a CI key learns no member names — counts only).
+         *     The words are `sent` and `confirmed`, never "delivered".
+         *     A dry-run post (test key): `counts.recipients` and `counts.skipped` = the people it would have
+         *     reached at send time, every other count `0`, `recipients` empty.
          */
         get: operations["getPostDelivery"];
         put?: never;
@@ -129,7 +149,21 @@ export interface paths {
         put?: never;
         /**
          * Ask a question
-         * @description Creates a post plus an ask. 1–4 questions; a question has 2–4 options, or `allow_text` alone for a free-text question. The question cannot be changed afterwards (`collapse_key` is refused). Any recipient of the channel answers; the first answer wins. Not on Free (`plan_required`). The answer comes back three ways: `GET /v1/asks/{ask_id}/wait`, `GET /v1/asks/{ask_id}`, or the `ask.answered` webhook — to `callback_endpoint_id` when given (an endpoint registered in the web panel, never a free URL). **Connect server key:** `connection_id` required; needs the `ask` capability on the connection (`403 capability_off`). A person on Free can be asked by a Connect app (capped per receiver). The answer carries no `answered_by`; the event goes to the app's own endpoints. The app's own caps (numbers not final yet, each with a per-app override set by Beepy staff): at most 5 open asks per connection (`403 limit_exceeded`, `limit_key: open_asks_per_connection`), 10 asks an hour per connection (`connect_asks_connection_hour`) and, while the app is in development, 100 asks a day (`connect_asks_dev_app_day`) — both `429 limit_exceeded` with `limit_key`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused` (`surface: connect_sends`, `scope`, `Retry-After`); overage switched off at the limit: `surface: overage`. **Test key:** the same checks and answer with `dry_run: true`; nobody is asked — without `test_outcome` nobody answers and the ask expires at `expires_at`; with it Beepy answers as it says; no `ask.*` webhook.
+         * @description Creates a post plus an ask. 1–4 questions; a question has 2–4 options, or `allow_text` alone for a
+         *     free-text question. The question cannot be changed afterwards (`collapse_key` is refused). Any recipient of the
+         *     channel answers; the first answer wins. Not on Free (`plan_required`).
+         *     The answer comes back three ways: `GET /v1/asks/{ask_id}/wait`, `GET /v1/asks/{ask_id}`, or the `ask.answered`
+         *     webhook — to `callback_endpoint_id` when given (an endpoint registered in the web panel, never a free URL).
+         *     **Connect server key:** `connection_id` required; needs the `ask` capability on the connection (`403
+         *     capability_off`). A person on Free can be asked by a Connect app (capped per receiver). The answer carries no
+         *     `answered_by`; the event goes to the app's own endpoints. The app's own caps (numbers not final yet, each
+         *     with a per-app override set by Beepy staff): at most 5 open asks per connection (`403 limit_exceeded`,
+         *     `limit_key: open_asks_per_connection`), 10 asks an hour per connection (`connect_asks_connection_hour`) and, while
+         *     the app is in development, 100 asks a day (`connect_asks_dev_app_day`) — both `429 limit_exceeded` with
+         *     `limit_key`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused`
+         *     (`surface: connect_sends`, `scope`, `Retry-After`); overage switched off at the limit: `surface: overage`.
+         *     **Test key:** the same checks and answer with `dry_run: true`; nobody is asked — without `test_outcome`
+         *     nobody answers and the ask expires at `expires_at`; with it Beepy answers as it says; no `ask.*` webhook.
          */
         post: operations["createAsk"];
         delete?: never;
@@ -175,7 +209,11 @@ export interface paths {
         };
         /**
          * Wait for the answer (server-directed)
-         * @description While the ask is younger than the hold window (2 minutes; the plan may shorten it) the call is held up to 20 s and returns as soon as the ask is answered, expired or cancelled. After the window every call returns at once with `status: pending` and `retry_after_s`. The numbers are configuration: a client only loops — call, and if `pending`, sleep `retry_after_s` and call again. When the wait capacity is full the gateway may answer `429`/`503`; treat it as `pending` with a 5 s pause.
+         * @description Served by the `wait` function. While the ask is younger than the hold window (2 minutes; the plan may
+         *     shorten it) the call is held up to 20 s and returns as soon as the ask is answered, expired or cancelled.
+         *     After the window every call returns at once with `status: pending` and `retry_after_s`. The numbers are
+         *     configuration: a client only loops — call, and if `pending`, sleep `retry_after_s` and call again.
+         *     When the wait capacity is full the gateway may answer `429`/`503`; treat it as `pending` with a 5 s pause.
          */
         get: operations["waitForAsk"];
         put?: never;
@@ -262,7 +300,7 @@ export interface paths {
         };
         /**
          * List the channels the key may see
-         * @description A key sees the API channels of its channel list (— `KeyInfo.channel_access`): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" · `custom` = the listed channels, a Custom or "Only me" one only while the key's maker receives it. A channel outside the list is `404` everywhere, as if it did not exist.
+         * @description A key sees the API channels of its channel list (`KeyInfo.channel_access`): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" except the maker's own listed beside `all` · `custom` = the listed channels, a Custom or "Only me" one only while the key's maker receives it. A channel outside the list is `404` everywhere, as if it did not exist.
          */
         get: operations["listChannels"];
         put?: never;
@@ -303,7 +341,11 @@ export interface paths {
         put?: never;
         /**
          * Make a Connect link for one person to approve (one-time)
-         * @description Device-grant shape. Show `url` as a button on a phone or as a QR code on a computer (draw the QR yourself from `url`), or mail it (`lifetime: long`). Show **`match_code`** next to it: Beepy shows the same code on the consent screen. Then poll `GET /v1/connect/links/{link_id}` (not faster than `retry_after_s`) or wait for the `connection.created` event. The same app + person + workspace + `external_ref` reuses the old connection. With a test key the link makes a test connection (≤ 25 per app).
+         * @description Device-grant shape. Show `url` as a button on a phone or as a QR code on a computer (draw the QR
+         *     yourself from `url`), or mail it (`lifetime: long`). Show **`match_code`** next to it: Beepy shows the same code
+         *     on the consent screen. Then poll `GET /v1/connect/links/{link_id}` (not faster than `retry_after_s`) or wait for
+         *     the `connection.created` event. The same app + person + workspace + `external_ref` reuses the old connection.
+         *     With a test key the link makes a test connection (≤ 25 per app).
          */
         post: operations["createConnectLink"];
         delete?: never;
@@ -425,7 +467,15 @@ export interface paths {
         put?: never;
         /**
          * Finish `beepy login` — trade the code for an API key
-         * @description The CLI's listener received `code` (and the `state` it sent) — steps in the tag "Sign-in". It posts the code with its PKCE verifier and gets an ordinary **API key** (: `origin: beepy_login`, a Custom list of the consented channel — today the new channel the consent made) as `access_token` — shown once, stored by Beepy only as a hash. The key is listed and editable in the web panel like any key and ends when its maker leaves the workspace. Store it in the OS keychain, then call `getKey`. No `expires_in`, no `refresh_token`: the key lives until it is revoked (`beepy logout` → `revokeKey`, the key page in the web panel). A code works once and for 120 s; **a second use revokes the key it made** — if the answer was lost, run `beepy login` again. Only the client "Beepy CLI" gets a key here; the MCP grants of this endpoint are described by the server metadata, not in this file. `Cache-Control: no-store`. Limit per client address (`oauth_token`).
+         * @description The CLI's listener received `code` (and the `state` it sent) — steps in the tag "Sign-in". It posts the code with its PKCE verifier and gets an
+         *     ordinary **API key** (`origin: beepy_login`, a Custom list of the consented channel — today the new channel the consent made) as
+         *     `access_token` — shown once, stored by Beepy only as a hash. The key is listed and editable in the web panel like any key and ends when its
+         *     maker leaves the workspace. Store it in the
+         *     OS keychain, then call `getKey`. No `expires_in`, no `refresh_token`: the key lives until it is revoked
+         *     (`beepy logout` → `revokeKey`, the key page in the web panel). A code works once and for 120 s; **a
+         *     second use revokes the key it made** — if the answer was lost, run `beepy login` again. Only the client "Beepy
+         *     CLI" gets a key here; the MCP grants of this endpoint are described by the server metadata, not in this file.
+         *     `Cache-Control: no-store`. Limit per client address (`oauth_token`).
          */
         post: operations["exchangeCliCode"];
         delete?: never;
@@ -447,7 +497,7 @@ export interface webhooks {
         put?: never;
         /**
          * The first device confirmed a post
-         * @description Sent once per post, at the first confirmation by any recipient device (later ones only change the delivery report).
+         * @description Sent once per post, at the first confirmation by any recipient device (later ones only change the delivery report). `post.delivered` of the delivery plan is this event: the words are `sent` / `confirmed`.
          */
         post: operations["onPostConfirmed"];
         delete?: never;
@@ -573,7 +623,7 @@ export interface webhooks {
         };
         get?: never;
         put?: never;
-        /** A run ended or went stale (in the first release) */
+        /** A run ended or went stale */
         post: operations["onRunEnded"];
         delete?: never;
         options?: never;
@@ -815,16 +865,21 @@ export interface components {
         /** @enum {string} */
         PostStatus: "open" | "resolved";
         /**
-         * @description what the post means, shown as an icon and a colour. Never changes delivery (that is `priority`). Clients show an unknown value as `neutral`.
+         * @description What the post means, shown as an icon and a colour. Never changes delivery (that is `priority`). Clients show an unknown value as `neutral`.
          * @default neutral
          * @enum {string}
          */
         Tone: "neutral" | "info" | "success" | "warning" | "error";
         /** @description 0–5 tags, lower-case, the order they were sent in; shown as neutral chips. `[]` when none. */
         PostTags: string[];
-        /** @description optional: up to 5 labels, each 1–32 characters of `a-z 0-9. _ -` starting with a letter or digit. Trimmed, lower-cased and de-duplicated (order kept). **A tag that does not fit is dropped, never a reason to refuse the post**: it comes back in `ignored_tags` (`invalid`, `too_many`, or `channel_tag_cap` — a channel takes at most 200 distinct tags in 30 days, not final yet). Only the first 20 elements are read. A single string is read as a list of one. */
+        /**
+         * @description Optional: up to 5 labels, each 1–32 characters of `a-z 0-9 . _ -` starting with a letter or digit. Trimmed,
+         *     lower-cased and de-duplicated (order kept). **A tag that does not fit is dropped, never a reason to refuse the post**: it
+         *     comes back in `ignored_tags` (`invalid`, `too_many`, or `channel_tag_cap` — a channel takes at most 200 distinct tags in
+         *     30 days, not final yet). Only the first 20 elements are read. A single string is read as a list of one.
+         */
         PostTagsInput: string[];
-        /** @description a tag that was dropped from the request. */
+        /** @description A tag that was dropped from the request. */
         IgnoredTag: {
             /** @description The value as received, cut to 64 characters, control and bidi characters stripped; `null` when it was not a string. */
             tag: string | null;
@@ -834,7 +889,7 @@ export interface components {
              */
             reason: "invalid" | "too_many" | "channel_tag_cap";
         };
-        /** @description the tags of this request that were dropped; `[]` when none. Only in the answer to the write. */
+        /** @description The tags of this request that were dropped; `[]` when none. Only in the answer to the write. */
         IgnoredTags: components["schemas"]["IgnoredTag"][];
         /** @enum {string} */
         AskStatus: "pending" | "answered" | "expired" | "cancelled";
@@ -899,7 +954,7 @@ export interface components {
             after_s: number;
         };
         /**
-         * @description Stable machine codes this surface can answer. New codes may be added: treat an unknown one by its HTTP status.
+         * @description Stable machine codes this surface can answer (a subset of all Beepy error codes). New codes may be added: treat an unknown one by its HTTP status.
          * @enum {string}
          */
         ErrorCode: "invalid_request" | "invalid_api_key" | "request_signature_invalid" | "insufficient_scope" | "ip_not_allowed" | "tls_version_not_allowed" | "plan_required" | "workspace_suspended" | "capability_off" | "app_suspended" | "not_found" | "method_not_allowed" | "channel_paused" | "key_has_no_channels" | "workspace_paused" | "connection_paused" | "connection_mode_mismatch" | "receiver_unavailable" | "connection_revoked" | "ask_already_answered" | "ask_expired" | "ask_cancelled" | "run_not_running" | "beepy_app_not_added" | "beepy_app_paused" | "idempotency_in_progress" | "unsupported_media_type" | "validation_failed" | "invalid_body" | "collapse_key_not_allowed" | "idempotency_key_reused" | "url_not_allowed" | "return_url_not_allowed" | "limit_exceeded" | "rate_limited" | "app_send_brake" | "internal_error" | "service_unavailable" | "feature_paused" | "beepy_app_unavailable";
@@ -929,7 +984,7 @@ export interface components {
             used?: number | null;
             resets_at?: components["schemas"]["Timestamp"] | null;
             retry_after_s?: number;
-            /** @description With `feature_paused`: the switched-off surface, a kill-switch key (`forms`, `sign_ups`, `connect_sends`, `overage`, …). Show an information banner by this key, not an error; an unknown key shows `detail`. */
+            /** @description With `feature_paused`: the switched-off surface, a kill-switch key (`forms`, `sign_ups`, `connect_sends`, `overage`, `beepy_app.<key>`, …). Show an information banner by this key, not an error; an unknown key shows `detail`. */
             surface?: string;
             /**
              * @description With `feature_paused`: paused for everyone, or for this workspace only.
@@ -1055,9 +1110,9 @@ export interface components {
             priority: components["schemas"]["Priority"];
             url?: string | null;
             event?: string | null;
-            /** @description always sent (`[]` when none). */
+            /** @description Always sent (`[]` when none). */
             tags: components["schemas"]["PostTags"];
-            /** @description always sent (`neutral` when not set). */
+            /** @description Always sent (`neutral` when not set). */
             tone: components["schemas"]["Tone"];
             collapse_key?: string | null;
             revision: number;
@@ -1203,9 +1258,9 @@ export interface components {
             /** Format: uri */
             url?: string;
             event?: string;
-            /** @description on the ask's post; the `PostCreate.tags` rules apply. */
+            /** @description On the ask's post; the `PostCreate.tags` rules apply. */
             tags?: components["schemas"]["PostTagsInput"];
-            /** @description on the ask's post; does not change the ask's controls. */
+            /** @description On the ask's post; does not change the ask's controls. */
             tone?: components["schemas"]["Tone"];
             body?: string | Record<string, never> | unknown[];
             body_type?: components["schemas"]["BodyType"];
@@ -1321,11 +1376,11 @@ export interface components {
             questions: components["schemas"]["AskQuestion"][];
             ref?: string | null;
             metadata?: Record<string, never> | null;
-            /** @description the tags of the ask's post. */
+            /** @description The tags of the ask's post. */
             tags: components["schemas"]["PostTags"];
-            /** @description the tone of the ask's post. */
+            /** @description The tone of the ask's post. */
             tone: components["schemas"]["Tone"];
-            /** @description only in the `createAsk` answer. */
+            /** @description Only in the `createAsk` answer. */
             ignored_tags?: components["schemas"]["IgnoredTags"];
             callback_endpoint_id?: components["schemas"]["Uuid"] | null;
             status: components["schemas"]["AskStatus"];
@@ -1474,13 +1529,13 @@ export interface components {
          *       "connection_id": "0193e500-0000-7000-8000-00000000e101",
          *       "workspace": {
          *         "id": "0193d000-0000-7000-8000-00000000a001",
-         *         "name": "Kestrel Labs"
+         *         "name": "Hugsy"
          *       },
          *       "channel_access": "custom",
          *       "channels": [
          *         {
          *           "id": "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99",
-         *           "name": "build-01"
+         *           "name": "ci-runner"
          *         }
          *       ]
          *     }
@@ -1496,23 +1551,23 @@ export interface components {
             /** @description The key's permissions, space-separated (`posts:write asks:write own:read`, or without `asks:write` when the person switched asks off). */
             scope: string;
             api_key_id: components["schemas"]["Uuid"];
-            /** @description The sign-in (an internal record since: not listed in the web panel; the key is). */
+            /** @description The sign-in (an internal record: not listed in the web panel; the key is). */
             connection_id: components["schemas"]["Uuid"];
             workspace: {
                 id: components["schemas"]["Uuid"];
                 name: string;
             };
             /**
-             * @description (was `channel`): `custom` today (adds `all`).
+             * @description What the approver picked on the web consent — `custom` (a new channel or chosen API channels) or `all`.
              * @enum {string}
              */
             channel_access: "all" | "custom";
-            /** @description the key's Custom list (today the new channel the consent made); empty with `all`. */
+            /** @description The key's Custom list (the new channel the consent made, or the channels picked there); empty with `all` (its "Only me" extras show in `getKey.reached_channels`). */
             channels: {
                 id: components["schemas"]["Uuid"];
                 name: string;
             }[];
-            /** @description The key's default: where a post, ask or run without `channel_id` goes — the new channel the consent made, or the one picked there while it is live; `null` = none. */
+            /** @description The key's default — where a post, ask or run without `channel_id` goes: the new channel the consent made, or the one picked there while it is live; `null` = none. */
             default_channel?: {
                 id: components["schemas"]["Uuid"];
                 name: string;
@@ -1544,7 +1599,7 @@ export interface components {
          *       ],
          *       "workspace": {
          *         "id": "0193d000-0000-7000-8000-00000000a001",
-         *         "name": "Kestrel Labs",
+         *         "name": "Hugsy",
          *         "plan_key": "pro"
          *       },
          *       "channel_access": "custom",
@@ -1598,11 +1653,11 @@ export interface components {
                 mode: components["schemas"]["ConnectMode"];
             } | null;
             /**
-             * @description (was `all` / `chosen`; `null` for a Connect server key): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" · `custom` = the channels in `channels`. What the key reaches now: `reached_channels` or `GET /v1/channels`.
+             * @description `null` for a Connect server key. `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never "Only me" except the maker's own "Only me" channels listed beside `all` (`channels` stays `null`, they are in `reached_channels`) · `custom` = the channels in `channels`. What the key reaches now: `reached_channels` or `GET /v1/channels`.
              * @enum {string|null}
              */
             channel_access: "all" | "custom" | null;
-            /** @description with `custom`, the listed channels (oldest first); `null` otherwise. A key with exactly one may omit `channel_id` when it sends. */
+            /** @description With `custom`, the listed channels (oldest first); `null` otherwise. A key with exactly one may omit `channel_id` when it sends. */
             channels?: {
                 id: components["schemas"]["Uuid"];
                 name: string;
@@ -1612,7 +1667,7 @@ export interface components {
                 id: components["schemas"]["Uuid"];
                 name: string;
             } | null;
-            /** @description The channels the key reaches now (`all` keys too; newest first, at most 200). No `channels:read` needed. */
+            /** @description The channels the key reaches now (`all` keys too; newest first, at most 200) — for `beepy channels`. No `channels:read` needed. */
             reached_channels?: {
                 id: components["schemas"]["Uuid"];
                 name: string;
@@ -1629,7 +1684,7 @@ export interface components {
                 email: string | null;
             } | null;
             /**
-             * @description where the key was made; `null` for a Connect server key.
+             * @description Where the key was made; `null` for a Connect server key.
              * @enum {string|null}
              */
             origin?: "panel" | "beepy_login" | null;
@@ -1647,7 +1702,9 @@ export interface components {
             channel_id: components["schemas"]["Uuid"];
             collapse_key?: string | null;
             event?: string | null;
+            /** @description The tags of the post. */
             tags: components["schemas"]["PostTags"];
+            /** @description The tone of the post. */
             tone: components["schemas"]["Tone"];
         };
         /**
@@ -1894,7 +1951,7 @@ export interface components {
         /**
          * @example {
          *       "external_ref": "user_8841",
-         *       "account_hint": "dana@kestrel.example",
+         *       "account_hint": "dana@hugsy.example",
          *       "capabilities": [
          *         "post",
          *         "ask"
@@ -2031,7 +2088,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Error (RFC 9457). `code` is the stable machine name. */
+        /** @description Error (RFC 9457). `code` is the stable machine name; every code is listed in the `ErrorCode` schema. */
         Problem: {
             headers: {
                 "X-Request-Id": components["headers"]["X-Request-Id"];
@@ -2172,9 +2229,9 @@ export interface operations {
                 /** @description `self` = only what this key created. */
                 sender?: "self" | "any";
                 collapse_key?: string;
-                /** @description only posts that carry every given tag (repeat for AND, 1–5 values; lower-cased). A value that is not a valid tag → `422 validation_failed` (field `tag`). */
+                /** @description Only posts that carry every given tag (repeat for AND, 1–5 values; lower-cased). A value that is not a valid tag → `422 validation_failed` (field `tag`). */
                 tag?: string[];
-                /** @description only posts with this tone. */
+                /** @description Only posts with this tone. */
                 tone?: components["schemas"]["Tone"];
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque; the `next_cursor` of the page before. */
@@ -2903,7 +2960,7 @@ export interface operations {
                     "application/json": components["schemas"]["CliTokenAnswer"];
                 };
             };
-            /** @description `invalid_grant` (code unknown, used, expired, another redirect URI, the verifier does not match, the approver lost the right, the connection or channel is gone) · `invalid_request` (also: the workspace is at its live-key ceiling, P6 — `error_description` names the key limit; the code is spent) · `unsupported_grant_type` · `invalid_target`. */
+            /** @description `invalid_grant` (code unknown, used, expired, another redirect URI, the verifier does not match, the approver lost the right, the connection or channel is gone) · `invalid_request` (also: the workspace is at its live-key ceiling — `error_description` names the key limit; the code is spent) · `unsupported_grant_type` · `invalid_target`. */
             400: {
                 headers: {
                     [name: string]: unknown;

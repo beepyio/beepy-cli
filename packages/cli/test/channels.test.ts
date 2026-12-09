@@ -94,7 +94,7 @@ describe("beepy channels", () => {
     expect(await run(["channels"], io, rt)).toBe(0);
     expect(io.stdout()).toBe(
       [
-        "Channels of profile acme (Kestrel Labs)",
+        "Channels of profile acme (Hugsy)",
         "    NAME      DEFAULT  ID",
         `    Payments  key      ${PAYMENTS}`,
         `  * Deploys   here     ${DEPLOYS}`,
@@ -185,13 +185,13 @@ describe("which channel send uses", () => {
     const io = recordingIo();
     expect(await run(["send", "Hi"], io, rt)).toBe(0);
     expect(sent.at(-1)).toEqual({ title: "Hi" });
-    expect(io.stdout()).toContain("to Kestrel Labs › #Payments\n");
+    expect(io.stdout()).toContain("to Hugsy › #Payments\n");
 
     await setLocalChannel(rt, API, "acme", { id: DEPLOYS, name: "Deploys" });
     const local = recordingIo();
     expect(await run(["send", "Hi"], local, rt)).toBe(0);
     expect(sent.at(-1)).toEqual({ title: "Hi", channel_id: DEPLOYS });
-    expect(local.stdout()).toContain("to Kestrel Labs › #Deploys\n");
+    expect(local.stdout()).toContain("to Hugsy › #Deploys\n");
 
     const env = { ...rt, env: { ...rt.env, BEEPY_CHANNEL: "alerts" } };
     const fromEnv = recordingIo();

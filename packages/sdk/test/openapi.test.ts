@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findInternalMarkers } from "../scripts/openapi-guard.ts";
+import { findInternalMarkers, firstInternalText } from "../scripts/openapi-guard.ts";
 import { sourceOf, syncContract } from "../scripts/openapi-sync.ts";
 
 describe("the vendored contract", () => {
@@ -53,6 +53,48 @@ describe("findInternalMarkers", () => {
     ].join("\n");
 
     expect(findInternalMarkers(source)).toEqual([]);
+  });
+});
+
+describe("firstInternalText", () => {
+  it.each([
+    ["Fixed in ab-fix-12.", "ab-fix-12"],
+    ["See docs-3 for the layout.", "docs-3"],
+    ["As agreed (decision 2026-01-05).", "decision 2026"],
+    ["Changed on 2026-01-05 after a talk.", "2026-01-05"],
+    ["The founder asked for it.", "founder"],
+    ["Owned by the pm.", "pm"],
+    ["Raised in review 4.", "review 4"],
+    ["Answer to Q13.", "Q13"],
+    ["Rule O9-2 applies.", "O9-2"],
+    ["Open point QA1 and DM-3.", "QA1"],
+    ["Settled in round 2.", "round 2"],
+    ["Explained in chapter 7.", "chapter 7"],
+    ["Kept (decided earlier).", "(decided"],
+    ["Built in step B2.", "step B2"],
+    ["Screens not drawn yet.", "not drawn"],
+    ["Tracked as T-AB12.", "T-AB12"],
+    ["Asked by Product Design.", "Product Design"],
+    ["Status: PROPOSAL.", "PROPOSAL"],
+    ["Screen B17 shows it.", "B17"],
+    ["Item K7 first, then the founder.", "K7"],
+  ])("flags %j", (text, marker) => {
+    expect(firstInternalText(text)).toBe(marker);
+  });
+
+  it.each([
+    "Times are ISO 8601 strings like 2026-01-05T10:00:00Z.",
+    "Version v2.4.1 uses PKCE with S256.",
+    "A proposal waits for an answer.",
+    "Hashes are SHA-256; text is UTF-8.",
+    "Returns at most 100 items per page.",
+  ])("keeps %j", (text) => {
+    expect(firstInternalText(text)).toBeNull();
+  });
+
+  it("names the earliest marker of either half", () => {
+    expect(firstInternalText("B17 before the founder")).toBe("B17");
+    expect(firstInternalText("the founder before B17")).toBe("founder");
   });
 });
 

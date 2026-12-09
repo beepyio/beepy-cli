@@ -54,7 +54,7 @@ export function keyInfo(over: Partial<KeyInfo> = {}): KeyInfo {
     prefix: "bpy_live_",
     last4: "x7Qd",
     scopes: ["posts:write", "asks:write", "own:read"],
-    workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Kestrel Labs" },
+    workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Hugsy" },
     channel_access: "custom",
     channels: [
       { id: "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99", name: "Payments" },
@@ -147,12 +147,12 @@ export async function approveInBrowser(
   return { authorize, page, html: await page.text() };
 }
 
-export const KESTREL: Identity = {
+export const HUGSY: Identity = {
   account_id: null,
   email: null,
   workspace_id: "0193d000-0000-7000-8000-00000000a001",
   workspace_slug: null,
-  workspace_name: "Kestrel Labs",
+  workspace_name: "Hugsy",
 };
 
 /** Stores a key as a profile (`default` unless named), as `beepy login` would; becomes active. */
@@ -162,7 +162,7 @@ export async function storeKey(
   key: string,
   meta: { readonly key_id: string; readonly made_by_login: boolean },
   name = "default",
-  identity: Identity = KESTREL,
+  identity: Identity = HUGSY,
 ): Promise<Storage> {
   const saved = await saveProfile(
     rt,
