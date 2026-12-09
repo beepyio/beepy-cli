@@ -1,31 +1,43 @@
-import { plain } from "./style.js";
+import { plain, type Style } from "./style.js";
 
 /** Output is never wider than 80 columns, and narrower when the terminal is. */
 export function widthOf(columns: number | undefined): number {
   return Math.min(columns !== undefined && columns > 20 ? columns : 80, 80);
 }
 
-/** Key–value block: the key column is the longest key + 2; values that do not fit go on indented lines. */
+/** The key column of a key–value block: 15 cells (wider only for a longer key). */
+const KEY_GUTTER = 15;
+
+/**
+ * Key–value block (whoami): indented two spaces, the key in `muted` in a fixed 15-cell column; a list value that does
+ * not fit goes on lines under the value. Values come painted; `comma` is the painted list separator.
+ */
 export function keyValues(
   rows: readonly (readonly [string, string | readonly string[]])[],
   width: number,
+  style: Style,
 ): string {
-  const keyWidth = Math.max(...rows.map(([key]) => key.length)) + 2;
+  const keyWidth = Math.max(KEY_GUTTER, ...rows.map(([key]) => key.length + 2));
+  const comma = style.paint("subtle", ",");
   const lines: string[] = [];
   for (const [key, value] of rows) {
     const items = typeof value === "string" ? [value] : value;
-    const wrapped = wrapItems(items, width - keyWidth);
+    const wrapped = wrapItems(items, width - 2 - keyWidth, comma);
     wrapped.forEach((line, i) => {
-      lines.push(`${(i === 0 ? key : "").padEnd(keyWidth)}${line}`.trimEnd());
+      const label =
+        i === 0
+          ? `${style.paint("muted", key)}${" ".repeat(keyWidth - key.length)}`
+          : " ".repeat(keyWidth);
+      lines.push(`  ${label}${line}`.trimEnd());
     });
   }
   return `${lines.join("\n")}\n`;
 }
 
 /** Joins items with ", " and starts a new line before an item that would pass the width; an item is never broken. */
-export function wrapItems(items: readonly string[], width: number): string[] {
+export function wrapItems(items: readonly string[], width: number, comma = ","): string[] {
   return wrapPieces(
-    items.map((item, i) => (i < items.length - 1 ? `${item},` : item)),
+    items.map((item, i) => (i < items.length - 1 ? `${item}${comma}` : item)),
     width,
   );
 }

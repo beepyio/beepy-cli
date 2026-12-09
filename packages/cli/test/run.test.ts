@@ -191,8 +191,9 @@ describe("beepy run", () => {
     expect(await run(["run", "--", "npm", "run", "deploy"], io, s.rt)).toBe(0);
     expect(io.stdout()).toBe("");
     expect(io.stderr()).toBe(
-      'beepy › Started "npm run deploy" · posted to Deploys\n' +
-        'beepy ✓ "npm run deploy" finished in 3m 12s · exit 0 · posted\n',
+      '› Started "npm run deploy" · posted to Deploys\n' +
+        '✓ Finished "npm run deploy"  exit 0 · 3m 12s\n' +
+        `  Posted to Deploys · Post ${POST_ID}\n`,
     );
     expect(s.spawned).toEqual([{ argv: ["npm", "run", "deploy"], piped: false }]);
     expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -219,7 +220,7 @@ describe("beepy run", () => {
     const io = recordingIo(true);
     expect(await run(["run", "--", "npm", "run", "deploy"], io, s.rt)).toBe(3);
     const lines = plain(io.stderr());
-    expect(lines).toContain('beepy ✗ "npm run deploy" failed after 3m 12s · exit 3 · posted');
+    expect(lines).toContain('✗ Failed "npm run deploy"  exit 3 · 3m 12s');
     expect(io.stderr()).toContain("\x1b["); // a terminal gets colour
     expect(ends(api.calls)[0]?.body).toEqual({
       result: "failed",
@@ -292,9 +293,9 @@ describe("beepy run", () => {
       expect(await run(["run", ...args, "--", "make"], io, s.rt)).toBe(expected);
       expect(s.spawned).toHaveLength(1);
       expect(io.stderr()).toMatch(
-        /^beepy ! Not posted: Could not reach the Beepy API at api\.beepy\.io\. \(/,
+        /^! Not posted: Could not reach the Beepy API at api\.beepy\.io\. \(/,
       );
-      expect(io.stderr()).toMatch(/· exit \d · not posted\n$/);
+      expect(io.stderr()).toMatch(/ {2}exit \d · 3m 12s\n$/);
     }
   });
 
@@ -303,7 +304,7 @@ describe("beepy run", () => {
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
     expect(io.stderr()).toContain(
-      "beepy ! Not posted: Not signed in. Run beepy login, or set BEEPY_API_KEY.",
+      "! Not posted: Not signed in. Run beepy login, or set BEEPY_API_KEY.",
     );
     expect(s.spawned).toHaveLength(1);
   });
@@ -313,7 +314,7 @@ describe("beepy run", () => {
     const s = setup(api.handler);
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
-    expect(io.stderr()).toContain("beepy ! Not posted: This key reaches several channels");
+    expect(io.stderr()).toContain("! Not posted: This key reaches several channels");
     expect(api.calls.map((c) => c.path)).toEqual(["/v1/key"]);
   });
 
@@ -324,9 +325,7 @@ describe("beepy run", () => {
     const s = setup(api.handler);
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
-    expect(io.stderr()).toContain(
-      "beepy ! Not posted: Runs are not on your plan. (403 plan_required)",
-    );
+    expect(io.stderr()).toContain("! Not posted: Runs are not on your plan. (403 plan_required)");
     expect(ends(api.calls)).toEqual([]);
   });
 
@@ -342,9 +341,9 @@ describe("beepy run", () => {
       expect(ends(api.calls)).toHaveLength(3);
       expect(new Set(ends(api.calls).map((c) => c.idempotencyKey)).size).toBe(1);
       expect(io.stderr()).toContain(
-        "beepy ! The end was not posted: Something broke. (503 server_error)",
+        "! The end was not posted: Something broke. (503 server_error)",
       );
-      expect(io.stderr()).toContain("· exit 0 · not posted");
+      expect(io.stderr()).toContain(`exit 0 · 3m 12s\n  Not posted · Post ${POST_ID}\n`);
     }
   });
 
@@ -354,7 +353,7 @@ describe("beepy run", () => {
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
     expect(io.stderr()).toContain(
-      '"make" finished in 3m 12s · exit 0 · already cancelled in Beepy',
+      '✓ Finished "make"  exit 0 · 3m 12s\n  Already cancelled in Beepy',
     );
   });
 
@@ -367,9 +366,7 @@ describe("beepy run", () => {
       result: "cancelled",
       text: "Stopped by SIGINT after 3m 12s.",
     });
-    expect(io.stderr()).toContain(
-      'beepy ! "terraform apply" stopped after 3m 12s · SIGINT · posted',
-    );
+    expect(io.stderr()).toContain('! Stopped "terraform apply"  SIGINT · 3m 12s');
     expect(s.raised).toEqual(["SIGINT"]);
   });
 
@@ -387,7 +384,7 @@ describe("beepy run", () => {
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(137);
     expect(ends(api.calls)[0]?.body).toMatchObject({ result: "failed" });
-    expect(io.stderr()).toContain('beepy ✗ "make" failed after 3m 12s · SIGKILL · posted');
+    expect(io.stderr()).toContain('✗ Failed "make"  SIGKILL · 3m 12s');
   });
 
   it("exits 127 / 126 like a shell when the command cannot start, and the run ends failed", async () => {
@@ -400,7 +397,7 @@ describe("beepy run", () => {
       const io = recordingIo();
       expect(await run(["run", "--", "./deploy.sh"], io, s.rt)).toBe(exit);
       expect(io.stderr()).toContain(
-        `beepy ✗ Could not start "./deploy.sh": ${why} · exit ${String(exit)} · posted`,
+        `✗ Could not start "./deploy.sh": ${why}  exit ${String(exit)}\n  Posted to Deploys`,
       );
       expect(ends(api.calls)[0]?.body).toEqual({
         result: "failed",
@@ -475,7 +472,7 @@ describe("beepy run", () => {
     );
     expect(await code).toBe(0);
     expect(order[0]).toBe("command");
-    expect(order[1]).toBe("beepy › Starte");
+    expect(order[1]).toBe('› Started "mak');
     expect(ends(api.calls)).toHaveLength(1);
   });
 
@@ -503,7 +500,7 @@ describe("beepy run", () => {
     const s = setup(api.handler);
     const io = recordingIo();
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
-    expect(io.stderr()).toContain("beepy   TEST · test key: no push, nothing is delivered.");
+    expect(io.stderr()).toContain("  TEST · test key: no push, nothing is delivered.");
   });
 
   it("--json: one event per line on stderr, nothing on stdout", async () => {
@@ -584,7 +581,8 @@ describe("beepy run", () => {
     const io = recordingIo(true);
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
     expect(io.stderr()).toBe(
-      'beepy > Started "make" - posted to Deploys\nbeepy + "make" finished in 3m 12s - exit 0 - posted\n',
+      '> Started "make" - posted to Deploys\n+ Finished "make"  exit 0 - 3m 12s\n' +
+        `  Posted to Deploys - Post ${POST_ID}\n`,
     );
   });
 });

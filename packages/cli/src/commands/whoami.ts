@@ -8,8 +8,9 @@ import { resolveKey } from "../core/key-store.js";
 import type { Runtime } from "../core/runtime.js";
 import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
-import { count, keyValues } from "../ui/layout.js";
+import { clean, count, keyValues } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
+import type { Style } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
 import { keyInUse, maskedKey, reachText } from "./render.js";
 
@@ -25,11 +26,13 @@ function usageText(info: KeyInfo): string | null {
   return parts.length === 0 ? null : t.usage(parts);
 }
 
-function channelCell(info: KeyInfo): string | readonly string[] {
-  if (info.channel_access === "all" || (info.channels ?? []).length <= 3) {
+/** The channel names in `accent` (a list that may wrap), or "all API channels" / "N channels" / "none". */
+function channelCell(info: KeyInfo, s: Style): string | readonly string[] {
+  const names = (info.channels ?? []).map((c) => clean(c.name));
+  if (info.channel_access === "all" || names.length === 0) {
     return reachText(info.channel_access, info.channels);
   }
-  return (info.channels ?? []).map((c) => c.name);
+  return names.map((name) => s.paint("accent", name));
 }
 
 /** `GET /v1/key`: who the key belongs to, what it reaches and what it may do; then the CLI's version, as in `status`. */
@@ -45,22 +48,32 @@ async function whoami(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode>
     return ExitCode.Ok;
   }
   const s = out.out;
-  const dot = ` ${s.sym("dot")} `;
+  const workspace = clean(info.workspace?.name ?? "—");
+  const name = clean(info.name);
+  out.line(`${s.bold(workspace)} ${s.paint("subtle", s.sym("arr"))} ${s.paint("accent", name)}`);
+  out.line();
+  const masked = maskedKey(s, { prefix: info.prefix, last4: info.last4 });
   const rows: [string, string | readonly string[]][] = [
-    [t.workspace, info.workspace?.name ?? "—"],
-    [t.key, `${info.name}${dot}${maskedKey(s, { prefix: info.prefix, last4: info.last4 })}`],
+    [t.workspace, workspace],
+    [t.key, `${name}  ${s.paint("subtle", masked)}`],
     [t.storedIn, shown.from],
-    [t.channels, channelCell(info)],
+    [t.channels, channelCell(info, s)],
   ];
-  if (info.mode !== undefined) rows.push([t.mode, info.mode === "test" ? t.modeTest : t.modeLive]);
-  rows.push([t.can, info.scopes.map((name) => messages.scopes[name] ?? name).join(", ")]);
+  if (info.mode !== undefined) {
+    rows.push([
+      t.mode,
+      info.mode === "test" ? s.paint("warning", t.modeTest) : s.paint("success", t.modeLive),
+    ]);
+  }
+  rows.push([t.can, info.scopes.map((scope) => messages.scopes[scope] ?? scope).join(", ")]);
   const usage = usageText(info);
-  if (usage !== null) rows.push([t.usageLabel, usage]);
+  if (usage !== null) rows.push([t.usageLabel, `${usage} ${s.paint("subtle", t.usageWhen)}`]);
+  const v = messages.status;
   rows.push([
-    messages.status.version,
-    messages.status.versionLine(CLI_VERSION, rt.nodeVersion, `${rt.platform}-${rt.arch}`),
+    v.version,
+    `${v.versionMain(CLI_VERSION)} ${s.paint("subtle", v.versionMore(rt.nodeVersion, `${rt.platform}-${rt.arch}`))}`,
   ]);
-  out.io.out(keyValues(rows, out.width));
+  out.io.out(keyValues(rows, out.width, s));
   return ExitCode.Ok;
 }
 

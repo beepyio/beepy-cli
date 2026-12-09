@@ -21,6 +21,7 @@ import {
 import { messages } from "../i18n/index.js";
 import type { Output } from "../ui/output.js";
 import { browserPage } from "../ui/page.js";
+import { clean } from "../ui/layout.js";
 import { startSpinner } from "../ui/spinner.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
 import { keyInUse, maskedKey, reachText, storageText } from "./render.js";
@@ -72,12 +73,15 @@ function printResult(out: Output, rt: Runtime, result: LoginResult, machine: str
     return;
   }
   const s = out.out;
-  const where = `${result.workspace?.name ?? "—"} ${s.sym("arr")} ${reachText(result.channel_access, result.channels)}`;
-  const head = result.status === "signed_in" ? t.signedIn : t.alreadySignedIn;
-  out.line(`${s.paint("success", s.sym("ok"))} ${head} ${where} (${maskedKey(s, result.key)})`);
-  out.line(`  ${t.storedIn(storageText(rt, result.stored_in, "where"))}`);
-  if (machine !== null) out.line(`  ${t.next} ${s.paint("highlight", t.nextCommand(machine))}`);
-  else out.line(`  ${t.again} ${s.paint("highlight", t.againCommand)}.`);
+  const reach = reachText(result.channel_access, result.channels);
+  const where = `${clean(result.workspace?.name ?? "—")} ${s.paint("subtle", s.sym("arr"))} ${s.paint("accent", clean(reach))}`;
+  const head = s.bold(result.status === "signed_in" ? t.signedIn : t.alreadySignedIn);
+  const key = s.paint("subtle", `(${maskedKey(s, result.key)})`);
+  out.line(`${s.paint("success", s.sym("ok"))} ${head} ${where} ${key}`);
+  out.line(`  ${s.paint("muted", t.storedIn(storageText(rt, result.stored_in, "where")))}`);
+  if (machine !== null) {
+    out.line(`  ${s.paint("muted", t.next)}  ${s.paint("accent", t.nextCommand(machine))}`);
+  } else out.line(`  ${s.paint("muted", t.again)} ${s.paint("accent", t.againCommand)}`);
 }
 
 /** Revokes the key this computer used before when it is replaced: nobody could reach it from here any more. */
@@ -153,14 +157,21 @@ async function loginInBrowser(
   });
   try {
     const s = out.err;
-    out.hint(`${t.matchingCode}  ${s.bold(s.paint("highlight", matchCode(pkce.challenge)))}`);
-    out.hint(t.matchingHint);
-    out.hint();
     if (opts.browser) await rt.openUrl(loopback.localUrl);
-    out.hint(opts.browser ? t.opening : t.openManually);
-    out.hint(s.paint("highlight", loopback.localUrl));
+    out.hint(s.paint("muted", opts.browser ? t.opening : t.openManually));
+    out.hint(`  ${s.link(loopback.localUrl)}`);
     out.hint();
-    const spinner = startSpinner(out.io, s, `${t.waiting}${s.sym("ell")}`);
+    out.hint(
+      `  ${s.paint("muted", t.matchingCode)}  ${s.paint("highlight", matchCode(pkce.challenge))}`,
+    );
+    out.hint(`  ${s.paint("muted", t.matchingHint)}`);
+    out.hint();
+    const spinner = startSpinner(
+      out,
+      s,
+      s.paint("muted", t.waiting),
+      `${t.waiting}${s.sym("ell")}`,
+    );
     let code: string;
     try {
       code = await loopback.wait(SIGN_IN_TIMEOUT_MS);

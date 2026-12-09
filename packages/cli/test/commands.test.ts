@@ -74,14 +74,18 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login", "--channel", "build-01"], io, rt)).toBe(0);
     expect(io.stderr()).toMatch(
-      /^Matching code {2}[BCDFGHJKLMNPQRSTVWXZ]{3}-[BCDFGHJKLMNPQRSTVWXZ]{3}\n/,
+      /^Opening your browser\. If it did not open, go to:\n {2}http:\/\/127\.0\.0\.1:\d+\/\n\n/,
     );
-    expect(io.stderr()).toContain("Only approve if the browser shows the same code.");
-    expect(io.stderr()).toMatch(/http:\/\/127\.0\.0\.1:\d+\/\n/);
+    expect(io.stderr()).toMatch(
+      /\n\n {2}Matching code {2}[BCDFGHJKLMNPQRSTVWXZ]{3}-[BCDFGHJKLMNPQRSTVWXZ]{3}\n/,
+    );
+    expect(io.stderr()).toContain(
+      "  Only approve if the browser shows the same code.\n\n... Waiting for approval in the browser…\n",
+    );
     expect(io.stdout()).toBe(
       "✓ Signed in: Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd)\n" +
         "  The key is in the macOS Keychain.\n" +
-        '  Next: beepy send "Hello from dana-mbp"\n',
+        '  Next  beepy send "Hello from dana-mbp"\n',
     );
     expect(io.stdout() + io.stderr()).not.toContain(LIVE_KEY);
     expect(keychain.get(API)).toBe(LIVE_KEY);
@@ -91,20 +95,30 @@ describe("beepy login", () => {
     expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/oauth/token", "/v1/key"]);
   });
 
-  it("shows the matching code, the local address and the next command in amber, not the theme's cyan", async () => {
-    const { rt } = fakeRuntime({
-      api: fakeApi({ [LIVE_KEY]: keyInfo() }),
-      openUrl: browserApproves().openUrl,
-      env: { COLORTERM: "truecolor", LANG: "en_US.UTF-8" },
-    });
-    const io = recordingIo(true);
-    expect(await run(["login"], io, rt)).toBe(0);
-    const amber = "\x1b[38;2;255;152;5m";
-    expect(io.stderr()).toContain(`Matching code  \x1b[1m${amber}`);
-    expect(plain(io.stderr())).toMatch(/^Matching code {2}[A-Z]{3}-[A-Z]{3}\n/);
-    expect(io.stderr()).toContain(`${amber}http://127.0.0.1:`);
-    expect(io.stdout()).toContain(`${amber}beepy send "Hello from dana-mbp"`);
-    expect(io.stdout() + io.stderr()).not.toContain("\x1b[36m");
+  it("highlights only the matching code; the address and the next command are in accent, never the theme's cyan", async () => {
+    const answers: Record<string, string> = {
+      dark: "\x1b]11;rgb:0e0e/1313/1a1a\x07\x1b[?62c",
+      light: "\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?62c",
+    };
+    const seen: Record<string, string> = {};
+    for (const bg of ["dark", "light", "unknown"] as const) {
+      const { rt } = fakeRuntime({
+        api: fakeApi({ [LIVE_KEY]: keyInfo() }),
+        openUrl: browserApproves().openUrl,
+        env: { COLORTERM: "truecolor", TERM: "xterm-256color", LANG: "en_US.UTF-8" },
+        queryBackground: () => Promise.resolve(answers[bg] ?? ""),
+      });
+      const io = recordingIo(true);
+      expect(await run(["login"], io, rt)).toBe(0);
+      seen[bg] = io.stderr();
+      expect(plain(io.stderr())).toMatch(/\n {2}Matching code {2}[A-Z]{3}-[A-Z]{3}\n/);
+      expect(io.stdout() + io.stderr()).not.toContain("\x1b[36m");
+    }
+    expect(seen.dark).toContain("Matching code\x1b[39m  \x1b[1;38;2;255;152;5m");
+    expect(seen.dark).toContain("\x1b[4m\x1b[38;2;159;192;238mhttp://127.0.0.1:");
+    expect(seen.light).toContain("Matching code\x1b[39m  \x1b[1;38;2;143;79;0m");
+    expect(seen.unknown).toContain("Matching code\x1b[22m  \x1b[1m");
+    expect(seen.unknown).toContain("\x1b[4m\x1b[34mhttp://127.0.0.1:");
   });
 
   it("prints one JSON object with --json and never the key", async () => {
@@ -139,7 +153,7 @@ describe("beepy login", () => {
     expect(io.stdout()).toContain(
       "✓ Already signed in: Kestrel Labs › Payments, Deploys (bpy_live_…9fK2)",
     );
-    expect(io.stdout()).toContain("To sign in again, run beepy login --new.");
+    expect(io.stdout()).toContain("To sign in again, run beepy login --new\n");
     const again = recordingIo();
     expect(await run(["login", "--new"], again, rt)).toBe(0);
     expect(keychain.get(API)).toBe(LIVE_KEY);
@@ -240,7 +254,9 @@ describe("beepy logout", () => {
     await storeKey(offline.rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
     const io = recordingIo();
     expect(await run(["logout"], io, offline.rt)).toBe(1);
-    expect(io.stderr()).toContain("✗ Could not reach the Beepy API at api.beepy.io. (ENOTFOUND)");
+    expect(io.stderr()).toContain(
+      "✗ Could not reach the Beepy API at api.beepy.io.\n  (ENOTFOUND)\n  Check your connection, then run beepy status\n",
+    );
     expect(offline.keychain.get(API)).toBe(LIVE_KEY);
     const gone = fakeRuntime({ api: fakeApi({}) });
     await storeKey(gone.rt, API, LIVE_KEY, { key_id: "k1", made_by_login: true });
@@ -264,14 +280,16 @@ describe("beepy whoami", () => {
     expect(await run(["whoami"], io, rt)).toBe(0);
     expect(io.stdout()).toBe(
       [
-        "Workspace      Kestrel Labs",
-        "Key            Beepy CLI on dana-mbp · bpy_live_…x7Qd",
-        "Stored in      macOS Keychain",
-        "Channels       Payments, Deploys",
-        "Mode           live",
-        "Can            send posts, send asks, read what it sent",
-        "Workspace use  1,204 posts, 37 asks this month (not only this key)",
-        "Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
+        "Kestrel Labs › Beepy CLI on dana-mbp",
+        "",
+        "  Workspace      Kestrel Labs",
+        "  Key            Beepy CLI on dana-mbp  bpy_live_…x7Qd",
+        "  Stored in      macOS Keychain",
+        "  Channels       Payments, Deploys",
+        "  Mode           live",
+        "  Can            send posts, send asks, read what it sent",
+        "  Workspace use  1,204 posts, 37 asks this month (not only this key)",
+        "  Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
         "",
       ].join("\n"),
     );
@@ -286,7 +304,9 @@ describe("beepy whoami", () => {
     const one = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ usage }) }) });
     const io = recordingIo();
     expect(await run(["whoami"], io, one.rt)).toBe(0);
-    expect(io.stdout()).toContain("Workspace use  1 post, 1 ask this month (not only this key)\n");
+    expect(io.stdout()).toContain(
+      "  Workspace use  1 post, 1 ask this month (not only this key)\n",
+    );
   });
 
   it("says 'all API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
@@ -303,10 +323,10 @@ describe("beepy whoami", () => {
     });
     const io = recordingIo();
     expect(await run(["whoami"], io, all.rt)).toBe(0);
-    expect(io.stdout()).toContain("Channels   all API channels\n");
-    expect(io.stdout()).toContain("Stored in  BEEPY_API_KEY\n");
-    expect(io.stdout()).toContain("Mode       test, nothing is delivered\n");
-    expect(io.stdout()).toContain("Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
+    expect(io.stdout()).toContain("  Channels       all API channels\n");
+    expect(io.stdout()).toContain("  Stored in      BEEPY_API_KEY\n");
+    expect(io.stdout()).toContain("  Mode           test, nothing is delivered\n");
+    expect(io.stdout()).toContain("  Version        beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
     expect(io.stdout()).not.toContain("Workspace use");
     const long = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ channels: many }) }) });
     const wrapped = recordingIo();
@@ -314,7 +334,7 @@ describe("beepy whoami", () => {
     const lines = wrapped.stdout().split("\n");
     expect(lines.every((line) => line.length <= 80)).toBe(true);
     expect(
-      lines.filter((line) => line.startsWith("               channel-number")).length,
+      lines.filter((line) => line.startsWith("                 channel-number")).length,
     ).toBeGreaterThan(1);
     const asJson = recordingIo();
     await run(["--json", "whoami"], asJson, all.rt);
@@ -340,7 +360,7 @@ describe("beepy whoami", () => {
       [
         "✗ The API key is not valid. (401 invalid_api_key)",
         "  Key: bpy_live_…9fK2 from BEEPY_API_KEY",
-        "  Update BEEPY_API_KEY, or make a new key with beepy login.",
+        "  Update BEEPY_API_KEY, or make a new key with beepy login",
         "  Request ID: req-1",
         "",
       ].join("\n"),
@@ -424,7 +444,7 @@ describe("colour and plain output", () => {
     const api = fakeApi({ [LIVE_KEY]: keyInfo() });
     const tty = recordingIo(true);
     await run(["status"], tty, fakeRuntime({ env: colourEnv, api }).rt);
-    expect(tty.stdout()).toContain("\x1b[38;5;29m✓\x1b[39m");
+    expect(tty.stdout()).toContain("\x1b[38;5;28m✓\x1b[39m");
     for (const [env, args, isTty] of [
       [{ ...colourEnv, NO_COLOR: "1" }, ["status"], true],
       [colourEnv, ["status", "--no-color"], true],

@@ -5,8 +5,26 @@ import { processRuntime } from "../src/core/runtime.js";
 import { renderError } from "../src/commands/render.js";
 import { messages } from "../src/i18n/index.js";
 import { createOutput } from "../src/ui/output.js";
-import { startSpinner, spinnerFrame } from "../src/ui/spinner.js";
-import { background, colorLevel, createStyle, plain, useAscii } from "../src/ui/style.js";
+import { FRAME_MS, FRAMES, pulseFrame, startSpinner } from "../src/ui/spinner.js";
+import {
+  colorLevel,
+  createStyle,
+  plain,
+  sgrFor,
+  supportsHyperlinks,
+  useAscii,
+  type Role,
+} from "../src/ui/style.js";
+import {
+  detectBackground,
+  fromColorFgBg,
+  luminance,
+  mayQuery,
+  parseOsc11,
+  polarityOf,
+  QUERY_TIMEOUT_MS,
+  themeFromEnv,
+} from "../src/ui/theme.js";
 import { recordingIo } from "./helpers.js";
 
 describe("colour level", () => {
@@ -31,88 +49,285 @@ describe("colour level", () => {
     expect(level({ TERM: "xterm" })).toBe(1);
   });
 
-  it("reads the background from COLORFGBG and picks symbols by locale", () => {
-    expect(background({ COLORFGBG: "0;15" })).toBe("light");
-    expect(background({ COLORFGBG: "15;0" })).toBe("dark");
-    expect(background({ COLORFGBG: "7;default;8" })).toBe("dark");
-    expect(background({})).toBeNull();
+  it("picks symbols by locale", () => {
     expect(useAscii({ LANG: "en_US.UTF-8" }, "linux")).toBe(false);
     expect(useAscii({ LC_ALL: "C", LANG: "en_US.UTF-8" }, "darwin")).toBe(true);
     expect(useAscii({}, "linux")).toBe(true);
     expect(useAscii({}, "win32")).toBe(true);
     expect(useAscii({ WT_SESSION: "1" }, "win32")).toBe(false);
   });
+});
 
-  it("paints truecolor and 256 per background, and the theme's 16 colours when it is unknown", () => {
-    expect(createStyle(3, "light", false).paint("accent", "x")).toBe(
-      "\x1b[38;2;38;77;131mx\x1b[39m",
-    );
-    expect(createStyle(3, "dark", false).paint("error", "x")).toBe(
-      "\x1b[38;2;255;152;140mx\x1b[39m",
-    );
-    expect(createStyle(2, "dark", false).paint("success", "x")).toBe("\x1b[38;5;114mx\x1b[39m");
-    expect(createStyle(3, null, false).paint("muted", "x")).toBe("\x1b[2mx\x1b[22m");
-    expect(createStyle(1, "light", false).paint("warning", "x")).toBe("\x1b[33mx\x1b[39m");
-    expect(createStyle(1, null, false).bold("x")).toBe("\x1b[1mx\x1b[22m");
-    expect(createStyle(0, null, true).paint("error", "x")).toBe("x");
-    expect(plain(createStyle(2, "light", false).paint("amber", "beep"))).toBe("beep");
+describe("colour roles", () => {
+  const sgr = (bg: "dark" | "light" | null, role: Role) =>
+    ([1, 2, 3] as const).map((level) => sgrFor(level, bg, role));
+
+  it("follows the role table: dark / light / unknown × 16 / 256 / truecolor", () => {
+    const table: [Role, string[], string[], string[]][] = [
+      ["primary", ["39", "39", "39"], ["39", "39", "39"], ["39", "39", "39"]],
+      [
+        "muted",
+        ["2", "38;5;248", "38;2;170;174;181"],
+        ["2", "38;5;240", "38;2;84;91;101"],
+        ["2", "2", "2"],
+      ],
+      [
+        "subtle",
+        ["2", "38;5;244", "38;2;120;128;140"],
+        ["2", "38;5;242", "38;2;110;118;130"],
+        ["2", "2", "2"],
+      ],
+      [
+        "accent",
+        ["94", "38;5;111", "38;2;159;192;238"],
+        ["34", "38;5;25", "38;2;38;77;131"],
+        ["34", "34", "34"],
+      ],
+      [
+        "success",
+        ["92", "38;5;114", "38;2;124;213;145"],
+        ["32", "38;5;28", "38;2;19;119;56"],
+        ["32", "32", "32"],
+      ],
+      [
+        "warning",
+        ["93", "38;5;221", "38;2;241;201;97"],
+        ["33", "38;5;94", "38;2;136;98;0"],
+        ["33", "33", "33"],
+      ],
+      [
+        "error",
+        ["91", "38;5;210", "38;2;255;152;140"],
+        ["31", "38;5;124", "38;2;179;35;34"],
+        ["31", "31", "31"],
+      ],
+      [
+        "amber",
+        ["93", "38;5;208", "38;2;255;152;5"],
+        ["33", "38;5;166", "38;2;212;114;0"],
+        ["33", "38;5;166", "38;2;215;95;0"],
+      ],
+      [
+        "highlight",
+        ["1;93", "1;38;5;208", "1;38;2;255;152;5"],
+        ["1;33", "1;38;5;130", "1;38;2;143;79;0"],
+        ["1", "1", "1"],
+      ],
+    ];
+    for (const [role, dark, light, unknown] of table) {
+      expect(sgr("dark", role), role).toEqual(dark);
+      expect(sgr("light", role), role).toEqual(light);
+      expect(sgr(null, role), role).toEqual(unknown);
+      expect(sgrFor(0, "dark", role)).toBe("");
+    }
   });
 
-  it("paints highlighted values in amber, ours even when the background is unknown", () => {
-    const amber = "\x1b[38;2;255;152;5mWRB-QWZ\x1b[39m";
-    expect(createStyle(3, null, false).paint("highlight", "WRB-QWZ")).toBe(amber);
-    expect(createStyle(3, "dark", false).paint("highlight", "WRB-QWZ")).toBe(amber);
-    expect(createStyle(3, "light", false).paint("highlight", "WRB-QWZ")).toBe(
-      "\x1b[38;2;143;79;0mWRB-QWZ\x1b[39m",
-    );
-    expect(createStyle(2, null, false).paint("highlight", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
-    expect(createStyle(2, "dark", false).paint("highlight", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
-    expect(createStyle(2, "light", false).paint("highlight", "x")).toBe("\x1b[38;5;130mx\x1b[39m");
-    expect(createStyle(2, null, false).paint("amber", "x")).toBe("\x1b[38;5;208mx\x1b[39m");
-    expect(createStyle(1, null, false).paint("highlight", "x")).toBe("\x1b[33mx\x1b[39m");
-    expect(createStyle(3, null, false).paint("accent", "x")).toBe("\x1b[36mx\x1b[39m");
-    for (const level of [1, 2, 3] as const) {
-      for (const bg of ["light", "dark", null] as const) {
-        expect(createStyle(level, bg, false).paint("highlight", "x")).not.toContain("[36m");
+  it("never uses the theme's cyan or bright black", () => {
+    for (const bg of ["dark", "light", null] as const) {
+      for (const role of ["accent", "muted", "subtle", "highlight"] as const) {
+        for (const code of sgr(bg, role)) expect(code).not.toMatch(/^(1;)?(36|96|90)$/);
       }
     }
   });
+
+  it("closes each code and keeps text plain without colour", () => {
+    expect(createStyle(3, "light", false).paint("accent", "x")).toBe(
+      "\x1b[38;2;38;77;131mx\x1b[39m",
+    );
+    expect(createStyle(3, null, false).paint("muted", "x")).toBe("\x1b[2mx\x1b[22m");
+    expect(createStyle(2, "dark", false).paint("highlight", "x")).toBe(
+      "\x1b[1;38;5;208mx\x1b[22;39m",
+    );
+    expect(createStyle(1, null, false).paint("highlight", "x")).toBe("\x1b[1mx\x1b[22m");
+    expect(createStyle(1, null, false).bold("x")).toBe("\x1b[1mx\x1b[22m");
+    expect(createStyle(0, "dark", true).paint("error", "x")).toBe("x");
+    expect(plain(createStyle(2, "light", false).paint("amber", "beep"))).toBe("beep");
+  });
+
+  it("underlines links in accent, as OSC 8 links where the terminal shows them", () => {
+    const url = "http://127.0.0.1:5000/s";
+    expect(createStyle(0, null, false, true).link(url)).toBe(url);
+    expect(createStyle(1, null, false).link(url)).toBe(`\x1b[4m\x1b[34m${url}\x1b[39m\x1b[24m`);
+    const linked = createStyle(3, "dark", false, true).link(url);
+    expect(linked.startsWith(`\x1b]8;;${url}\x1b\\`)).toBe(true);
+    expect(plain(linked)).toBe(url);
+    expect(supportsHyperlinks({ TERM_PROGRAM: "iTerm.app" })).toBe(true);
+    expect(supportsHyperlinks({ VTE_VERSION: "7600" })).toBe(true);
+    expect(supportsHyperlinks({ TERM_PROGRAM: "Apple_Terminal" })).toBe(false);
+  });
 });
 
-describe("Morse b spinner", () => {
-  it("draws the frames in Unicode and ASCII", () => {
-    const style = createStyle(0, null, false);
-    expect(spinnerFrame(style, 0)).toBe("━•••");
-    expect(spinnerFrame(createStyle(0, null, true), 4)).toBe("-...");
-    const colour = createStyle(1, null, false);
-    expect(spinnerFrame(colour, 4)).toContain("\x1b[1m\x1b[33m•\x1b[39m\x1b[22m");
-    expect(spinnerFrame(colour, 9)).toBe(
-      ["━", "•", "•", "•"].map((e) => `\x1b[2m${e}\x1b[22m`).join(""),
+describe("background detection", () => {
+  const detect = (
+    o: Partial<{
+      env: Record<string, string>;
+      stdinIsTTY: boolean;
+      colored: boolean;
+      coloredTTY: boolean;
+    }>,
+    answer: string | null = null,
+  ) => {
+    const query = vi.fn((timeoutMs: number) => Promise.resolve(timeoutMs > 0 ? answer : null));
+    const result = detectBackground({
+      env: { TERM: "xterm-256color", ...o.env },
+      platform: "darwin",
+      stdinIsTTY: o.stdinIsTTY ?? true,
+      colored: o.colored ?? true,
+      coloredTTY: o.coloredTTY ?? true,
+      ci: o.env?.CI !== undefined,
+      query,
+    });
+    return { result, query };
+  };
+  const dark = "\x1b]11;rgb:0e0e/1313/1a1a\x07\x1b[?62;22c";
+  const light = "\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[?1;2c";
+
+  it("asks nothing when nothing is coloured (--json, --no-color, NO_COLOR, not a terminal)", async () => {
+    const { result, query } = detect({ colored: false, env: { BEEPY_THEME: "dark" } }, dark);
+    expect(await result).toBeNull();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("takes BEEPY_THEME first, then the terminal's answer, then COLORFGBG, else unknown", async () => {
+    const named = detect({ env: { BEEPY_THEME: "Light", COLORFGBG: "15;0" } }, dark);
+    expect(await named.result).toBe("light");
+    expect(named.query).not.toHaveBeenCalled();
+    const asked = detect({ env: { BEEPY_THEME: "auto", COLORFGBG: "0;15" } }, dark);
+    expect(await asked.result).toBe("dark");
+    expect(asked.query).toHaveBeenCalledWith(QUERY_TIMEOUT_MS);
+    expect(await detect({}, light).result).toBe("light");
+    expect(await detect({ env: { COLORFGBG: "0;15" } }, "\x1b[?62c").result).toBe("light");
+    expect(await detect({ env: { COLORFGBG: "15;0" } }, null).result).toBe("dark");
+    expect(await detect({}, "").result).toBeNull();
+  });
+
+  it("asks only a person's interactive terminal", async () => {
+    const cases: Parameters<typeof detect>[0][] = [
+      { stdinIsTTY: false },
+      { coloredTTY: false },
+      { env: { TERM: "dumb" } },
+      { env: { STY: "1.pts" } },
+      { env: { TERM: "screen-256color" } },
+      { env: { CI: "true" } },
+      { env: { SSH_CONNECTION: "10.0.0.2 52000 10.0.0.1 22" } },
+      { env: { SSH_TTY: "/dev/pts/1" } },
+    ];
+    for (const c of cases) {
+      const { result, query } = detect(c, dark);
+      expect(await result).toBeNull();
+      expect(query).not.toHaveBeenCalled();
+    }
+    expect(
+      mayQuery({
+        env: { TERM: "screen-256color", TMUX: "/tmp/t" },
+        platform: "linux",
+        stdinIsTTY: true,
+        coloredTTY: true,
+        ci: false,
+      }),
+    ).toBe(true);
+    expect(
+      mayQuery({
+        env: { TERM: "xterm" },
+        platform: "win32",
+        stdinIsTTY: true,
+        coloredTTY: true,
+        ci: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("reads the OSC 11 answer and splits dark from light at luminance 0.25", () => {
+    expect(parseOsc11(dark)).toEqual([0x0e0e / 0xffff, 0x1313 / 0xffff, 0x1a1a / 0xffff]);
+    expect(parseOsc11("\x1b]11;rgb:f/8/0\x07")).toEqual([1, 8 / 15, 0]);
+    expect(parseOsc11("\x1b]11;rgba:ff/ff/ff/ff\x1b\\")).toEqual([1, 1, 1]);
+    expect(parseOsc11("\x1b]11;rgb:zz/00/00\x07")).toBeNull();
+    expect(parseOsc11("\x1b]11;rgb:ffff/ffff/ffff")).toBeNull();
+    expect(polarityOf([0x1a / 255, 0x12 / 255, 0x24 / 255])).toBe("dark");
+    expect(polarityOf([1, 1, 1])).toBe("light");
+    expect(luminance([0.5, 0.5, 0.5])).toBeCloseTo(0.214, 3);
+    expect(polarityOf([0.5, 0.5, 0.5])).toBe("dark");
+    expect(polarityOf([0.6, 0.6, 0.6])).toBe("light");
+  });
+
+  it("reads COLORFGBG's last number", () => {
+    expect(fromColorFgBg({ COLORFGBG: "0;15" })).toBe("light");
+    expect(fromColorFgBg({ COLORFGBG: "15;0" })).toBe("dark");
+    expect(fromColorFgBg({ COLORFGBG: "7;default;8" })).toBe("dark");
+    expect(fromColorFgBg({ COLORFGBG: "0;7" })).toBe("light");
+    expect(fromColorFgBg({ COLORFGBG: "15;default" })).toBeNull();
+    expect(fromColorFgBg({ COLORFGBG: "0;16" })).toBeNull();
+    expect(fromColorFgBg({})).toBeNull();
+    expect(themeFromEnv({ BEEPY_THEME: " dark " })).toBe("dark");
+    expect(themeFromEnv({ BEEPY_THEME: "solarized" })).toBeNull();
+  });
+});
+
+describe("wait pulse", () => {
+  const output = (tty: boolean, env: Record<string, string> = {}) => {
+    const io = recordingIo(tty);
+    const o = {
+      json: false,
+      noColor: false,
+      env: { LANG: "en_US.UTF-8", TERM: "xterm", ...env },
+      platform: "linux" as const,
+    };
+    return { io, out: createOutput(io, { ...o, background: "dark", ci: "CI" in env }) };
+  };
+
+  it("draws 6 frames of 5 cells: dots 1–2 accent, dot 3 amber one beat longer, then rest", () => {
+    const shapes = [0, 1, 2, 3, 4, 5].map((f) => pulseFrame(createStyle(0, null, false), f));
+    expect(shapes).toEqual(["• · ·", "· • ·", "· · •", "· · •", "· · ·", "· · ·"]);
+    expect(pulseFrame(createStyle(0, null, true), 0)).toBe("o . .");
+    expect(pulseFrame(createStyle(0, null, true), 5)).toBe(". . .");
+    expect(pulseFrame(createStyle(0, null, false), 6)).toBe("• · ·");
+    const roles = FRAMES.map((dots) => dots.map(([, role]) => role).join(","));
+    expect(roles).toEqual([
+      "accent,subtle,subtle",
+      "subtle,accent,subtle",
+      "subtle,subtle,amber",
+      "subtle,subtle,amber",
+      "subtle,subtle,amber",
+      "subtle,subtle,subtle",
+    ]);
+    const dark = createStyle(3, "dark", false);
+    expect(pulseFrame(dark, 2)).toContain("\x1b[38;2;255;152;5m•\x1b[39m");
+    expect(pulseFrame(createStyle(1, "dark", false), 0)).toBe(
+      "\x1b[94m•\x1b[39m \x1b[2m·\x1b[22m \x1b[2m·\x1b[22m",
     );
-    for (let frame = 0; frame < 12; frame += 1) {
-      expect(plain(spinnerFrame(createStyle(3, "dark", false), frame))).toHaveLength(4);
+    for (let frame = 0; frame < 6; frame += 1) {
+      expect(plain(pulseFrame(dark, frame))).toHaveLength(5);
     }
   });
 
-  it("spins only on a colour terminal and clears its line", () => {
+  it("moves at 180 ms a frame on a terminal, also without colour, and clears its line", () => {
     vi.useFakeTimers();
     try {
-      const io = recordingIo(true);
-      const spinner = startSpinner(io, createStyle(1, null, false), "Waiting…");
-      vi.advanceTimersByTime(250);
+      const { io, out } = output(true, { NO_COLOR: "1" });
+      const spinner = startSpinner(out, out.err, "Waiting");
+      vi.advanceTimersByTime(FRAME_MS * 2 + 10);
       spinner.stop();
-      expect(
-        io
-          .stderr()
-          .split("\r")
-          .filter((part) => part.includes("Waiting…")),
-      ).toHaveLength(3);
+      const frames = io
+        .stderr()
+        .split("\r")
+        .filter((part) => part.includes("Waiting"));
+      expect(frames.map((f) => f.slice(0, 5))).toEqual(["• · ·", "· • ·", "· · •"]);
+      expect(io.stderr()).not.toContain("\x1b[3");
       expect(io.stderr().endsWith("\r\x1b[2K")).toBe(true);
-      const plainIo = recordingIo(false);
-      startSpinner(plainIo, createStyle(0, null, false), "Waiting…").stop();
-      expect(plainIo.stderr()).toBe("Waiting…\n");
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("prints one still line where nobody watches (pipes, CI, dumb terminals)", () => {
+    for (const [tty, env] of [
+      [false, {}],
+      [true, { CI: "1" }],
+      [true, { TERM: "dumb" }],
+    ] as const) {
+      const { io, out } = output(tty, env);
+      startSpinner(out, out.err, "moving", "Waiting for an answer (up to 10m)").stop();
+      expect(io.stderr()).toBe("... Waiting for an answer (up to 10m)\n");
     }
   });
 });
@@ -127,6 +342,8 @@ describe("error screens", () => {
         noColor: false,
         env: { LANG: "en_US.UTF-8" },
         platform: "linux",
+        background: null,
+        ci: false,
       }),
     };
   };

@@ -1,10 +1,21 @@
 /**
  * Every text the user sees, by key. English is the only language shipped; another language is a new file with the same
- * shape (`Messages`), chosen in ./index.ts. Symbols and colours are added by ui/, never written here.
+ * shape (`Messages`), chosen in ./index.ts. Symbols and colours are added by ui/, never written here: a text whose
+ * lead word is stressed takes `em`, which ui/ passes in (bold), so a language may put the word where it belongs.
  */
+type Em = (text: string) => string;
+const asIs: Em = (text) => text;
+
 export const en = {
   program: {
     description: "Get a ping on your phone when your terminal, script or CI needs you.",
+    environment: `
+Environment:
+  BEEPY_API_KEY   API key to use; wins over a stored key
+  BEEPY_API_URL   Another API address
+  BEEPY_THEME     dark or light: your terminal's background, when colours read badly
+  NO_COLOR        No colour at all
+`,
   },
   options: {
     version: "Show the version number",
@@ -39,7 +50,7 @@ export const en = {
     signedIn: "Signed in:",
     alreadySignedIn: "Already signed in:",
     storedIn: (where: string) => `The key is in ${where}.`,
-    next: "Next:",
+    next: "Next",
     nextCommand: (machine: string) =>
       `beepy send "Hello from ${machine === "" ? "my computer" : machine}"`,
     again: "To sign in again, run",
@@ -79,7 +90,8 @@ export const en = {
     modeTest: "test, nothing is delivered",
     posts: (n: number, shown: string) => `${shown} ${n === 1 ? "post" : "posts"}`,
     asks: (n: number, shown: string) => `${shown} ${n === 1 ? "ask" : "asks"}`,
-    usage: (parts: readonly string[]) => `${parts.join(", ")} this month (not only this key)`,
+    usage: (parts: readonly string[]) => parts.join(", "),
+    usageWhen: "this month (not only this key)",
   },
   send: {
     args: {
@@ -107,16 +119,17 @@ Examples:
   df -h | beepy send "Disk report" --body - --channel Ops
   beepy send "Build failed" --body @build.log --body-type log
 `,
-    sent: (title: string, channel: string) => `Sent "${title}" to ${channel}`,
-    updated: (title: string, channel: string, revision: string) =>
-      `Updated "${title}" in ${channel}, revision ${revision}`,
-    unchanged: (title: string, channel: string) => `Already up to date: "${title}" in ${channel}`,
-    duplicate: (title: string) => `Not sent again: "${title}"`,
+    sent: (title: string, channel: string, em = asIs) => `${em("Sent")} "${title}" to ${channel}`,
+    updated: (title: string, channel: string, revision: string, em = asIs) =>
+      `${em("Updated")} "${title}" in ${channel}, revision ${revision}`,
+    unchanged: (title: string, channel: string, em = asIs) =>
+      `${em("Already up to date:")} "${title}" in ${channel}`,
+    duplicate: (title: string, em = asIs) => `${em("Not sent again:")} "${title}"`,
     /** The API's duplicate guard: the same post from the same key to the same channel within 60 s. */
     duplicateWhy: (channel: string) =>
       `The same post went to ${channel} less than a minute ago, so Beepy did not send it again. To send it anyway, wait a minute or change the title or text.`,
-    replayed: (title: string, channel: string) =>
-      `Already sent "${title}" to ${channel} with this idempotency key`,
+    replayed: (title: string, channel: string, em = asIs) =>
+      `${em("Already sent")} "${title}" to ${channel} with this idempotency key`,
     channelById: (id: string) => `channel ${id}`,
     post: (id: string) => `Post ${id}`,
     testKey: "Test key: nothing is delivered.",
@@ -133,7 +146,7 @@ Examples:
     args: {
       post: "The post id that beepy send printed",
     },
-    resolved: (title: string) => `Resolved "${title}"`,
+    resolved: (title: string, em = asIs) => `${em("Resolved")} "${title}"`,
     resolvedBy: (name: string) => `resolved by ${name}`,
   },
   ask: {
@@ -170,18 +183,20 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
     askId: (id: string) => `Ask ${id}`,
     test: (dot: string) => `TEST ${dot} test key: nobody is asked, nothing is delivered.`,
     testAnswered: (dot: string) => `TEST ${dot} test key: Beepy answers it; nobody is asked.`,
-    waitingFor: (left: string, dot: string) => `Waiting for an answer ${dot} ${left} left`,
+    waitingFor: "Waiting for an answer",
+    timeLeft: (left: string) => `${left} left`,
     waitingUpTo: (wait: string, ell: string) => `Waiting for an answer (up to ${wait})${ell}`,
     stillWaiting: (minutes: string, dot: string) => `Still waiting ${dot} ${minutes}m left`,
     byPerson: (name: string) => `by ${name}`,
     byStandIn: (name: string) => `by ${name} (stand-in)`,
     byTest: "by Beepy (TEST)",
-    approved: (by: string | null, after: string) =>
-      by === null ? `Approved after ${after}` : `Approved ${by} after ${after}`,
-    denied: (by: string | null, after: string) =>
-      by === null ? `Denied after ${after}` : `Denied ${by} after ${after}`,
-    answered: (by: string | null, after: string) =>
-      by === null ? `Answered after ${after}` : `Answered ${by} after ${after}`,
+    approved: (by: string | null, em = asIs) =>
+      by === null ? em("Approved") : `${em("Approved")} ${by}`,
+    denied: (by: string | null, em = asIs) =>
+      by === null ? em("Denied") : `${em("Denied")} ${by}`,
+    answered: (by: string | null, em = asIs) =>
+      by === null ? em("Answered") : `${em("Answered")} ${by}`,
+    after: (after: string) => `after ${after}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     cancelledBy: {
       sender: "The ask was cancelled by its sender.",
@@ -213,22 +228,22 @@ beepy exits with the command's own exit code. The command's output is never
 sent unless you pass --tail. A problem with Beepy only prints a warning: the
 command runs anyway (--strict makes a successful command exit 1 then).
 `,
-    prefix: "beepy",
     started: (title: string, where: string, dot: string) =>
       `Started "${title}" ${dot} posted to ${where}`,
     test: (dot: string) => `TEST ${dot} test key: no push, nothing is delivered.`,
     notPosted: (reason: string) => `Not posted: ${reason}`,
     endNotPosted: (reason: string) => `The end was not posted: ${reason}`,
-    finished: (title: string, after: string) => `"${title}" finished in ${after}`,
-    failed: (title: string, after: string) => `"${title}" failed after ${after}`,
-    stopped: (title: string, after: string) => `"${title}" stopped after ${after}`,
-    couldNotStart: (title: string, why: string) => `Could not start "${title}": ${why}`,
+    finished: (title: string, em = asIs) => `${em("Finished")} "${title}"`,
+    failed: (title: string, em = asIs) => `${em("Failed")} "${title}"`,
+    stopped: (title: string, em = asIs) => `${em("Stopped")} "${title}"`,
+    couldNotStart: (title: string, why: string, em = asIs) =>
+      `${em("Could not start")} "${title}": ${why}`,
     notFound: "command not found",
     notRunnable: "not allowed to run it",
     exit: (code: string) => `exit ${code}`,
-    posted: "posted",
-    postNotPosted: "not posted",
-    alreadyEnded: (status: string) => `already ${status} in Beepy`,
+    posted: (where: string) => `Posted to ${where}`,
+    postNotPosted: "Not posted",
+    alreadyEnded: (status: string) => `Already ${status} in Beepy`,
     /** The text of the end post (English: product texts are English only). */
     endText: {
       exited: (code: string, after: string) => `Exit code ${code} after ${after}.`,
@@ -281,6 +296,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     keyRejected: (status: string, code: string) => `key not valid (${status} ${code})`,
     versionLine: (cli: string, node: string, platform: string) =>
       `beepy ${cli} · Node ${node} · ${platform}`,
+    versionMain: (cli: string) => `beepy ${cli}`,
+    versionMore: (node: string, platform: string) => `· Node ${node} · ${platform}`,
   },
   reach: {
     all: "all API channels",
@@ -314,6 +331,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     invalidKeyStored: "Sign in again with",
     loginCommand: "beepy login",
     unreachable: (host: string) => `Could not reach the Beepy API at ${host}.`,
+    unreachableHint: "Check your connection, then run",
+    statusCommand: "beepy status",
     apiFailed: "The Beepy API answered with an error.",
     not_signed_in: "Not signed in.",
     not_signed_in_hint: "Run beepy login, or set BEEPY_API_KEY.",

@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:chil
 import { fstatSync, realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { CliError } from "./errors.js";
+import { queryBackground } from "./terminal-query.js";
 
 export interface ExecResult {
   readonly code: number;
@@ -38,6 +39,11 @@ export interface Runtime {
   /** True in the single-file program built with Bun, false under Node. */
   readonly compiled: boolean;
   readonly stdinIsTTY: boolean;
+  /**
+   * Asks the terminal for its background colour (OSC 11); its raw answer, "" when none came in `timeoutMs`, null when
+   * there is no terminal. The answer never reaches the screen or the next program's input.
+   */
+  queryBackground(timeoutMs: number): Promise<string | null>;
   /** stdin is a pipe, a file or a socket: something was handed in. False for a terminal, `/dev/null` and a closed stdin. */
   readonly stdinIsPiped: boolean;
   /** The only way to the network: calls to the Beepy API the user points at, and the daily "new version" check. */
@@ -278,6 +284,7 @@ export function processRuntime(): Runtime {
     scriptPath: compiled ? "" : realpath(process.argv[1]),
     compiled,
     stdinIsTTY: process.stdin.isTTY,
+    queryBackground,
     stdinIsPiped: stdinIsPiped(),
     fetch: (request) => fetch(request),
     exec,
