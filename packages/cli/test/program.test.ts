@@ -17,7 +17,9 @@ describe("beepy", () => {
     const io = recordingIo();
     expect(await run(["--help"], io, fakeRuntime().rt)).toBe(ExitCode.Ok);
     expect(io.stdout()).toContain("Usage: beepy");
-    expect(io.stdout()).toContain("Get a ping on your phone");
+    expect(io.stdout().replace(/\s+/g, " ")).toContain(
+      "Send posts and asks from the command line to yourself and your team in the Beepy mobile app.",
+    );
     for (const name of ["login", "logout", "whoami", "status", "--json", "--no-color"]) {
       expect(io.stdout()).toContain(name);
     }
@@ -34,6 +36,86 @@ describe("beepy", () => {
     expect(await run(["--no-such-option"], io, fakeRuntime().rt)).toBe(ExitCode.Usage);
     expect(io.stderr()).toContain("--no-such-option");
     expect(await run(["whoami", "--bogus"], recordingIo(), fakeRuntime().rt)).toBe(64);
+  });
+
+  it("keeps the help after a usage error when --json is not given", async () => {
+    const io = recordingIo();
+    expect(await run(["send", "--bogus"], io, fakeRuntime().rt)).toBe(ExitCode.Usage);
+    expect(io.stdout()).toBe("");
+    expect(io.stderr()).toContain("error: unknown option '--bogus'");
+    expect(io.stderr()).toContain("Usage: beepy send");
+  });
+
+  describe("prints a usage error as one JSON object with --json, and no help", () => {
+    const cases: [string, string[], Record<string, unknown>][] = [
+      [
+        "an unknown option",
+        ["--json", "send", "--bogus"],
+        { code: "unknown_option", title: "Unknown option: --bogus. See beepy <command> --help." },
+      ],
+      [
+        "an unknown option before --json",
+        ["whoami", "--bogus", "--json"],
+        { code: "unknown_option", title: "Unknown option: --bogus. See beepy <command> --help." },
+      ],
+      [
+        "a missing option value",
+        ["send", "Deploy", "--json", "--channel"],
+        { code: "option_value_missing", title: "--channel needs a value." },
+      ],
+      [
+        "a missing argument",
+        ["--json", "resolve"],
+        { code: "argument_missing", title: "Missing argument: <post id>." },
+      ],
+      [
+        "an unknown command",
+        ["--json", "sned"],
+        { code: "unknown_command", title: "Unknown command: sned. See beepy --help." },
+      ],
+      [
+        "too many arguments",
+        ["--json", "whoami", "extra"],
+        { code: "too_many_arguments", title: "Too many arguments for beepy whoami." },
+      ],
+      [
+        "too many arguments for a command under another",
+        ["--json", "profiles", "use", "a", "b"],
+        { code: "too_many_arguments", title: "Too many arguments for beepy profiles use." },
+      ],
+      [
+        "help for an unknown command",
+        ["--json", "help", "sned"],
+        { code: "unknown_command", title: "Unknown command: sned. See beepy --help." },
+      ],
+    ];
+    it.each(cases)("%s", async (_name, args, expected) => {
+      const io = recordingIo();
+      expect(await run(args, io, fakeRuntime().rt)).toBe(ExitCode.Usage);
+      expect(JSON.parse(io.stdout())).toEqual(expected);
+      expect(io.stdout().trim().split("\n")).toHaveLength(1);
+      expect(io.stderr()).toBe("");
+    });
+
+    it("an invalid option value, with the reason", async () => {
+      const io = recordingIo();
+      expect(await run(["--json", "send", "x", "--priority", "loud"], io, fakeRuntime().rt)).toBe(
+        ExitCode.Usage,
+      );
+      const body = JSON.parse(io.stdout()) as { code: string; title: string };
+      expect(body.code).toBe("option_value_invalid");
+      expect(body.title).toContain("'loud' is invalid");
+      expect(io.stderr()).toBe("");
+    });
+
+    it("not when --json comes after --, where it belongs to the wrapped command", async () => {
+      const io = recordingIo();
+      expect(await run(["run", "--bogus", "--", "make", "--json"], io, fakeRuntime().rt)).toBe(
+        ExitCode.Usage,
+      );
+      expect(io.stdout()).toBe("");
+      expect(io.stderr()).toContain("--bogus");
+    });
   });
 
   it("keeps its version equal to package.json", () => {

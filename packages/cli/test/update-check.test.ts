@@ -74,14 +74,18 @@ describe("installMethod", () => {
   });
 });
 
-/** A terminal session at a moving clock; the API answers GitHub's release list with `answer`. */
+/**
+ * A terminal session at a moving clock; the API answers GitHub's release list with `answer`. A slow answer passes
+ * `ENDED` so the end wait is over at once.
+ */
 function session(answer: Handler, over: Partial<Runtime> & { env?: Record<string, string> } = {}) {
   let now = 1_700_000_000_000;
   let raw = "";
   const { rt, requests, dir } = fakeRuntime({
     api: answer,
     now: () => now,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 30))),
+    // The end wait never runs out unless a test says so: the answer decides, however slow the machine.
+    sleep: () => new Promise(() => undefined),
     ...over,
   });
   const run = async (argv: readonly string[] = ["whoami"], tty = true, current = "0.1.0") => {
@@ -101,6 +105,9 @@ function session(answer: Handler, over: Partial<Runtime> & { env?: Record<string
     raw: () => raw,
   };
 }
+
+/** The end wait is over at once. */
+const ENDED = { sleep: () => Promise.resolve() };
 
 const github: Handler = (request) => {
   expect(request.url).toBe(RELEASES_URL);
@@ -179,7 +186,7 @@ describe("the new version line", () => {
   });
 
   it("does not hold a command up for a slow answer; nothing is shown and the day's check is spent", async () => {
-    const slow = session(() => new Promise<Response>(() => undefined));
+    const slow = session(() => new Promise<Response>(() => undefined), ENDED);
     const started = Date.now();
     expect(await slow.run()).toBe("");
     expect(Date.now() - started).toBeLessThan(1_000);
@@ -196,6 +203,7 @@ describe("the new version line", () => {
     await s.run();
     s.later(DAY);
     const slowNow = session(() => new Promise<Response>(() => undefined), {
+      ...ENDED,
       env: { BEEPY_CONFIG_DIR: s.dir },
     });
     slowNow.later(DAY);

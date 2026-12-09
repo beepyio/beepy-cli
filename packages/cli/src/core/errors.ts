@@ -49,7 +49,16 @@ export type CliErrorCode =
   | "profile_not_found"
   | "profile_not_chosen"
   | "profile_identity_mismatch"
-  | "profile_exists";
+  | "profile_exists"
+  | "unknown_command"
+  | "unknown_option"
+  | "command_missing"
+  | "option_value_missing"
+  | "option_value_invalid"
+  | "option_required"
+  | "argument_missing"
+  | "too_many_arguments"
+  | "usage_invalid";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -82,6 +91,15 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "collapse_key_invalid",
   "channel_name_invalid",
   "profile_name_invalid",
+  "unknown_command",
+  "unknown_option",
+  "command_missing",
+  "option_value_missing",
+  "option_value_invalid",
+  "option_required",
+  "argument_missing",
+  "too_many_arguments",
+  "usage_invalid",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */
