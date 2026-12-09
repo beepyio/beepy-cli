@@ -229,22 +229,62 @@ describe("beepy ask: the question", () => {
     });
   });
 
-  it("asks a free-text question, and takes the question from stdin", async () => {
+  it("asks a free-text question, with the text under it from stdin for --body -", async () => {
     const api = asksApi({});
     const { rt } = clockSetup(api.handler);
     const piped: Runtime = {
       ...rt,
       stdinIsPiped: true,
-      readStdin: () => Promise.resolve("Anything for the release notes?\nv2.4 ships today\n"),
+      readStdin: () => Promise.resolve("v2.4 ships today\nwith dark mode\n"),
     };
     const io = recordingIo();
-    expect(await run(["ask", "--allow-text"], io, piped)).toBe(0);
+    const argv = ["ask", "Anything for the release notes?", "--allow-text", "--body", "-"];
+    expect(await run(argv, io, piped)).toBe(0);
     expect(api.calls.created[0]?.body).toMatchObject({
       title: "Anything for the release notes?",
-      text: "v2.4 ships today",
+      text: "v2.4 ships today\nwith dark mode",
       questions: [{ key: "answer", multi: false, allow_text: true }],
     });
     expect(io.stdout()).toContain("  Sent to Kestrel Labs › #Deploys · Answer in Beepy\n");
+  });
+
+  it("never reads stdin without --body -, so an open pipe does not hang it", async () => {
+    const api = asksApi({});
+    const { rt } = clockSetup(api.handler);
+    let reads = 0;
+    const openPipe: Runtime = {
+      ...rt,
+      stdinIsPiped: true,
+      readStdin: () => {
+        reads += 1;
+        return new Promise<string>(() => undefined);
+      },
+    };
+    expect(await run(["ask", "Deploy?", "--confirm"], recordingIo(), openPipe)).toBe(0);
+    expect(await run(["ask", "Deploy?", "Text", "--confirm"], recordingIo(), openPipe)).toBe(0);
+    const missing = recordingIo();
+    expect(await run(["ask", "--confirm"], missing, openPipe)).toBe(64);
+    expect(missing.stderr()).toBe(
+      '✗ The ask needs a question.\n  For example: beepy ask "Deploy?" --confirm --wait\n',
+    );
+    expect(reads).toBe(0);
+    expect(api.calls.created.map((call) => call.body.text)).toEqual([undefined, "Text"]);
+  });
+
+  it("shows an example of a whole ask when the answers are missing, in the highlight role", async () => {
+    const { rt } = clockSetup(asksApi({}).handler);
+    const io = recordingIo();
+    const coloured: Runtime = { ...rt, env: { ...rt.env, FORCE_COLOR: "1" } };
+    expect(await run(["ask", "Deploy?"], io, coloured)).toBe(64);
+    expect(io.stderr()).toContain(
+      '\x1b[2mFor example:\x1b[22m \x1b[1mbeepy ask "Deploy?" --confirm --wait\x1b[22m',
+    );
+    const plain = recordingIo();
+    expect(await run(["ask", "Deploy?"], plain, rt)).toBe(64);
+    expect(plain.stderr()).toBe(
+      "✗ The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.\n" +
+        '  For example: beepy ask "Deploy?" --confirm --wait\n',
+    );
   });
 
   it.each([
@@ -275,7 +315,7 @@ describe("beepy ask: the question", () => {
     [["ask", "Deploy?", "--confirm", "--kind", "Deploy!"], "--kind takes a-z 0-9 _ only"],
     [["ask", "Deploy?", "--confirm", "--ref", ""], "--ref takes 1 to 128 characters."],
     [["ask", "Deploy?", "--confirm", "--expires-in", "30s"], "--expires-in takes 1m to 7d"],
-    [["ask", "--confirm"], "The post needs a title."],
+    [["ask", "--confirm"], "The ask needs a question."],
   ])("refuses %j with exit 64 before calling the API", async (args, text) => {
     const api = asksApi({});
     const { rt, requests } = clockSetup(api.handler);

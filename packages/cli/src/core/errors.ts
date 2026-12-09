@@ -24,6 +24,7 @@ export type CliErrorCode =
   | "idempotency_key_invalid"
   | "input_too_large"
   | "body_file_unreadable"
+  | "ask_title_missing"
   | "ask_question_missing"
   | "ask_confirm_mixed"
   | "option_invalid"
@@ -60,6 +61,7 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "expires_in_invalid",
   "idempotency_key_invalid",
   "input_too_large",
+  "ask_title_missing",
   "ask_question_missing",
   "ask_confirm_mixed",
   "option_invalid",

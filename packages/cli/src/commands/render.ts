@@ -121,11 +121,17 @@ function showsDetail(error: CliError): boolean {
   );
 }
 
-const CLI_HINTS: Partial<Record<CliError["code"], string>> = {
+/** A hint is advice, or a lead-in and a command to copy (the command in the highlight role). */
+type Hint = string | { readonly text: string; readonly command: string };
+
+const ASK_EXAMPLE: Hint = { text: t.errors.forExample, command: t.errors.askExample };
+
+const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   not_signed_in: t.errors.not_signed_in_hint,
   login_needs_browser: t.errors.login_needs_browser_hint,
   title_missing: t.errors.title_missing_hint,
-  ask_question_missing: t.errors.ask_question_missing_hint,
+  ask_title_missing: ASK_EXAMPLE,
+  ask_question_missing: ASK_EXAMPLE,
   profile_identity_mismatch: t.errors.mismatchAfter,
   channel_needs_id: t.errors.channel_needs_id_hint,
   key_has_no_channels: t.errors.key_has_no_channels_hint,
@@ -226,7 +232,10 @@ export function renderError(
   if (error instanceof CliError) {
     lead(cliText(error));
     const hint = CLI_HINTS[error.code];
-    if (hint !== undefined) more(s.paint("muted", hint));
+    if (typeof hint === "string") more(s.paint("muted", hint));
+    else if (hint !== undefined) {
+      more(`${s.paint("muted", hint.text)} ${s.paint("highlight", hint.command)}`);
+    }
     if (error.items.length > 0) {
       const { label } = itemsOf(error);
       const items = error.items.map(clean);
