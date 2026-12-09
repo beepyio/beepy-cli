@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import createFetchClient, { type Client, type ClientOptions } from "openapi-fetch";
 import type { paths } from "./generated/public-v1.js";
 import { SDK_VERSION } from "./version.js";

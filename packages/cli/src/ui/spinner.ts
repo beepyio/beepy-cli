@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import type { Output } from "./output.js";
 import type { Role, Style } from "./style.js";
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 // Writes the Homebrew formula for a release from its SHA256SUMS.
 // Usage: node scripts/formula.ts --version <x.y.z> --sums <SHA256SUMS> [--base-url <folder URL>] [--out beepy.rb]
 // The base URL defaults to the version's GitHub release; a file:// URL lets a local tap try the formula before a release.

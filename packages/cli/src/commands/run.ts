@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 import { randomUUID } from "node:crypto";
 import { constants } from "node:os";
 import { Option, type Command } from "commander";

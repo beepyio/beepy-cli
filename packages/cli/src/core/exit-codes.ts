@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
 /**
  * Exit codes are part of the CLI's public contract: a code is never renumbered or reused for another meaning.
  * The README lists them. 2–5 belong to `beepy ask`; 64 and 75 follow sysexits.h (EX_USAGE, EX_TEMPFAIL); 130 is the
