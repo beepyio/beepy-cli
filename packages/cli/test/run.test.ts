@@ -143,15 +143,14 @@ function setup(
       spawned.push({ argv, piped: onOutput !== undefined });
       for (const chunk of o.output ?? []) onOutput?.(new TextEncoder().encode(chunk));
       const exited = (async () => {
-        await tick();
+        // The command "runs" once beepy listens for signals to pass on (right after it spawned the command).
+        await until(() => handler !== null);
         await o.beforeExit?.({
           kill: killed,
           signal: (s) => {
             handler?.(s);
           },
         });
-        // Let the start call settle while the command "runs".
-        await tick();
         clock += 192_000;
         if (o.exit instanceof Error) throw o.exit;
         return o.exit ?? { code: 0, signal: null };
@@ -168,16 +167,11 @@ function setup(
   return { rt, requests, spawned, killed, raised, sleeps, signals: () => signals };
 }
 
-/** Lets pending calls of the mocked API run: a few turns of the event loop. */
-async function tick(turns = 5): Promise<void> {
-  for (let i = 0; i < turns; i += 1) {
+/** Waits until `ready()` holds, one turn of the event loop at a time (or gives up after many turns). */
+async function until(ready: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !ready(); i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
   }
-}
-
-/** Waits until `ready()` holds (or gives up after many turns). */
-async function until(ready: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !ready(); i += 1) await tick(1);
 }
 
 const spawnError = (code: string) => Object.assign(new Error(code), { code });

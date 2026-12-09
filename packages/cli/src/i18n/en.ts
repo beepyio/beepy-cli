@@ -10,7 +10,8 @@ const asIs: Em = (text) => text;
 
 export const en = {
   program: {
-    description: "Get a ping on your phone when your terminal, script or CI needs you.",
+    description:
+      "Send posts and asks from the command line to yourself and your team in the Beepy mobile app.",
     environment: `
 Environment:
   BEEPY_API_KEY   API key to use; wins over a stored key and every profile
@@ -545,6 +546,15 @@ command runs anyway (--strict makes a successful command exit 1 then).
     profile_not_chosen: "Several profiles and none in use. Choose one: beepy profiles use <name>",
     profile_identity_mismatch: (detail: string) => detail,
     profile_exists: (name: string) => `A profile named ${name} already exists.`,
+    unknown_command: (name: string) => `Unknown command: ${name}. See beepy --help.`,
+    command_missing: (command: string) => `${command} needs a command. See ${command} --help.`,
+    unknown_option: (flag: string) => `Unknown option: ${flag}. See beepy <command> --help.`,
+    option_value_missing: (flags: string) => `${flags} needs a value.`,
+    option_value_invalid: (detail: string) => detail,
+    option_required: (flags: string) => `${flags} is required.`,
+    argument_missing: (name: string) => `Missing argument: <${name}>.`,
+    too_many_arguments: (command: string) => `Too many arguments for ${command}.`,
+    usage_invalid: (detail: string) => detail,
     mismatch: (name: string, has: string, got: string) =>
       `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
     mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",

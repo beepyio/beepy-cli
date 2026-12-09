@@ -291,7 +291,8 @@ A dry run cannot check what only the server knows: which channels the key reache
 - For `send`, `ask` and `resolve` it is the API's answer as it is.
 - An error is also one JSON object on stdout, with at least `code` and `title`, for example `{"code":"not_signed_in","title":"Not signed in."}`. The exit code tells success from failure.
 - `beepy run --json` is the exception: its events go to stderr, one JSON object per line, and stdout belongs to the wrapped command.
-- One case is plain text: an unknown option or a missing argument value prints the command's help on stderr and exits 64, also with `--json`.
+- A usage error is a JSON object too, with exit code 64 and no help: an unknown command (`unknown_command`), an unknown option (`unknown_option`), an option without its value (`option_value_missing`), a value the option does not take (`option_value_invalid`), a missing argument (`argument_missing`), too many arguments (`too_many_arguments`). For example `{"code":"unknown_option","title":"Unknown option: --bogus. See beepy <command> --help."}`. Without `--json`, the error and the command's help go to stderr.
+- `--json` counts anywhere before `--`; after `--` it belongs to the command `beepy run` starts.
 - Field names in `--json` output do not change between versions.
 
 ## Environment

@@ -2,15 +2,20 @@
 // Copyright (c) 2026 Joystery LTD
 import { Command, CommanderError } from "commander";
 import { commands, type Context } from "./commands/index.js";
+import { problemJson } from "./commands/render.js";
 import { startUpdateNotice } from "./commands/update-notice.js";
+import { CliError, type CliErrorCode } from "./core/errors.js";
 import { ExitCode } from "./core/exit-codes.js";
 import { processRuntime, type Runtime } from "./core/runtime.js";
 import { CLI_VERSION } from "./core/version.js";
 import { messages } from "./i18n/index.js";
 import type { Io } from "./ui/io.js";
 
-/** The `beepy` program with its global options and every command. */
-export function createProgram(ctx: Context): Command {
+/**
+ * The `beepy` program with its global options and every command. With `jsonErrors`, a usage error the parser finds
+ * prints nothing itself (no message, no help): run() prints it as one JSON object.
+ */
+export function createProgram(ctx: Context, jsonErrors = false): Command {
   const { io } = ctx;
   const program = new Command("beepy")
     .description(messages.program.description)
@@ -36,8 +41,16 @@ export function createProgram(ctx: Context): Command {
     register(program, ctx);
   }
   const all = (list: readonly Command[]): Command[] => list.flatMap((c) => [c, ...all(c.commands)]);
-  for (const command of all(program.commands)) {
-    command.exitOverride().showHelpAfterError();
+  for (const command of [program, ...all(program.commands)]) {
+    command
+      .exitOverride((error) => {
+        thrownBy.set(error, command);
+        throw error;
+      })
+      .showHelpAfterError(!jsonErrors);
+    if (jsonErrors) {
+      command.configureOutput({ outputError: () => undefined, writeErr: () => undefined });
+    }
   }
   return program;
 }
@@ -49,8 +62,9 @@ export async function run(
   rt: Runtime = processRuntime(),
 ): Promise<number> {
   const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
-  const program = createProgram(ctx);
   const args = argv.length === 0 ? ["--help"] : [...argv];
+  const jsonErrors = wantsJson(args);
+  const program = createProgram(ctx, jsonErrors);
   const updateNotice = startUpdateNotice(ctx, args);
   let code: number;
   try {
@@ -59,7 +73,69 @@ export async function run(
   } catch (error) {
     if (!(error instanceof CommanderError)) throw error;
     code = error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;
+    const usage = code === ExitCode.Usage && jsonErrors ? usageError(error, args) : null;
+    if (usage !== null) io.out(`${JSON.stringify(problemJson(usage))}\n`);
   }
   await updateNotice();
   return code;
+}
+
+/** The command whose parser stopped with an error, for its full name in the `--json` error. */
+const thrownBy = new WeakMap<CommanderError, Command>();
+
+/** `beepy profiles list` for the `list` command under `profiles`. */
+function pathOf(command: Command | undefined): string {
+  const names: string[] = [];
+  for (let c: Command | null = command ?? null; c !== null; c = c.parent) names.unshift(c.name());
+  return names.length === 0 ? "beepy" : names.join(" ");
+}
+
+/** `--json` among the arguments, before a `--` that hands the rest to another program (as the parser reads it). */
+function wantsJson(args: readonly string[]): boolean {
+  const end = args.indexOf("--");
+  return (end === -1 ? args : args.slice(0, end)).includes("--json");
+}
+
+/** The first quoted name in a parser message: `unknown option '--bogus'` → `--bogus`. */
+function quoted(message: string): string {
+  return /'([^']*)'/.exec(message)?.[1] ?? "";
+}
+
+/** Option flags without their value: `--title <title>` → `--title`. */
+function flagsOf(message: string): string {
+  return quoted(message).replace(/\s*[<[].*$/, "");
+}
+
+/** The parser's message without its `error: ` lead and without a "Did you mean" line. */
+function plain(message: string): string {
+  return message.replace(/^error: /, "").split("\n")[0] ?? "";
+}
+
+const PARSER_CODES: Readonly<Record<string, readonly [CliErrorCode, (message: string) => string]>> =
+  {
+    "commander.unknownCommand": ["unknown_command", quoted],
+    "commander.unknownOption": ["unknown_option", quoted],
+    "commander.optionMissingArgument": ["option_value_missing", flagsOf],
+    "commander.missingMandatoryOptionValue": ["option_required", flagsOf],
+    "commander.invalidArgument": ["option_value_invalid", plain],
+    "commander.missingArgument": ["argument_missing", quoted],
+  };
+
+/**
+ * A usage error of the parser as the CliError `--json` prints. The parser shows the help as an error in two cases:
+ * `beepy help <unknown command>`, and a command group called without its command.
+ */
+function usageError(error: CommanderError, args: readonly string[]): CliError {
+  const command = pathOf(thrownBy.get(error));
+  if (error.code === "commander.excessArguments")
+    return new CliError("too_many_arguments", command);
+  if (error.code === "commander.help") {
+    const at = args.indexOf("help");
+    const asked = at === -1 ? undefined : args[at + 1];
+    return asked !== undefined && command === "beepy"
+      ? new CliError("unknown_command", asked)
+      : new CliError("command_missing", command);
+  }
+  const [code, detail] = PARSER_CODES[error.code] ?? ["usage_invalid", plain];
+  return new CliError(code, detail(error.message));
 }

@@ -54,7 +54,7 @@ export function renderFormula(
       .join("\n");
   return `# Generated from the release's SHA256SUMS by scripts/formula.ts in beepyio/beepy-cli; do not edit by hand.
 class Beepy < Formula
-  desc "Get a ping on your phone when your terminal, script or CI needs you"
+  desc "Send posts and asks from the command line to you and your team in the Beepy app"
   homepage "${REPO_URL}"
   version "${version}"
   license "MIT"
