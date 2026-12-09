@@ -145,20 +145,24 @@ describe("storage v2 and the move from the first layout", () => {
     });
   });
 
-  it("keeps the first layout on disk when the folder cannot be written, and still works", async () => {
-    const { rt, keychain, dir } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo() }) });
-    writeV1(dir, "keychain");
-    keychain.set(API, LIVE_KEY);
-    chmodSync(dir, 0o500);
-    try {
-      expect(await run(["status"], recordingIo(), rt)).toBe(0);
-      expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toMatchObject({
-        version: 1,
-      });
-    } finally {
-      chmodSync(dir, 0o700);
-    }
-  });
+  // Windows ignores the read-only flag on a folder (the only mode bit chmod sets there), so the folder stays writable.
+  it.skipIf(process.platform === "win32")(
+    "keeps the first layout on disk when the folder cannot be written, and still works",
+    async () => {
+      const { rt, keychain, dir } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo() }) });
+      writeV1(dir, "keychain");
+      keychain.set(API, LIVE_KEY);
+      chmodSync(dir, 0o500);
+      try {
+        expect(await run(["status"], recordingIo(), rt)).toBe(0);
+        expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toMatchObject({
+          version: 1,
+        });
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    },
+  );
 
   it("never reads or overwrites a file from a newer beepy", async () => {
     const { rt, dir } = fakeRuntime();

@@ -70,11 +70,14 @@ There are two ways to give the CLI an API key.
 
 Where the key is kept:
 
-| System               | Place                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| macOS                | the macOS Keychain                                                                          |
-| Linux                | the Secret Service keyring (`secret-tool`)                                                  |
-| Other, or no keyring | a file only you can read: `~/.config/beepy/credentials.json` (`%APPDATA%\beepy` on Windows) |
+| System               | Place                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS                | the macOS Keychain                                                                                                                                                               |
+| Linux                | the Secret Service keyring (`secret-tool`)                                                                                                                                       |
+| Windows              | the Windows Credential Manager (a generic credential named `beepy-cli:…`, kept on this computer only)                                                                            |
+| Other, or no keyring | a file only you can read: `~/.config/beepy/credentials.json`; on Windows `%APPDATA%\beepy\credentials.json`, made owner-only with `icacls` (beepy stores no key when that fails) |
+
+On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
 `beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use.
 

@@ -2,9 +2,19 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import { CliError } from "./errors.js";
 import type { Runtime } from "./runtime.js";
+import {
+  CREDENTIAL_NOT_FOUND,
+  credentialArgs,
+  credentialTarget,
+  powershellPath,
+  restrictToOwner,
+} from "./windows-store.js";
 
-/** Where a key lives: the OS keychain (macOS), the Secret Service keyring (Linux), or a file only its owner can read. */
-export type Storage = "keychain" | "keyring" | "file";
+/**
+ * Where a key lives: the OS keychain (macOS), the Secret Service keyring (Linux), the Credential Manager (Windows), or a
+ * file only its owner can read.
+ */
+export type Storage = "keychain" | "keyring" | "credential_manager" | "file";
 export type KeySource = Storage | "env";
 
 /** Who a stored key belongs to, as `GET /v1/key` said when it was last read. Any field may be unknown (`null`). */
@@ -77,12 +87,28 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
-/** Writes a file readable only by its owner (0600 in a 0700 folder), replacing it in one step. */
-export async function writePrivate(rt: Runtime, name: string, value: unknown): Promise<void> {
+/**
+ * Writes a file readable only by its owner (0600 in a 0700 folder), replacing it in one step. Windows ignores those
+ * modes, so a file that holds a `secret` is made owner-only there with `icacls` while it is still empty; when that
+ * fails, nothing is written.
+ */
+export async function writePrivate(
+  rt: Runtime,
+  name: string,
+  value: unknown,
+  o: { readonly secret?: boolean } = {},
+): Promise<void> {
   const dir = configDir(rt);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, name);
   const temp = `${path}.${String(process.pid)}.tmp`;
+  if (o.secret === true && rt.platform === "win32") {
+    await writeFile(temp, "", { mode: 0o600 });
+    if (!(await restrictToOwner(rt, temp))) {
+      await rm(temp, { force: true });
+      throw new Error(`could not make ${path} readable only by you (icacls)`);
+    }
+  }
   await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   await chmod(temp, 0o600);
   await rename(temp, path);
@@ -92,7 +118,7 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const isStorage = (value: unknown): value is Storage =>
-  value === "keychain" || value === "keyring" || value === "file";
+  value === "keychain" || value === "keyring" || value === "credential_manager" || value === "file";
 
 function readIdentity(value: unknown): Identity | null {
   if (!isObject(value)) return null;
@@ -281,10 +307,43 @@ function secretTool(rt: Runtime): SecureStore {
   };
 }
 
+/** A name or key with a line break would split the stdin lines the Credential Manager script reads. */
+const UNSAFE_FOR_LINES = /[\r\n]/;
+
+/**
+ * Windows: the Credential Manager through `powershell.exe` (advapi32 `CredRead` / `CredWrite` / `CredDelete`). The
+ * script is fixed; the entry name and the key go in on stdin, never on the command line or in a file.
+ */
+function windowsCredentials(rt: Runtime): SecureStore {
+  const run = (op: "get" | "set" | "delete", lines: readonly string[]) =>
+    rt.exec(powershellPath(rt), credentialArgs(op), `${lines.join("\n")}\n`);
+  return {
+    kind: "credential_manager",
+    async get(account) {
+      if (UNSAFE_FOR_LINES.test(account)) return null;
+      const r = await run("get", [credentialTarget(account)]);
+      if (r.code === CREDENTIAL_NOT_FOUND) return null;
+      const key = r.stdout.trim();
+      return r.code === 0 && key !== "" ? key : null;
+    },
+    async set(account, key) {
+      if (UNSAFE_FOR_LINES.test(account) || UNSAFE_FOR_LINES.test(key)) return false;
+      const r = await run("set", [credentialTarget(account), key]);
+      return r.code === 0 && (await this.get(account)) === key;
+    },
+    async delete(account) {
+      if (UNSAFE_FOR_LINES.test(account)) return;
+      await run("delete", [credentialTarget(account)]);
+    },
+  };
+}
+
 function secureStoreFor(rt: Runtime, kind?: Storage): SecureStore | null {
   if (rt.platform === "darwin" && (kind === undefined || kind === "keychain"))
     return macKeychain(rt);
   if (rt.platform === "linux" && (kind === undefined || kind === "keyring")) return secretTool(rt);
+  if (rt.platform === "win32" && (kind === undefined || kind === "credential_manager"))
+    return windowsCredentials(rt);
   return null;
 }
 
@@ -306,10 +365,10 @@ async function writeKeyFile(rt: Runtime, ref: string, key: string | null): Promi
     await rm(join(configDir(rt), KEY_FILE), { force: true });
     return;
   }
-  await writePrivate(rt, KEY_FILE, keys);
+  await writePrivate(rt, KEY_FILE, keys, { secret: true });
 }
 
-/** Keeps a key under a name: the secure store when there is one, else the 0600 file. Returns where it went. */
+/** Keeps a key under a name: the secure store when there is one, else the owner-only file. Returns where it went. */
 export async function putSecret(rt: Runtime, ref: string, key: string): Promise<Storage> {
   try {
     const secure = secureStoreFor(rt);
@@ -340,4 +399,20 @@ export async function deleteSecret(rt: Runtime, ref: string, storage: Storage): 
   const secure = secureStoreFor(rt, storage);
   if (secure !== null) await attempt(() => secure.delete(ref), undefined);
   await writeKeyFile(rt, ref, null);
+}
+
+/**
+ * Windows: copies a key kept in the file (by an older beepy, or when the Credential Manager could not be used) into
+ * the Credential Manager. The file keeps it until the caller has pointed the profile at the new place. Returns the new
+ * place, or null when the key stays in the file.
+ */
+export async function secureFileKey(
+  rt: Runtime,
+  ref: string,
+  key: string,
+): Promise<Storage | null> {
+  if (rt.platform !== "win32") return null;
+  const secure = secureStoreFor(rt);
+  if (secure === null) return null;
+  return (await attempt(() => secure.set(ref, key), false)) ? secure.kind : null;
 }

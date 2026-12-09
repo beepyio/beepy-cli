@@ -11,8 +11,13 @@
 </p>
 
 <p align="center">
+  <!-- x-release-please-start-version -->
+  <img
+    alt="Version: v0.1.0"
+    src="https://img.shields.io/static/v1?label=version&message=v0.1.0&color=264D83&style=flat-square&labelColor=13253D">
+  <!-- x-release-please-end -->
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-545B65?style=flat-square&labelColor=13253D"></a>
-  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/beepyio/beepy-cli/ci.yml?branch=main&style=flat-square&label=CI&labelColor=13253D"></a>
+  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange.svg?style=flat-square&labelColor=13253D">
 </p>
 
@@ -25,7 +30,7 @@
   </picture>
 </p>
 
-<!-- npm badge goes into the row above with the first release. -->
+<!-- The Release PR bumps the version badge (alt and URL on their own lines: release-please changes the first version on each line). It becomes the live npm version badge with the first release. -->
 
 ## What it is
 
@@ -35,14 +40,35 @@
 
 ## Install
 
-_Available with the first release._ npm (Node.js 22.12+, also Windows): `npm install -g @beepyio/cli` · no install: `npx @beepyio/cli send "Hello"` · Homebrew: `brew install beepyio/tap/beepy` · single-file program (macOS, Linux): `curl -fsSL https://beepy.io/install.sh | sh`. Checksums and other options: [reference](docs/reference.md#install).
+_Available with the first release._
+
+```sh
+# npm (Node.js 22.12+, also Windows)
+npm install -g @beepyio/cli
+
+# No install: run it once with npx
+npx @beepyio/cli send "Hello"
+
+# Homebrew
+brew install beepyio/tap/beepy
+
+# Single-file program (macOS, Linux)
+curl -fsSL https://beepy.io/install.sh | sh
+```
+
+Checksums and other options: [reference](docs/reference.md#install).
 
 ## Quick start
 
 ```sh
-beepy login                                                 # 1. sign in with the browser
-beepy send "Hello from my terminal"                         # 2. send your first post
-beepy ask --confirm "Ship it?" --wait=5m && echo "Approved" # 3. ask, wait, use the answer
+# 1. Sign in (opens the browser)
+beepy login
+
+# 2. Send your first post
+beepy send "Hello from my terminal"
+
+# 3. Ask, wait, use the answer
+beepy ask --confirm "Ship it?" --wait=5m && echo "Approved"
 ```
 
 No browser (server, CI, AI agent)? Make an API key in the web panel and set `BEEPY_API_KEY` instead of step 1.
