@@ -5,15 +5,18 @@ const FRAME_MS = 100;
 /** Filled elements per frame (12 × 100 ms = 1.2 s): ghost, dash → dot → dot → amber dot, hold, fade. */
 const FILLED = [0, 1, 2, 3, 4, 4, 4, 4, 4, -1, -1, 0];
 
-/** One frame of the Morse b `━━━ • • •` (ASCII `-...`). */
+/**
+ * One frame of the Morse b at text size, `━•••` (ASCII `-...`): in a terminal cell the dash is about three dots long and
+ * the gaps about one dot, as in Morse, in 4 cells.
+ */
 export function spinnerFrame(style: Style, frame: number): string {
-  const elements = style.ascii ? ["-", ".", ".", "."] : ["━━━", "•", "•", "•"];
+  const elements = style.ascii ? ["-", ".", ".", "."] : ["━", "•", "•", "•"];
   const filled = FILLED[frame % FILLED.length] ?? 0;
   const parts = elements.map((element, i) => {
     if (filled === -1 || i >= filled) return style.paint("muted", element);
     return i === 3 ? style.bold(style.paint("amber", element)) : element;
   });
-  return parts.join(style.ascii ? "" : " ");
+  return parts.join("");
 }
 
 export interface Spinner {

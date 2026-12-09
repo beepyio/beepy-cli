@@ -1,5 +1,8 @@
-/** Colour roles for output. Meaning is always symbol + word; colour only helps. */
-export type Role = "muted" | "accent" | "success" | "warning" | "error" | "amber";
+/**
+ * Colour roles for output. Meaning is always symbol + word; colour only helps. `highlight` is a value to look at or type
+ * (a matching code, a URL, a command) in amber; `amber` is the brand dot (the spinner's last dot).
+ */
+export type Role = "muted" | "accent" | "success" | "warning" | "error" | "amber" | "highlight";
 
 /** 0 none · 1 the theme's 16 colours · 2 xterm-256 · 3 truecolor. */
 export type ColorLevel = 0 | 1 | 2 | 3;
@@ -30,7 +33,7 @@ export function colorLevel(o: {
   return 1;
 }
 
-/** The terminal's background from `COLORFGBG` ("fg;bg"); null when unknown (then the theme's own 16 colours). */
+/** The terminal's background from `COLORFGBG` ("fg;bg"); null when unknown (then the theme's 16 colours, amber aside). */
 export function background(env: Env): Background | null {
   const bg = Number((env.COLORFGBG ?? "").split(";").at(-1));
   if (!Number.isInteger(bg) || (env.COLORFGBG ?? "") === "") return null;
@@ -63,10 +66,27 @@ const ANSI16: Record<Role, string> = {
   warning: "33",
   error: "31",
   amber: "33",
+  highlight: "33",
 };
 const X256: Record<Background, Record<Role, number>> = {
-  light: { muted: 240, accent: 24, success: 29, warning: 94, error: 124, amber: 208 },
-  dark: { muted: 145, accent: 110, success: 114, warning: 221, error: 210, amber: 208 },
+  light: {
+    muted: 240,
+    accent: 24,
+    success: 29,
+    warning: 94,
+    error: 124,
+    amber: 208,
+    highlight: 130,
+  },
+  dark: {
+    muted: 145,
+    accent: 110,
+    success: 114,
+    warning: 221,
+    error: 210,
+    amber: 208,
+    highlight: 208,
+  },
 };
 const TRUECOLOR: Record<Background, Record<Role, string>> = {
   light: {
@@ -76,6 +96,7 @@ const TRUECOLOR: Record<Background, Record<Role, string>> = {
     warning: "#886200",
     error: "#B32322",
     amber: "#FF9805",
+    highlight: "#8F4F00",
   },
   dark: {
     muted: "#AAAEB5",
@@ -84,13 +105,21 @@ const TRUECOLOR: Record<Background, Record<Role, string>> = {
     warning: "#F1C961",
     error: "#FF988C",
     amber: "#FF9805",
+    highlight: "#FF9805",
   },
 };
 
+/**
+ * Amber is ours on any background, so it keeps its 256 / truecolor value when the background is unknown (as on a dark
+ * one); the other roles then use the theme's 16 colours, which the theme keeps readable.
+ */
+const OWN_COLOUR: ReadonlySet<Role> = new Set(["amber", "highlight"]);
+
 function sgrFor(level: ColorLevel, bg: Background | null, role: Role): string {
-  if (level === 1 || bg === null) return ANSI16[role];
-  if (level === 2) return `38;5;${String(X256[bg][role])}`;
-  const hex = TRUECOLOR[bg][role];
+  const known = bg ?? (OWN_COLOUR.has(role) ? "dark" : null);
+  if (level === 1 || known === null) return ANSI16[role];
+  if (level === 2) return `38;5;${String(X256[known][role])}`;
+  const hex = TRUECOLOR[known][role];
   const rgb = [1, 3, 5].map((i) => String(parseInt(hex.slice(i, i + 2), 16)));
   return `38;2;${rgb.join(";")}`;
 }

@@ -6,6 +6,7 @@ import { CliError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { resolveKey } from "../core/key-store.js";
 import type { Runtime } from "../core/runtime.js";
+import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
 import { count, keyValues } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
@@ -14,14 +15,14 @@ import { keyInUse, maskedKey, reachText } from "./render.js";
 
 const t = messages.whoami;
 
+/** The workspace's posts and asks this month (`GET /v1/key` gives the workspace's counts, not the key's own). */
 function usageText(info: KeyInfo): string | null {
-  const used = (key: string) => {
+  const used = (key: string, word: (n: number, shown: string) => string) => {
     const line = info.usage?.find((u) => u.limit_key === key);
-    return line === undefined ? null : count(line.used);
+    return line === undefined ? [] : [word(line.used, count(line.used))];
   };
-  const posts = used("posts_month");
-  const asks = used("asks_month");
-  return posts === null && asks === null ? null : t.usage(posts, asks);
+  const parts = [...used("posts_month", t.posts), ...used("asks_month", t.asks)];
+  return parts.length === 0 ? null : t.usage(parts);
 }
 
 function channelCell(info: KeyInfo): string | readonly string[] {
@@ -31,7 +32,7 @@ function channelCell(info: KeyInfo): string | readonly string[] {
   return (info.channels ?? []).map((c) => c.name);
 }
 
-/** `GET /v1/key`: who the key belongs to, what it reaches and what it may do. */
+/** `GET /v1/key`: who the key belongs to, what it reaches and what it may do; then the CLI's version, as in `status`. */
 async function whoami(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode> {
   const apiUrl = resolveApiUrl(rt.env);
   const key = await resolveKey(rt, apiUrl);
@@ -54,7 +55,11 @@ async function whoami(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode>
   if (info.mode !== undefined) rows.push([t.mode, info.mode === "test" ? t.modeTest : t.modeLive]);
   rows.push([t.can, info.scopes.map((name) => messages.scopes[name] ?? name).join(", ")]);
   const usage = usageText(info);
-  if (usage !== null) rows.push([t.thisMonth, usage]);
+  if (usage !== null) rows.push([t.usageLabel, usage]);
+  rows.push([
+    messages.status.version,
+    messages.status.versionLine(CLI_VERSION, rt.nodeVersion, `${rt.platform}-${rt.arch}`),
+  ]);
   out.io.out(keyValues(rows, out.width));
   return ExitCode.Ok;
 }

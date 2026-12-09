@@ -18,7 +18,7 @@ export const en = {
     logout: "Sign out: revoke the key beepy login made and remove it from this computer",
     whoami: "Show the workspace, key and channels in use",
     status: "Check the connection to Beepy and the key in use",
-    send: "Send a post: a title, then text (read from stdin when piped)",
+    send: "Send a post: a title, then text (from stdin when no title is given)",
     resolve: "Mark a post as resolved",
     ask: "Send an ask; --wait waits for the answer",
     run: "Run a command; post when it starts and ends",
@@ -72,19 +72,19 @@ export const en = {
     channels: "Channels",
     mode: "Mode",
     can: "Can",
-    thisMonth: "This month",
+    /** The API counts usage per workspace (plan limits), not per key. */
+    usageLabel: "Workspace use",
     none: "none",
     modeLive: "live",
     modeTest: "test, nothing is delivered",
-    usage: (posts: string | null, asks: string | null) =>
-      [posts === null ? null : `${posts} posts`, asks === null ? null : `${asks} asks`]
-        .filter((part) => part !== null)
-        .join(", "),
+    posts: (n: number, shown: string) => `${shown} ${n === 1 ? "post" : "posts"}`,
+    asks: (n: number, shown: string) => `${shown} ${n === 1 ? "ask" : "asks"}`,
+    usage: (parts: readonly string[]) => `${parts.join(", ")} this month (not only this key)`,
   },
   send: {
     args: {
       title: "First line of the post; left out, the first line of stdin",
-      text: "Text under the title; left out and piped, stdin",
+      text: "Text under the title",
     },
     options: {
       channel: "Channel to send to, by name or id (needed when the key reaches more than one)",
@@ -103,15 +103,18 @@ export const en = {
 Examples:
   beepy send "Backup done"
   beepy send "Deploy finished" "web is live" --tone success
-  df -h | beepy send "Disk report" --channel Ops
+  printf "Backup done\\n12 GB" | beepy send
+  df -h | beepy send "Disk report" --body - --channel Ops
   beepy send "Build failed" --body @build.log --body-type log
 `,
     sent: (title: string, channel: string) => `Sent "${title}" to ${channel}`,
     updated: (title: string, channel: string, revision: string) =>
       `Updated "${title}" in ${channel}, revision ${revision}`,
     unchanged: (title: string, channel: string) => `Already up to date: "${title}" in ${channel}`,
-    duplicate: (title: string, channel: string) =>
-      `Not sent again: "${title}" went to ${channel} less than a minute ago`,
+    duplicate: (title: string) => `Not sent again: "${title}"`,
+    /** The API's duplicate guard: the same post from the same key to the same channel within 60 s. */
+    duplicateWhy: (channel: string) =>
+      `The same post went to ${channel} less than a minute ago, so Beepy did not send it again. To send it anyway, wait a minute or change the title or text.`,
     replayed: (title: string, channel: string) =>
       `Already sent "${title}" to ${channel} with this idempotency key`,
     channelById: (id: string) => `channel ${id}`,

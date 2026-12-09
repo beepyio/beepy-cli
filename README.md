@@ -69,7 +69,7 @@ beepy send "Deploy finished" --tone success
 | Command                             | What it does                                                                       |
 | ----------------------------------- | ---------------------------------------------------------------------------------- |
 | `beepy login` / `logout` / `whoami` | Sign in, sign out, show who you are signed in as                                   |
-| `beepy send "<title>" ["<text>"]`   | Send one post; reads the text from stdin when piped                                |
+| `beepy send "<title>" ["<text>"]`   | Send one post; with no title, reads the post from stdin                            |
 | `beepy resolve <post id>`           | Mark a post as resolved                                                            |
 | `beepy ask "<title>"`               | Ask a question (options, free text or `--confirm`); `--wait` blocks until answered |
 | `beepy run -- <command>`            | Run a command, report success or failure, keep its exit code                       |
@@ -93,10 +93,11 @@ On a server, use a key made in the web panel: set `BEEPY_API_KEY`, or store it o
 
 ### Sending posts
 
-The first line is the title and the rest is the text: from the arguments, or from stdin when it is piped and the text argument is left out (`df -h | beepy send "Disk report"`, or `printf "Backup done\n12 GB" | beepy send`). stdin is never read from a terminal or `/dev/null`, and not when both arguments are given; inside a `while read` loop, give both arguments or add `< /dev/null`.
+The first line is the title and the rest is the text: from the arguments, or from stdin when no title is given (`printf "Backup done\n12 GB" | beepy send`). With a title, stdin is read only for `--body -`, so a command's output goes into the post's body (`df -h | beepy send "Disk report" --body -`) and a pipe nobody closes never keeps the CLI waiting. stdin is never read from a terminal or `/dev/null`; inside a `while read` loop, give a title.
 
 - `--channel <name or id>` picks the channel when the key reaches more than one; a key with one channel needs none.
 - `--priority`, `--tone`, `--tag` (up to 5), `--url` (https), `--event`, `--collapse-key` (update the open post with the same key), `--expires-in` (`30m`, `4h`, `7d`), `--body` (`-` for stdin, `@file`, or the value) and `--body-type` map to the fields of `POST /v1/posts`.
+- The same post (same title, text and options) sent again to the same channel with the same key within a minute is not sent twice: the CLI prints `! Not sent again` with the reason and exits 0. To send it anyway, wait a minute or change the title or text.
 - Every send carries an idempotency key, and the CLI tries again (at most 3 times, same key) when the API cannot be reached or is busy, so a post is never sent twice. `--idempotency-key <key>` reuses your own key across runs, for example a CI job that is re-run.
 - `beepy send` prints where the post went and its id; `beepy resolve <post id>` closes it. With `--json`, both print the API's answer as is.
 

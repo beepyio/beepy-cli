@@ -112,7 +112,24 @@ describe("beepy send", () => {
     expect(api.sent[0]?.body).toEqual({ title: "Backup done", text: "12 GB in 4m 05s" });
   });
 
-  it("puts stdin under a title argument, and leaves stdin alone when both arguments are given", async () => {
+  it("never reads stdin under a title argument, so an open pipe nobody closes does not hang", async () => {
+    const api = postsApi();
+    let reads = 0;
+    const { rt } = setup(api.handler, {
+      stdinIsPiped: true,
+      readStdin: () => {
+        reads += 1;
+        return new Promise<string>(() => undefined);
+      },
+    });
+    expect(await run(["send", "Disk almost full"], recordingIo(), rt)).toBe(0);
+    expect(api.sent[0]?.body).toEqual({ title: "Disk almost full" });
+    expect(await run(["send", "Disk almost full", "see df"], recordingIo(), rt)).toBe(0);
+    expect(api.sent[1]?.body).toEqual({ title: "Disk almost full", text: "see df" });
+    expect(reads).toBe(0);
+  });
+
+  it("reads stdin into the body with --body -, under a title argument", async () => {
     const api = postsApi();
     let reads = 0;
     const { rt } = setup(api.handler, {
@@ -122,10 +139,8 @@ describe("beepy send", () => {
         return Promise.resolve("Filesystem 93%\n");
       },
     });
-    expect(await run(["send", "Disk almost full"], recordingIo(), rt)).toBe(0);
-    expect(api.sent[0]?.body).toEqual({ title: "Disk almost full", text: "Filesystem 93%" });
-    expect(await run(["send", "Disk almost full", "see df"], recordingIo(), rt)).toBe(0);
-    expect(api.sent[1]?.body).toEqual({ title: "Disk almost full", text: "see df" });
+    expect(await run(["send", "Disk almost full", "--body", "-"], recordingIo(), rt)).toBe(0);
+    expect(api.sent[0]?.body).toEqual({ title: "Disk almost full", body: "Filesystem 93%\n" });
     expect(reads).toBe(1);
   });
 
@@ -299,12 +314,34 @@ describe("beepy send", () => {
     }
     expect(lines[0]).toContain('✓ Updated "Backup done" in Payments, revision 3\n');
     expect(lines[1]).toContain('✓ Already up to date: "Backup done" in Payments\n');
-    expect(lines[2]).toContain(
-      '! Not sent again: "Backup done" went to Payments less than a minute ago\n',
+    expect(lines[2]).toBe(
+      [
+        '! Not sent again: "Backup done"',
+        "  The same post went to Payments less than a minute ago, so Beepy did not send",
+        "  it again. To send it anyway, wait a minute or change the title or text.",
+        `  Post ${POST_ID}`,
+        "",
+      ].join("\n"),
     );
     expect(lines[3]).toBe(
       `✓ Sent "Backup done" to Payments\n  Post ${POST_ID}\n  Test key: nothing is delivered.\n`,
     );
+  });
+
+  it("explains a duplicate within the terminal width and in --json keeps the API answer", async () => {
+    const api = postsApi(ONE_CHANNEL, () => json(200, post({ outcome: "duplicate" })));
+    const { rt } = setup(api.handler);
+    const narrow = { ...recordingIo(), columns: 40 };
+    expect(await run(["send", "Backup done"], narrow, rt)).toBe(0);
+    const why = narrow.stdout().split("\n").slice(1, -2); // between the result line and the post id
+    expect(why.length).toBeGreaterThan(2);
+    expect(why.every((line) => line.length <= 40 && line.startsWith("  "))).toBe(true);
+    expect(why.join(" ").replace(/ +/g, " ")).toContain(
+      "wait a minute or change the title or text.",
+    );
+    const asJson = recordingIo();
+    expect(await run(["--json", "send", "Backup done"], asJson, rt)).toBe(0);
+    expect(JSON.parse(asJson.stdout())).toMatchObject({ outcome: "duplicate", id: POST_ID });
   });
 
   it("says when a reused idempotency key brought back an earlier answer", async () => {

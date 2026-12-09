@@ -45,7 +45,7 @@ export function startUpdateNotice(
     });
     const s = out.err;
     out.hint(
-      `${s.paint("muted", s.sym("arr"))} ${messages.update.available(notice.latest, notice.current)} ${s.paint("accent", updateCommand(notice))}`,
+      `${s.paint("muted", s.sym("arr"))} ${messages.update.available(notice.latest, notice.current)} ${s.paint("highlight", updateCommand(notice))}`,
     );
   };
 }

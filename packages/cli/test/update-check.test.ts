@@ -114,7 +114,7 @@ describe("the new version line", () => {
       "› beepy 0.2.0 is out (you have 0.1.0): npm install -g @beepyio/cli\n",
     );
     expect(s.raw()).toBe(
-      "\x1b[2m›\x1b[22m beepy 0.2.0 is out (you have 0.1.0): \x1b[36mnpm install -g @beepyio/cli\x1b[39m\n",
+      "\x1b[2m›\x1b[22m beepy 0.2.0 is out (you have 0.1.0): \x1b[33mnpm install -g @beepyio/cli\x1b[39m\n",
     );
     expect(s.requests).toHaveLength(1);
     expect(s.requests[0]?.headers.get("User-Agent")).toBe("beepy-cli");
