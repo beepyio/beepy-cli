@@ -94,9 +94,7 @@ describe("beepy send", () => {
     const { rt, requests } = setup(api.handler);
     const io = recordingIo();
     expect(await run(["send", "Backup done", "12 GB in 4m 05s"], io, rt)).toBe(0);
-    expect(io.stdout()).toBe(
-      `✓ Sent "Backup done" to Kestrel Labs › #Payments\n  Post ${POST_ID}\n`,
-    );
+    expect(io.stdout()).toBe(`✓ Sent "Backup done" to Hugsy › #Payments\n  Post ${POST_ID}\n`);
     expect(io.stderr()).toBe("");
     expect(api.sent[0]?.body).toEqual({ title: "Backup done", text: "12 GB in 4m 05s" });
     expect(api.sent[0]?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
@@ -201,7 +199,7 @@ describe("beepy send", () => {
         body_type: "log",
       },
     });
-    expect(io.stdout()).toContain(`✓ Sent "Build failed" to Kestrel Labs › #Deploys\n`);
+    expect(io.stdout()).toContain(`✓ Sent "Build failed" to Hugsy › #Deploys\n`);
   });
 
   it("shows the tone after the result line, coloured in a colour terminal", async () => {
@@ -211,14 +209,12 @@ describe("beepy send", () => {
     const { rt } = setup(api.handler);
     const io = recordingIo();
     expect(await run(["send", "Deploy finished", "--tone", "success"], io, rt)).toBe(0);
-    expect(io.stdout()).toContain(
-      `✓ Sent "Deploy finished" to Kestrel Labs › #Payments  ● success\n`,
-    );
+    expect(io.stdout()).toContain(`✓ Sent "Deploy finished" to Hugsy › #Payments  ● success\n`);
     const { rt: colour } = setup(api.handler, {}, { COLORTERM: "truecolor", COLORFGBG: "0;15" });
     const tty = recordingIo(true);
     expect(await run(["send", "Deploy finished", "--tone", "success"], tty, colour)).toBe(0);
     expect(tty.stdout()).toContain(
-      '\x1b[38;2;19;119;56m✓\x1b[39m \x1b[1mSent\x1b[22m "Deploy finished" to \x1b[38;2;38;77;131mKestrel Labs › #Payments\x1b[39m',
+      '\x1b[38;2;19;119;56m✓\x1b[39m \x1b[1mSent\x1b[22m "Deploy finished" to \x1b[38;2;38;77;131mHugsy › #Payments\x1b[39m',
     );
     expect(tty.stdout()).toContain(
       "\x1b[38;2;19;119;56m●\x1b[39m \x1b[38;2;84;91;101msuccess\x1b[39m",
@@ -298,7 +294,7 @@ describe("beepy send", () => {
     const io = recordingIo();
     expect(await run(["send", "Backup done", "--channel", "Deploys"], io, rt)).toBe(0);
     expect(api.sent[0]?.body).toMatchObject({ channel_id: DEPLOYS });
-    expect(io.stdout()).toContain('✓ Sent "Backup done" to Kestrel Labs › #Deploys\n');
+    expect(io.stdout()).toContain('✓ Sent "Backup done" to Hugsy › #Deploys\n');
     expect(paths(requests)).toEqual([
       "GET /v1/key",
       "GET /v1/channels",
@@ -321,20 +317,20 @@ describe("beepy send", () => {
       expect(await run(["send", "Backup done"], io, rt)).toBe(0);
       lines.push(io.stdout());
     }
-    expect(lines[0]).toContain('✓ Updated "Backup done" in Kestrel Labs › #Payments, revision 3\n');
-    expect(lines[1]).toContain('✓ Already up to date: "Backup done" in Kestrel Labs › #Payments\n');
+    expect(lines[0]).toContain('✓ Updated "Backup done" in Hugsy › #Payments, revision 3\n');
+    expect(lines[1]).toContain('✓ Already up to date: "Backup done" in Hugsy › #Payments\n');
     expect(lines[2]).toBe(
       [
         '! Not sent again: "Backup done"',
-        "  The same post went to Kestrel Labs › #Payments less than a minute ago, so",
-        "  Beepy did not send it again. To send it anyway, wait a minute or change the",
-        "  title or text.",
+        "  The same post went to Hugsy › #Payments less than a minute ago, so Beepy did",
+        "  not send it again. To send it anyway, wait a minute or change the title or",
+        "  text.",
         `  Post ${POST_ID}`,
         "",
       ].join("\n"),
     );
     expect(lines[3]).toBe(
-      `✓ Sent "Backup done" to Kestrel Labs › #Payments\n  Post ${POST_ID}\n  Test key: nothing is delivered.\n`,
+      `✓ Sent "Backup done" to Hugsy › #Payments\n  Post ${POST_ID}\n  Test key: nothing is delivered.\n`,
     );
   });
 
@@ -359,7 +355,7 @@ describe("beepy send", () => {
     const { rt } = setup(api.handler);
     const io = recordingIo();
     expect(await run(["send", "Backup done", "--idempotency-key", "nightly-1"], io, rt)).toBe(0);
-    expect(io.stdout()).toContain("to Kestrel Labs › #Payments with this idempotency key\n");
+    expect(io.stdout()).toContain("to Hugsy › #Payments with this idempotency key\n");
   });
 
   it("warns about tags the API left out", async () => {
@@ -394,7 +390,7 @@ describe("beepy send", () => {
     const [first = ""] = io.stdout().split("\n");
     expect(first).not.toContain("\x1b");
     expect(first.length).toBe(80);
-    expect(first).toMatch(/^✓ Sent "Deploy \[2Jx+…" to Kestrel Labs › #Payments {2}● info$/);
+    expect(first).toMatch(/^✓ Sent "Deploy \[2Jx+…" to Hugsy › #Payments {2}● info$/);
   });
 
   it("tries again with the same idempotency key when the API cannot be reached", async () => {

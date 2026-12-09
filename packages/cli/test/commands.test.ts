@@ -22,7 +22,7 @@ const tokenAnswer = {
   scope: "posts:write asks:write own:read",
   api_key_id: "0193e000-0000-7000-8000-00000000c101",
   connection_id: "0193e500-0000-7000-8000-00000000e101",
-  workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Kestrel Labs" },
+  workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Hugsy" },
   channel_access: "custom",
   channels: [{ id: "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99", name: "Payments" }],
 };
@@ -83,7 +83,7 @@ describe("beepy login", () => {
       "  Only approve if the browser shows the same code.\n\n... Waiting for approval in the browser…\n",
     );
     expect(io.stdout()).toBe(
-      "✓ Signed in: Kestrel Labs › Payments, Deploys (profile default)\n" +
+      "✓ Signed in: Hugsy › Payments, Deploys (profile default)\n" +
         "  The key bpy_live_…x7Qd is in the macOS Keychain.\n" +
         '  Next  beepy send "Hello from dana-mbp"\n',
     );
@@ -131,7 +131,7 @@ describe("beepy login", () => {
     const result = JSON.parse(io.stdout()) as Record<string, unknown>;
     expect(result).toMatchObject({
       status: "signed_in",
-      workspace: { name: "Kestrel Labs" },
+      workspace: { name: "Hugsy" },
       channel_access: "custom",
       key: { prefix: "bpy_live_", last4: "x7Qd" },
       stored_in: "keychain",
@@ -151,7 +151,7 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(0);
     expect(io.stdout()).toContain(
-      "✓ Already signed in: Kestrel Labs › Payments, Deploys (profile default)\n" +
+      "✓ Already signed in: Hugsy › Payments, Deploys (profile default)\n" +
         "  The key bpy_live_…9fK2 is in the macOS Keychain.\n",
     );
     expect(io.stdout()).toContain("To add another workspace or account: beepy login --new\n");
@@ -159,7 +159,7 @@ describe("beepy login", () => {
     expect(await run(["login", "--new"], again, rt)).toBe(0);
     expect([...keychain.values()]).toEqual([LIVE_KEY]);
     expect(revoked).toEqual([OTHER_KEY]);
-    expect(again.stdout()).toContain("✓ Signed in again: Kestrel Labs");
+    expect(again.stdout()).toContain("✓ Signed in again: Hugsy");
     expect(again.stderr()).toContain("The previous key of profile default was revoked.");
   });
 
@@ -286,10 +286,10 @@ describe("beepy whoami", () => {
     expect(await run(["whoami"], io, rt)).toBe(0);
     expect(io.stdout()).toBe(
       [
-        "Kestrel Labs › Beepy CLI on dana-mbp",
+        "Hugsy › Beepy CLI on dana-mbp",
         "",
         "  Profile          default · active profile",
-        "  Workspace        Kestrel Labs",
+        "  Workspace        Hugsy",
         "  Key              Beepy CLI on dana-mbp  bpy_live_…x7Qd",
         "  Stored in        macOS Keychain",
         "  Channels         Payments, Deploys",
@@ -409,7 +409,7 @@ describe("beepy status", () => {
     expect(io.stdout()).toBe(
       [
         "✓ API        api.beepy.io · 42 ms",
-        "✓ Signed in  Kestrel Labs › Payments, Deploys (bpy_live_…x7Qd, BEEPY_API_KEY)",
+        "✓ Signed in  Hugsy › Payments, Deploys (bpy_live_…x7Qd, BEEPY_API_KEY)",
         "  Profile    none: BEEPY_API_KEY",
         "  Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
         "",
@@ -481,7 +481,7 @@ describe("colour and plain output", () => {
       }).rt,
     );
     expect(io.stdout()).toContain(
-      "+ Signed in  Kestrel Labs > Payments, Deploys (bpy_live_...x7Qd, BEEPY_API_KEY)",
+      "+ Signed in  Hugsy > Payments, Deploys (bpy_live_...x7Qd, BEEPY_API_KEY)",
     );
   });
 });

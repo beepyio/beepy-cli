@@ -158,7 +158,7 @@ describe("beepy ask: the question", () => {
     expect(api.calls.created[0]?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(io.stdout()).toBe(
       "? Deploy web-panel@main to prod?\n" +
-        "  Sent to Kestrel Labs › #Deploys · Approve or Deny in Beepy\n" +
+        "  Sent to Hugsy › #Deploys · Approve or Deny in Beepy\n" +
         `  Ask ${ASK_ID}\n`,
     );
     expect(io.stderr()).toBe("");
@@ -245,7 +245,7 @@ describe("beepy ask: the question", () => {
       text: "v2.4 ships today\nwith dark mode",
       questions: [{ key: "answer", multi: false, allow_text: true }],
     });
-    expect(io.stdout()).toContain("  Sent to Kestrel Labs › #Deploys · Answer in Beepy\n");
+    expect(io.stdout()).toContain("  Sent to Hugsy › #Deploys · Answer in Beepy\n");
   });
 
   it("never reads stdin without --body -, so an open pipe does not hang it", async () => {
@@ -411,9 +411,7 @@ describe("beepy ask: the question", () => {
     const io = recordingIo();
     const args = ["ask", "Deploy?", "--confirm", "--idempotency-key", "deploy-8841"];
     expect(await run(args, io, rt)).toBe(0);
-    expect(io.stdout()).toContain(
-      "  Already sent to Kestrel Labs › #Deploys with this idempotency key\n",
-    );
+    expect(io.stdout()).toContain("  Already sent to Hugsy › #Deploys with this idempotency key\n");
   });
 });
 
@@ -427,7 +425,7 @@ describe("beepy ask --wait: exit codes", () => {
     expect(await run(confirmWait, io, rt)).toBe(0);
     expect(io.stdout()).toBe(
       "? Deploy web-panel@main to prod?\n" +
-        "  Sent to Kestrel Labs › #Deploys · Approve or Deny in Beepy\n" +
+        "  Sent to Hugsy › #Deploys · Approve or Deny in Beepy\n" +
         "✓ Approved by Dana Whitfield after 1m 12s\n",
     );
     expect(io.stderr()).toBe("... Waiting for an answer (up to 10m)\n");
@@ -613,7 +611,7 @@ describe("beepy ask --wait: the answer on stdout", () => {
     expect(io.stdout()).toBe("prod\n");
     expect(io.stderr()).toBe(
       "? Deploy where?\n" +
-        "  Sent to Kestrel Labs › #Deploys · Answer in Beepy\n" +
+        "  Sent to Hugsy › #Deploys · Answer in Beepy\n" +
         "... Waiting for an answer (up to 10m)\n" +
         "✓ Answered by Dana Whitfield after 1m 12s: Production\n",
     );

@@ -1,7 +1,8 @@
 # Contributing
 
-Thanks for helping to improve the Beepy CLI and the TypeScript SDK. The project is in development: the first release is not out
-yet, and larger changes are easier to agree on in an issue before a pull request.
+Thanks for helping to improve the Beepy CLI and the TypeScript client for the Beepy API (`@beepyio/sdk`). It is not a push SDK
+for your own app. The project is in development: the first release is not out yet, and larger changes are easier to agree on in
+an issue before a pull request.
 
 By contributing you agree that your contribution is licensed under the [MIT License](LICENSE) of this repository, and that you
 follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems go through the [security policy](SECURITY.md), never an issue.
@@ -28,7 +29,7 @@ node packages/cli/dist/bin/beepy.js --help
 | `npm run typecheck`  | TypeScript in every package                                                                |
 | `npm test`           | Vitest; `npm run coverage` adds the coverage report (80 % minimum)                         |
 | `npm run build`      | Compiles `packages/*/src` to `dist/`                                                       |
-| `npm run build:test` | A test version in `test-build/` (npm packages + this computer's program); see the README   |
+| `npm run build:test` | A test version in `test-build/` (npm packages + this computer's program); see below        |
 | `npm run generate`   | Regenerates the SDK types from `packages/sdk/openapi/public.v1.yaml`                       |
 | `npm run secrets`    | Scans the git history for secrets (needs [gitleaks](https://github.com/gitleaks/gitleaks)) |
 
@@ -59,6 +60,42 @@ Imports go one way, and ESLint enforces it: `bin → program → commands → co
 - `ui/` and `i18n/` never import `core/` or `commands/`; they render or hold what they are given.
 - Only `core/` creates the API client; other folders import SDK types with `import type`.
 - The SDK uses web APIs only (`fetch`, `URL`, `Request`): no Node.js built-ins, so it runs in Node.js, Bun, Deno and edge runtimes.
+
+## Testing a build
+
+You can try a change before it is released. Build a test version from your clone, after the [setup](#setup). Nothing is published.
+
+```sh
+npm run build:test
+```
+
+This writes the folder `test-build/` with:
+
+- both npm packages (`@beepyio/sdk` and `@beepyio/cli`) as `.tgz` files;
+- on macOS and Linux with [Bun](https://bun.sh) installed: the single-file `beepy` program for this computer.
+
+The version is `<version>-test.<commits>.g<commit>`, with `.dirty` at the end when there are uncommitted changes. So `beepy --version` tells you which build you are running.
+
+Install the two packages together, because the CLI needs the SDK from the same build. Or run the single-file program as it is:
+
+```sh
+npm install -g ./test-build/beepyio-sdk-*.tgz ./test-build/beepyio-cli-*.tgz
+./test-build/beepy --version
+```
+
+To point the build at another API, set `BEEPY_API_URL` (`https://`, or `http://` for `localhost`):
+
+```sh
+BEEPY_API_URL=http://localhost:8000 beepy status
+```
+
+To check your input without a key or an API, add `--dry-run` to `send`, `ask`, `resolve` or `run`.
+
+Remove the test version again:
+
+```sh
+npm uninstall -g @beepyio/cli @beepyio/sdk
+```
 
 ## The API contract and the SDK
 

@@ -9,7 +9,7 @@ import {
   approveInBrowser,
   fakeRuntime,
   json,
-  KESTREL,
+  HUGSY,
   keyInfo,
   LIVE_KEY,
   OTHER_KEY,
@@ -22,7 +22,7 @@ import {
 const API = "https://api.beepy.io";
 const THIRD_KEY = "bpy_live_exampleexampleZz99";
 const BETA: Identity = {
-  ...KESTREL,
+  ...HUGSY,
   workspace_id: "0193d000-0000-7000-8000-00000000b002",
   workspace_name: "Beta Ops",
 };
@@ -127,7 +127,7 @@ describe("storage v2 and the move from the first layout", () => {
       key_id: "k1",
     });
     // the first `GET /v1/key` with the profile fills in whose key it is
-    expect(host.profiles.default?.identity).toMatchObject({ workspace_name: "Kestrel Labs" });
+    expect(host.profiles.default?.identity).toMatchObject({ workspace_name: "Hugsy" });
     expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/v1/key"]);
     expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toMatchObject({
       version: 2,
@@ -263,16 +263,14 @@ describe("profile names", () => {
     profiles: Object.fromEntries(names.map((n) => [n, {} as never])),
   });
   it("starts with default, then the workspace slug, then the e-mail, then a number", () => {
-    expect(autoName(host(), KESTREL)).toBe("default");
-    expect(autoName(host("default"), KESTREL)).toBe("kestrel-labs");
-    const withMail = { ...KESTREL, email: "Rabia.K@example.com" };
-    expect(autoName(host("default", "kestrel-labs"), withMail)).toBe("kestrel-labs-rabia-k");
-    expect(autoName(host("default", "kestrel-labs", "kestrel-labs-rabia-k"), withMail)).toBe(
-      "kestrel-labs-rabia-k-2",
-    );
-    expect(autoName(host("default", "kestrel-labs"), KESTREL)).toBe("kestrel-labs-2");
-    expect(autoName(host("x"), { ...KESTREL, workspace_slug: "acme" })).toBe("acme");
-    const long = autoName(host("x"), { ...KESTREL, workspace_name: "A".repeat(50) });
+    expect(autoName(host(), HUGSY)).toBe("default");
+    expect(autoName(host("default"), HUGSY)).toBe("hugsy");
+    const withMail = { ...HUGSY, email: "Rabia.K@example.com" };
+    expect(autoName(host("default", "hugsy"), withMail)).toBe("hugsy-rabia-k");
+    expect(autoName(host("default", "hugsy", "hugsy-rabia-k"), withMail)).toBe("hugsy-rabia-k-2");
+    expect(autoName(host("default", "hugsy"), HUGSY)).toBe("hugsy-2");
+    expect(autoName(host("x"), { ...HUGSY, workspace_slug: "acme" })).toBe("acme");
+    const long = autoName(host("x"), { ...HUGSY, workspace_name: "A".repeat(50) });
     expect(long).toHaveLength(32);
   });
   it("makes a workspace name into a-z 0-9 -", () => {
@@ -317,14 +315,14 @@ describe("beepy login with profiles", () => {
     const maker = {
       id: "0193c000-0000-7000-8000-00000000d001",
       name: "Dana",
-      email: "dana@kestrel.example",
+      email: "dana.okafor@hugsy.example",
     };
     const { rt } = fakeRuntime({ api: fakeApi({ [LIVE_KEY]: keyInfo({ maker }) }), ...browser });
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(0);
     // 83 columns on one line: the channel and the profile go on the next line.
     expect(io.stdout()).toContain(
-      "✓ Signed in: dana@kestrel.example · Kestrel Labs\n  › Payments, Deploys (profile default)\n",
+      "✓ Signed in: dana.okafor@hugsy.example · Hugsy\n  › Payments, Deploys (profile default)\n",
     );
     const profile = (await hostOf(rt)).profiles.default;
     expect(profile?.identity?.account_id).toBe(maker.id);
@@ -394,9 +392,7 @@ describe("beepy login with profiles", () => {
     await storeKey(rt, API, OTHER_KEY, { key_id: "old", made_by_login: true }, "acme");
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(0);
-    expect(io.stdout()).toContain(
-      "✓ Signed in again: Kestrel Labs › Payments, Deploys (profile acme)",
-    );
+    expect(io.stdout()).toContain("✓ Signed in again: Hugsy › Payments, Deploys (profile acme)");
     expect(io.stderr()).not.toContain("revoke");
     expect([...keychain.values()]).toEqual([LIVE_KEY]);
     expect(Object.keys((await hostOf(rt)).profiles)).toEqual(["acme"]);
@@ -416,7 +412,7 @@ describe("beepy login with profiles", () => {
     const io = recordingIo();
     expect(await run(["login", "--new", "--profile", "acme"], io, rt)).toBe(1);
     expect(io.stderr()).toContain(
-      "✗ Profile acme is Kestrel Labs, but the browser signed in as Beta Ops.\n  Nothing changed; the new key was revoked. Use another --profile name.\n",
+      "✗ Profile acme is Hugsy, but the browser signed in as Beta Ops.\n  Nothing changed; the new key was revoked. Use another --profile name.\n",
     );
     expect(revoked).toEqual([OTHER_KEY]);
     expect(await hostOf(rt)).toEqual(before);
@@ -474,7 +470,7 @@ describe("beepy login with profiles", () => {
     expect(await run(["login"], recordingIo(), rt)).toBe(0);
     const host = await hostOf(rt);
     expect(Object.keys(host.profiles)).toEqual(["default"]);
-    expect(host.profiles.default?.identity?.workspace_name).toBe("Kestrel Labs");
+    expect(host.profiles.default?.identity?.workspace_name).toBe("Hugsy");
     expect([...keychain.values()]).toEqual([LIVE_KEY]);
   });
 });
@@ -483,7 +479,7 @@ describe("beepy logout and beepy profiles", () => {
   it("cuts long accounts and workspaces so the table fits 80 columns", async () => {
     const { rt } = fakeRuntime({ api: fakeApi({}) });
     const long: Identity = {
-      ...KESTREL,
+      ...HUGSY,
       email: "greta.zeller43@yarrow-health.example",
       workspace_name: "Quartz Analytics International",
     };
@@ -525,10 +521,10 @@ describe("beepy logout and beepy profiles", () => {
     expect(io.stdout()).toBe(
       [
         "Profiles on api.beepy.io",
-        "    NAME    ACCOUNT  WORKSPACE     CHANNEL  KEY",
-        "  * acme    —        Kestrel Labs  —        bpy_live_…x7Qd",
-        "    beta    —        Beta Ops      —        bpy_live_…9fK2",
-        "    pasted  —        Beta Ops      —        bpy_live_…Zz99",
+        "    NAME    ACCOUNT  WORKSPACE  CHANNEL  KEY",
+        "  * acme    —        Hugsy      —        bpy_live_…x7Qd",
+        "    beta    —        Beta Ops   —        bpy_live_…9fK2",
+        "    pasted  —        Beta Ops   —        bpy_live_…Zz99",
         "",
         "  * in use (active profile). Switch: beepy profiles use <name>",
         "",
@@ -549,7 +545,7 @@ describe("beepy logout and beepy profiles", () => {
           name: "acme",
           active: true,
           account: { email: null },
-          workspace: { name: "Kestrel Labs" },
+          workspace: { name: "Hugsy" },
           key: { prefix: "bpy_live_", last4: "x7Qd" },
           made_by_login: true,
           stored_in: "macOS Keychain",
@@ -627,18 +623,14 @@ describe("where a post went", () => {
     await storeKey(rt, API, LIVE_KEY, { key_id: "a", made_by_login: true }, "acme");
     const single = recordingIo();
     expect(await run(["send", "Disk report"], single, rt)).toBe(0);
-    expect(single.stdout()).toContain('✓ Sent "Disk report" to Kestrel Labs › #ops\n');
+    expect(single.stdout()).toContain('✓ Sent "Disk report" to Hugsy › #ops\n');
     await storeKey(rt, API, OTHER_KEY, { key_id: "b", made_by_login: true }, "beta", BETA);
     const several = recordingIo();
     expect(await run(["--profile", "acme", "send", "Disk report"], several, rt)).toBe(0);
-    expect(several.stdout()).toContain(
-      '✓ Sent "Disk report" to Kestrel Labs › #ops · profile acme\n',
-    );
+    expect(several.stdout()).toContain('✓ Sent "Disk report" to Hugsy › #ops · profile acme\n');
     const ascii = recordingIo();
     const plainRt = { ...rt, env: { ...rt.env, LANG: "C" } };
     expect(await run(["--profile", "acme", "send", "Disk report"], ascii, plainRt)).toBe(0);
-    expect(ascii.stdout()).toContain(
-      '+ Sent "Disk report" to Kestrel Labs > #ops - profile acme\n',
-    );
+    expect(ascii.stdout()).toContain('+ Sent "Disk report" to Hugsy > #ops - profile acme\n');
   });
 });
