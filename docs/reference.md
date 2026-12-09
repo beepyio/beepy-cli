@@ -77,6 +77,8 @@ Where the key is kept:
 | Windows              | the Windows Credential Manager (a generic credential named `beepy-cli:…`, kept on this computer only)                                                                            |
 | Other, or no keyring | a file only you can read: `~/.config/beepy/credentials.json`; on Windows `%APPDATA%\beepy\credentials.json`, made owner-only with `icacls` (beepy stores no key when that fails) |
 
+When the macOS Keychain does not take the key within 10 seconds (it is locked, or waits for a person, as over SSH), beepy prints one line and keeps the key in `credentials.json` (file mode 600) instead.
+
 On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
 `beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use.
@@ -175,7 +177,7 @@ beepy send "Build failed" --body @build.log --body-type log
 | `--channel <name or id>`  | The channel (see [Channels](#channels))                                                                          |
 | `--priority <level>`      | How the push arrives: `low` (silent), `normal`, `urgent`                                                         |
 | `--tone <tone>`           | What the post means, shown as an icon and a colour: `neutral`, `info`, `success`, `warning`, `error`             |
-| `--tag <tag>`             | A label; repeat for more, up to 5                                                                                |
+| `--tag <tag>`             | A label; repeat for more, up to 5 (more exits 64 before anything is sent)                                        |
 | `--url <https url>`       | The link the post opens (https only)                                                                             |
 | `--event <label>`         | A free label for the kind of event, such as `deploy.finished`                                                    |
 | `--collapse-key <key>`    | Update the open post with this key instead of sending a new one                                                  |

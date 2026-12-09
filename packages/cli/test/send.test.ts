@@ -380,6 +380,19 @@ describe("beepy send", () => {
     );
   });
 
+  it("refuses more than 5 tags with exit 64 and calls no API, with --json too", async () => {
+    const api = postsApi(ONE_CHANNEL, () => json(201, post()));
+    const { rt, requests } = setup(api.handler);
+    const tags = ["a", "b", "c", "d", "e", "f"].flatMap((tag) => ["--tag", tag]);
+    const io = recordingIo();
+    expect(await run(["send", "Backup done", ...tags], io, rt)).toBe(64);
+    expect(io.stderr()).toContain("Up to 5 tags (--tag) are taken, not 6.");
+    const json64 = recordingIo();
+    expect(await run(["--json", "send", "Backup done", ...tags], json64, rt)).toBe(64);
+    expect(JSON.parse(json64.stdout())).toMatchObject({ code: "tags_too_many" });
+    expect(requests).toEqual([]);
+  });
+
   it("keeps long titles inside 80 columns and strips control characters from the answer", async () => {
     const api = postsApi(ONE_CHANNEL, () =>
       json(201, post({ title: `Deploy \x1b[2J${"x".repeat(150)}`, tone: "info" })),

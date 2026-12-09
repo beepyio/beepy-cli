@@ -273,6 +273,7 @@ async function keep(
   }
   const before = host.profiles[decision.name];
   const previousKey = before === undefined ? null : await profileKey(rt, before);
+  out.hint(out.err.paint("muted", `${t.saving}${out.err.sym("ell")}`));
   const saved = await saveProfile(
     rt,
     apiUrl,
@@ -286,6 +287,15 @@ async function keep(
     },
     { activate: decision.kind === "new" && decision.activate },
   );
+  if (saved.fellBackFrom !== null) {
+    out.hint(
+      `${out.err.paint("warning", out.err.sym("warn"))} ${t.savedToFile(
+        storageText(rt, saved.fellBackFrom, "name"),
+        storageText(rt, "file", "name"),
+        rt.platform !== "win32",
+      )}`,
+    );
+  }
   scope.key = keyInUse(rt, fresh.key, saved.storage, decision.name);
   const after = await hostProfiles(rt, apiUrl);
   const replaced = decision.kind === "replace";

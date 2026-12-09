@@ -260,28 +260,35 @@ interface SecureStore {
 /** Values given to `security -i` sit inside double quotes; these characters could break out of them. */
 const UNSAFE_FOR_SECURITY = /["\\\r\n]/;
 
+/**
+ * How long saving a key to the keychain may take. A keychain that waits for a person (locked, or no screen session as
+ * over SSH) would otherwise hold the terminal for a minute; past this the key goes to the owner-only file.
+ */
+export const KEYCHAIN_SAVE_TIMEOUT_MS = 10_000;
+
 /** macOS: the login keychain through `/usr/bin/security`; the key goes in on stdin, never on the command line. */
 function macKeychain(rt: Runtime): SecureStore {
   const security = "/usr/bin/security";
+  const find = (account: string, timeoutMs?: number) =>
+    rt.exec(
+      security,
+      ["find-generic-password", "-a", account, "-s", SERVICE, "-w"],
+      undefined,
+      timeoutMs,
+    );
   return {
     kind: "keychain",
     async get(account) {
-      const r = await rt.exec(security, [
-        "find-generic-password",
-        "-a",
-        account,
-        "-s",
-        SERVICE,
-        "-w",
-      ]);
+      const r = await find(account);
       const key = r.stdout.trim();
       return r.code === 0 && key !== "" ? key : null;
     },
     async set(account, key) {
       if (UNSAFE_FOR_SECURITY.test(account) || UNSAFE_FOR_SECURITY.test(key)) return false;
       const line = `add-generic-password -U -a "${account}" -s "${SERVICE}" -l "${LABEL}" -w "${key}"\n`;
-      await rt.exec(security, ["-i"], line);
-      return (await this.get(account)) === key;
+      await rt.exec(security, ["-i"], line, KEYCHAIN_SAVE_TIMEOUT_MS);
+      const r = await find(account, KEYCHAIN_SAVE_TIMEOUT_MS);
+      return r.code === 0 && r.stdout.trim() === key;
     },
     async delete(account) {
       await rt.exec(security, ["delete-generic-password", "-a", account, "-s", SERVICE]);
@@ -370,16 +377,22 @@ async function writeKeyFile(rt: Runtime, ref: string, key: string | null): Promi
   await writePrivate(rt, KEY_FILE, keys, { secret: true });
 }
 
-/** Keeps a key under a name: the secure store when there is one, else the owner-only file. Returns where it went. */
-export async function putSecret(rt: Runtime, ref: string, key: string): Promise<Storage> {
+/** Where a key went, and the secure store that was tried and could not take it (the key went to the file instead). */
+export interface PutResult {
+  readonly storage: Storage;
+  readonly fellBackFrom: Storage | null;
+}
+
+/** Keeps a key under a name: the secure store when there is one, else the owner-only file. */
+export async function putSecret(rt: Runtime, ref: string, key: string): Promise<PutResult> {
   try {
     const secure = secureStoreFor(rt);
     if (secure !== null && (await attempt(() => secure.set(ref, key), false))) {
       await writeKeyFile(rt, ref, null);
-      return secure.kind;
+      return { storage: secure.kind, fellBackFrom: null };
     }
     await writeKeyFile(rt, ref, key);
-    return "file";
+    return { storage: "file", fellBackFrom: secure?.kind ?? null };
   } catch (error) {
     throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
   }

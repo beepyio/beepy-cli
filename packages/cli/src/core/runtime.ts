@@ -51,8 +51,16 @@ export interface Runtime {
   readonly stdinIsPiped: boolean;
   /** The only way to the network: calls to the Beepy API the user points at, and the daily "new version" check. */
   fetch(request: Request): Promise<Response>;
-  /** Runs a program without a shell. Rejects (code `ENOENT`) when the program does not exist. */
-  exec(file: string, args: readonly string[], input?: string): Promise<ExecResult>;
+  /**
+   * Runs a program without a shell. Rejects (code `ENOENT`) when the program does not exist, and when it is still
+   * running after `timeoutMs` (default 60 s; the program is stopped).
+   */
+  exec(
+    file: string,
+    args: readonly string[],
+    input?: string,
+    timeoutMs?: number,
+  ): Promise<ExecResult>;
   /** Opens a URL in the default browser; false when no opener could be started. */
   openUrl(url: string): Promise<boolean>;
   /** Reads stdin to its end; with `maxBytes`, stops and fails with `input_too_large` past that size. */
@@ -80,12 +88,17 @@ export interface Runtime {
 
 const EXEC_TIMEOUT_MS = 60_000;
 
-function exec(file: string, args: readonly string[], input?: string): Promise<ExecResult> {
+function exec(
+  file: string,
+  args: readonly string[],
+  input?: string,
+  timeoutMs = EXEC_TIMEOUT_MS,
+): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       file,
       args,
-      { timeout: EXEC_TIMEOUT_MS, windowsHide: true, encoding: "utf8" },
+      { timeout: timeoutMs, windowsHide: true, encoding: "utf8" },
       (error, stdout, stderr) => {
         if (error !== null && typeof error.code !== "number") {
           reject(Object.assign(new Error(error.message), { code: error.code }));

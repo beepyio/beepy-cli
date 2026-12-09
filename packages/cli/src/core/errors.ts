@@ -41,6 +41,7 @@ export type CliErrorCode =
   | "tail_invalid"
   | "title_too_long"
   | "text_too_long"
+  | "tags_too_many"
   | "event_invalid"
   | "collapse_key_invalid"
   | "channel_name_invalid"
@@ -87,6 +88,7 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "tail_invalid",
   "title_too_long",
   "text_too_long",
+  "tags_too_many",
   "event_invalid",
   "collapse_key_invalid",
   "channel_name_invalid",

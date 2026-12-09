@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { ExecResult } from "../src/core/runtime.js";
 import { run } from "../src/program.js";
 import { plain } from "../src/ui/style.js";
 import {
@@ -203,6 +206,38 @@ describe("beepy login", () => {
     expect(out.stdout()).toContain("beepy login did not make this key, so it still works");
   });
 
+  it("does not hang on a keychain that waits for a person: 10 s at most, then the 0600 file, said in one line", async () => {
+    const timeouts: (number | undefined)[] = [];
+    // A `security` that never answers: only the short timeout the CLI passes ends it, as the real exec does.
+    const hanging = (
+      file: string,
+      args: readonly string[],
+      _input?: string,
+      timeoutMs?: number,
+    ): Promise<ExecResult> => {
+      if (file !== "/usr/bin/security" || args[0] !== "-i")
+        return Promise.resolve({ code: 44, stdout: "", stderr: "" });
+      timeouts.push(timeoutMs);
+      return timeoutMs !== undefined && timeoutMs <= 10_000
+        ? Promise.reject(Object.assign(new Error("timed out"), { code: null }))
+        : new Promise<ExecResult>(() => undefined);
+    };
+    const { rt, dir } = fakeRuntime({
+      api: fakeApi({ [LIVE_KEY]: keyInfo({ origin: "panel" }) }),
+      stdinIsTTY: false,
+      readStdin: () => Promise.resolve(`${LIVE_KEY}\n`),
+      exec: hanging,
+    });
+    const io = recordingIo();
+    expect(await run(["login", "--with-key"], io, rt)).toBe(0);
+    expect(timeouts).toEqual([10_000]);
+    expect(io.stderr()).toContain("Saving the key…\n");
+    expect(io.stderr()).toContain("macOS Keychain did not take the key in time, so it is in");
+    expect(io.stderr()).toContain("credentials.json (file mode 600, only you can read it).\n");
+    expect(readFileSync(join(dir, "credentials.json"), "utf8")).toContain(LIVE_KEY);
+    expect(io.stdout() + io.stderr()).not.toContain(LIVE_KEY);
+  });
+
   it("refuses --with-key from a terminal, a key of the wrong shape, and a key the API refuses", async () => {
     const tty = recordingIo();
     expect(await run(["login", "--with-key"], tty, fakeRuntime().rt)).toBe(1);
@@ -317,7 +352,7 @@ describe("beepy whoami", () => {
     );
   });
 
-  it("says 'all Team and Selected API channels', test mode, wraps long lists and prints the API answer with --json", async () => {
+  it("says 'All my channels' (glossary), test mode, wraps long lists and prints the API answer with --json", async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       id: `id-${String(i)}`,
       name: `channel-number-${String(i)}`,
@@ -331,7 +366,9 @@ describe("beepy whoami", () => {
     });
     const io = recordingIo();
     expect(await run(["whoami"], io, all.rt)).toBe(0);
-    expect(io.stdout()).toContain("  Channels         all Team and Selected API channels\n");
+    expect(io.stdout()).toContain(
+      "  Channels         All my channels (every Team or shared API channel)\n",
+    );
     expect(io.stdout()).toContain("  Profile          none: BEEPY_API_KEY\n");
     expect(io.stdout()).toContain("  Stored in        BEEPY_API_KEY\n");
     expect(io.stdout()).toContain("  Mode             test, nothing is delivered\n");

@@ -55,6 +55,9 @@ Environment:
     opening: "Opening your browser. If it did not open, go to:",
     openManually: "Open this address in a browser on this computer:",
     waiting: "Waiting for approval in the browser",
+    saving: "Saving the key",
+    savedToFile: (store: string, path: string, mode600: boolean) =>
+      `${store} did not take the key in time, so it is in ${path}${mode600 ? " (file mode 600, only you can read it)" : ""}.`,
     signedIn: "Signed in:",
     signedInAgain: "Signed in again:",
     alreadySignedIn: "Already signed in:",
@@ -433,7 +436,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     versionMore: (node: string, platform: string) => `· Node ${node} · ${platform}`,
   },
   reach: {
-    all: "all Team and Selected API channels",
+    all: "All my channels (every Team or shared API channel)",
     many: (n: string) => `${n} channels`,
   },
   storage: {
@@ -512,7 +515,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     idempotency_key_invalid: "--idempotency-key takes 1 to 255 visible characters, no spaces.",
     input_too_large: "The input is larger than 256 KB, the most a post's body holds.",
     body_file_unreadable: "Could not read the --body file.",
-    ask_question_missing: "The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.",
+    ask_question_missing:
+      "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
     ask_title_missing: "The ask needs a question.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
@@ -535,6 +539,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `--tail takes a number of lines from 1 to 1000, not "${value}".`,
     title_too_long: (count: string) => `The title has ${count} characters; it takes up to 200.`,
     text_too_long: (count: string) => `The text has ${count} characters; it takes up to 1000.`,
+    tags_too_many: (count: string) => `Up to 5 tags (--tag) are taken, not ${count}.`,
     text_too_long_hint: 'Longer text fits in the body: beepy send "<title>" --body @file.',
     event_invalid: "--event takes up to 64 characters.",
     collapse_key_invalid: "--collapse-key takes up to 128 characters.",
@@ -551,6 +556,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     unknown_option: (flag: string) => `Unknown option: ${flag}. See beepy <command> --help.`,
     option_value_missing: (flags: string) => `${flags} needs a value.`,
     option_value_invalid: (detail: string) => detail,
+    optionChoices: (flag: string, choices: string, value: string) =>
+      `${flag} takes ${choices}, not "${value}".`,
     option_required: (flags: string) => `${flags} is required.`,
     argument_missing: (name: string) => `Missing argument: <${name}>.`,
     too_many_arguments: (command: string) => `Too many arguments for ${command}.`,
