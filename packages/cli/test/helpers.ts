@@ -2,6 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KeyInfo } from "@beepyio/sdk";
+import { keyHint } from "../src/core/key-mask.js";
+import type { Identity, Storage } from "../src/core/key-store.js";
+import { saveProfile } from "../src/core/profiles.js";
 import type { ExecResult, Runtime } from "../src/core/runtime.js";
 import type { Io } from "../src/ui/io.js";
 
@@ -142,4 +145,31 @@ export async function approveInBrowser(
   for (const [k, v] of Object.entries(outcome)) back.searchParams.set(k, v);
   const page = await fetch(back);
   return { authorize, page, html: await page.text() };
+}
+
+export const KESTREL: Identity = {
+  account_id: null,
+  email: null,
+  workspace_id: "0193d000-0000-7000-8000-00000000a001",
+  workspace_slug: null,
+  workspace_name: "Kestrel Labs",
+};
+
+/** Stores a key as a profile (`default` unless named), as `beepy login` would; becomes active. */
+export async function storeKey(
+  rt: Runtime,
+  apiUrl: string,
+  key: string,
+  meta: { readonly key_id: string; readonly made_by_login: boolean },
+  name = "default",
+  identity: Identity = KESTREL,
+): Promise<Storage> {
+  const saved = await saveProfile(
+    rt,
+    apiUrl,
+    name,
+    { key, key_id: meta.key_id, made_by_login: meta.made_by_login, hint: keyHint(key), identity },
+    { activate: true },
+  );
+  return saved.storage;
 }

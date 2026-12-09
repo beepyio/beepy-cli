@@ -17,6 +17,7 @@ export function createProgram(ctx: Context): Command {
     .helpCommand("help [command]", messages.commands.help)
     .option("--json", messages.options.json)
     .option("--no-color", messages.options.noColor)
+    .option("--profile <name>", messages.options.profile)
     .configureHelp({ showGlobalOptions: true })
     .addHelpText("after", messages.program.environment)
     .showHelpAfterError()
@@ -32,7 +33,8 @@ export function createProgram(ctx: Context): Command {
   for (const register of commands) {
     register(program, ctx);
   }
-  for (const command of program.commands) {
+  const all = (list: readonly Command[]): Command[] => list.flatMap((c) => [c, ...all(c.commands)]);
+  for (const command of all(program.commands)) {
     command.exitOverride().showHelpAfterError();
   }
   return program;

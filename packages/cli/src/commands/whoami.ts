@@ -4,15 +4,17 @@ import { createApi } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
 import { CliError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { resolveKey } from "../core/key-store.js";
+import { wantedChannel } from "../core/post-input.js";
+import { rememberIdentity, type ResolvedKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
 import { clean, count, keyValues } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Style } from "../ui/style.js";
-import { runAction, type RegisterCommand, type Scope } from "./context.js";
-import { keyInUse, maskedKey, reachText } from "./render.js";
+import { defaultInUse } from "./channels.js";
+import { findKey, runAction, type RegisterCommand, type Scope } from "./context.js";
+import { maskedKey, reachText } from "./render.js";
 
 const t = messages.whoami;
 
@@ -35,16 +37,28 @@ function channelCell(info: KeyInfo, s: Style): string | readonly string[] {
   return names.map((name) => s.paint("accent", name));
 }
 
+/** The profile in use and how it was picked, or "none: BEEPY_API_KEY". */
+export function profileText(key: ResolvedKey, s: Style): string {
+  if (key.profile === null) return s.paint("muted", t.noProfile);
+  const how = t.profileSources[key.profile.source];
+  return `${s.paint("accent", key.profile.name)} ${s.paint("subtle", `${s.sym("dot")} ${how}`)}`;
+}
+
 /** `GET /v1/key`: who the key belongs to, what it reaches and what it may do; then the CLI's version, as in `status`. */
 async function whoami(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode> {
   const apiUrl = resolveApiUrl(rt.env);
-  const key = await resolveKey(rt, apiUrl);
-  if (key === null) throw new CliError("not_signed_in");
-  const shown = keyInUse(rt, key.key, key.source);
-  scope.key = shown;
+  const key = await findKey(rt, scope, apiUrl);
+  if (key === null || scope.key === null) throw new CliError("not_signed_in");
+  const shown = scope.key;
   const info = await createApi(rt, apiUrl, key.key).getKey();
+  if (key.profile !== null) await rememberIdentity(rt, apiUrl, key.profile.name, info);
   if (out.json) {
-    out.data(info);
+    const cli = {
+      profile: key.profile?.name ?? null,
+      profile_source: key.profile?.source ?? null,
+      local_channel: key.profile?.profile.channel ?? null,
+    };
+    out.data({ ...info, cli });
     return ExitCode.Ok;
   }
   const s = out.out;
@@ -53,12 +67,25 @@ async function whoami(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode>
   out.line(`${s.bold(workspace)} ${s.paint("subtle", s.sym("arr"))} ${s.paint("accent", name)}`);
   out.line();
   const masked = maskedKey(s, { prefix: info.prefix, last4: info.last4 });
+  const email = key.profile?.profile.identity?.email ?? null;
   const rows: [string, string | readonly string[]][] = [
+    [t.profile, profileText(key, s)],
+    ...(email === null ? [] : [[t.account, clean(email)] as [string, string]]),
     [t.workspace, workspace],
     [t.key, `${name}  ${s.paint("subtle", masked)}`],
     [t.storedIn, shown.from],
     [t.channels, channelCell(info, s)],
   ];
+  const inUse = defaultInUse(
+    info,
+    wantedChannel(undefined, rt.env.BEEPY_CHANNEL, key.profile?.profile.channel),
+  );
+  rows.push([
+    t.defaultChannel,
+    inUse.channel === null || inUse.source === null
+      ? s.paint("muted", t.none)
+      : `${s.paint("accent", `#${clean(inUse.channel.name)}`)} ${s.paint("subtle", `${s.sym("dot")} ${messages.channels.sources[inUse.source]}`)}`,
+  ]);
   if (info.mode !== undefined) {
     rows.push([
       t.mode,

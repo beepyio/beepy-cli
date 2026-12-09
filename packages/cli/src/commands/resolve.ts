@@ -31,7 +31,7 @@ async function resolve(
   const postId = checkPostId(postArg);
   const key = idempotencyKey(undefined);
   if (o.dryRun === true) {
-    return printDryRun(rt, out, {
+    return printDryRun(rt, out, scope, {
       method: "POST",
       path: `/v1/posts/${postId}/resolve`,
       idempotencyKey: key,

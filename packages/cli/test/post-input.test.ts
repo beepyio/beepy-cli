@@ -8,6 +8,8 @@ import {
   checkPostId,
   checkUrl,
   chooseChannel,
+  wantedChannel,
+  type WantedChannel,
   composeMessage,
   expiresInSeconds,
   idempotencyKey,
@@ -130,6 +132,11 @@ describe("readBody", () => {
 describe("chooseChannel", () => {
   const none = () => Promise.reject(new Error("must not list"));
   const one = keyInfo({ channels: [{ id: PAYMENTS, name: "Payments" }] });
+  const opt = (value: string): WantedChannel => ({ value, source: "option" });
+  const reached = [
+    { id: PAYMENTS, name: "Payments", recipients: "team" as const, default: false },
+    { id: DEPLOYS, name: "Deploys", recipients: "team" as const, default: true },
+  ];
 
   it("lets the API imply a key's only channel and names it", async () => {
     const choice = await chooseChannel(one, undefined, none);
@@ -151,8 +158,8 @@ describe("chooseChannel", () => {
   });
 
   it("finds a channel by name in the key's list, any case", async () => {
-    expect((await chooseChannel(keyInfo(), " deploys ", none)).channelId).toBe(DEPLOYS);
-    await expect(chooseChannel(keyInfo(), "Ops", none)).rejects.toMatchObject({
+    expect((await chooseChannel(keyInfo(), opt(" deploys "), none)).channelId).toBe(DEPLOYS);
+    await expect(chooseChannel(keyInfo(), opt("Ops"), none)).rejects.toMatchObject({
       code: "channel_not_found",
       items: ["Payments", "Deploys"],
     });
@@ -162,20 +169,20 @@ describe("chooseChannel", () => {
         { id: DEPLOYS, name: "ops" },
       ],
     });
-    await expect(chooseChannel(twins, "Ops", none)).rejects.toMatchObject({
+    await expect(chooseChannel(twins, opt("Ops"), none)).rejects.toMatchObject({
       code: "channel_ambiguous",
       items: [`Ops (${PAYMENTS})`, `ops (${DEPLOYS})`],
     });
   });
 
   it("takes an id as it is", async () => {
-    const choice = await chooseChannel(null, DEPLOYS.toUpperCase(), none);
+    const choice = await chooseChannel(null, opt(DEPLOYS.toUpperCase()), none);
     expect(choice.channelId).toBe(DEPLOYS);
   });
 
   it("lists channels for a name only when a key that reaches all may list them", async () => {
     const all = keyInfo({ channel_access: "all", channels: null });
-    await expect(chooseChannel(all, "Deploys", none)).rejects.toMatchObject({
+    await expect(chooseChannel(all, opt("Deploys"), none)).rejects.toMatchObject({
       code: "channel_needs_id",
     });
     const reader = keyInfo({
@@ -183,11 +190,71 @@ describe("chooseChannel", () => {
       channels: null,
       scopes: ["posts:write", "channels:read"],
     });
-    const choice = await chooseChannel(reader, "Deploys", () =>
+    const choice = await chooseChannel(reader, opt("Deploys"), () =>
       Promise.resolve([{ id: DEPLOYS, name: "Deploys" }]),
     );
     expect(choice).toMatchObject({ channelId: DEPLOYS });
     expect(choice.names.get(DEPLOYS)).toBe("Deploys");
+  });
+
+  it("leaves the channel to the key when it has a default", async () => {
+    const info = keyInfo({ default_channel: { id: DEPLOYS, name: "Deploys" } });
+    const choice = await chooseChannel(info, undefined, none);
+    expect(choice.channelId).toBeUndefined();
+    expect(choice.names.get(DEPLOYS)).toBe("Deploys");
+  });
+
+  it("finds names for a key that reaches all channels in the channels it reaches", async () => {
+    const all = keyInfo({
+      channel_access: "all",
+      channels: null,
+      reached_channels: reached,
+      reached_count: 2,
+    });
+    expect((await chooseChannel(all, opt("deploys"), none)).channelId).toBe(DEPLOYS);
+    await expect(chooseChannel(all, undefined, none)).rejects.toMatchObject({
+      code: "channel_required",
+      items: ["Payments", "Deploys"],
+    });
+  });
+
+  it("refuses a key that reaches no channel before sending", async () => {
+    const empty = keyInfo({ reached_channels: [], reached_count: 0 });
+    await expect(chooseChannel(empty, undefined, none)).rejects.toMatchObject({
+      code: "key_has_no_channels",
+    });
+  });
+
+  it("sends the default kept on this computer by id, and stops when the key no longer reaches it", async () => {
+    const local: WantedChannel = { value: DEPLOYS, source: "local", name: "Deploys" };
+    const info = keyInfo({ reached_channels: reached, reached_count: 2 });
+    expect(await chooseChannel(info, local, none)).toMatchObject({ channelId: DEPLOYS });
+    expect((await chooseChannel(null, local, none)).names.get(DEPLOYS)).toBe("Deploys");
+    const gone = keyInfo({ reached_channels: reached.slice(0, 1), reached_count: 1 });
+    await expect(chooseChannel(gone, local, none)).rejects.toMatchObject({
+      code: "channel_default_gone",
+    });
+  });
+});
+
+describe("wantedChannel", () => {
+  const local = { id: DEPLOYS, name: "Deploys" };
+
+  it("takes --channel, then BEEPY_CHANNEL, then the default on this computer", () => {
+    expect(wantedChannel("Ops", "Alerts", local)).toEqual({ value: "Ops", source: "option" });
+    expect(wantedChannel(undefined, " Alerts ", local)).toEqual({ value: "Alerts", source: "env" });
+    expect(wantedChannel(undefined, "", local)).toEqual({
+      value: DEPLOYS,
+      source: "local",
+      name: "Deploys",
+    });
+    expect(wantedChannel(undefined, undefined, null)).toBeUndefined();
+  });
+
+  it("checks BEEPY_CHANNEL like --channel", () => {
+    expect(() => wantedChannel(undefined, "x".repeat(61), null)).toThrow(
+      expect.objectContaining({ code: "channel_name_invalid" }),
+    );
   });
 });
 

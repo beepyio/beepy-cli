@@ -5,7 +5,7 @@ import type { KeyInfo, Priority, Run, RunEnd, RunStart } from "@beepyio/sdk";
 import { withRetries, type Api } from "../core/api.js";
 import { ApiError, CliError, NetworkError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { checkChannel, checkUrl, chooseChannel, isUuid } from "../core/post-input.js";
+import { checkChannel, checkUrl, chooseChannel, wantedById } from "../core/post-input.js";
 import {
   checkRunKey,
   checkRunTitle,
@@ -18,11 +18,20 @@ import {
 import type { ChildExit, Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
+import type { Style } from "../ui/style.js";
 import type { Output } from "../ui/output.js";
 import { duration } from "../ui/time.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
 import { offlineChannel, printDryRun } from "./dry-run.js";
-import { allChannels, PRIORITIES, signedIn, whereText } from "./post-shared.js";
+import {
+  allChannels,
+  channelWanted,
+  placeWith,
+  PRIORITIES,
+  signedIn,
+  toChannel,
+  whereText,
+} from "./post-shared.js";
 import { problemJson } from "./render.js";
 
 const t = { ...messages.run, dryRunEnd: messages.dryRun.thenRunEnd };
@@ -92,23 +101,30 @@ async function startRun(
   request: Omit<RunStart, "channel_id">,
   o: RunOptions,
   json: boolean,
+  style: Style,
   onKey: (apiKey: string) => void,
 ): Promise<Started> {
   try {
-    const { api, apiKey } = await signedIn(rt, scope, {});
+    const { api, apiKey, place, local } = await signedIn(rt, scope, {});
     onKey(apiKey);
-    const byId = o.channel !== undefined && isUuid(o.channel.trim());
-    const info: KeyInfo | null = json && byId ? null : await withRetries(rt, () => api.getKey());
-    const choice = await chooseChannel(info, o.channel, () =>
-      allChannels(rt, api, () => undefined),
-    );
+    const wanted = channelWanted(rt, o.channel, local);
+    const info: KeyInfo | null =
+      json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey());
+    const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, () => undefined));
     const body: RunStart = {
       ...request,
       ...(choice.channelId === undefined ? {} : { channel_id: choice.channelId }),
     };
     const startKey = randomUUID();
-    const { data: run } = await withRetries(rt, () => api.startRun(body, startKey));
-    return { ok: true, api, run, where: whereText(run.channel_id, choice) };
+    const { data: run } = await toChannel(wanted, () =>
+      withRetries(rt, () => api.startRun(body, startKey)),
+    );
+    return {
+      ok: true,
+      api,
+      run,
+      where: whereText(run.channel_id, choice, placeWith(place, info?.workspace?.name), style),
+    };
   } catch (error) {
     return { ok: false, error };
   }
@@ -327,13 +343,13 @@ async function runCommand(
   };
 
   if (o.dryRun === true) {
-    const { channelId } = offlineChannel(o.channel);
-    return printDryRun(rt, out, {
+    const { channelId, wanted } = await offlineChannel(rt, scope, o.channel);
+    return printDryRun(rt, out, scope, {
       method: "POST",
       path: "/v1/runs",
       idempotencyKey: randomUUID(),
       body: { ...request, ...(channelId === undefined ? {} : { channel_id: channelId }) },
-      channel: o.channel,
+      channel: wanted,
       later: { method: "POST", path: "/v1/runs/{run_id}/end", note: t.dryRunEnd },
     });
   }
@@ -342,7 +358,7 @@ async function runCommand(
 
   let apiKey: string | null = null;
   const stopHeartbeat = new AbortController();
-  const starting = startRun(rt, scope, request, o, out.json, (key) => {
+  const starting = startRun(rt, scope, request, o, out.json, out.out, (key) => {
     apiKey = key;
   }).then((started) => {
     report.started(started, runKey);

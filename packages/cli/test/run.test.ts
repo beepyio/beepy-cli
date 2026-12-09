@@ -191,9 +191,9 @@ describe("beepy run", () => {
     expect(await run(["run", "--", "npm", "run", "deploy"], io, s.rt)).toBe(0);
     expect(io.stdout()).toBe("");
     expect(io.stderr()).toBe(
-      '› Started "npm run deploy" · posted to Deploys\n' +
+      '› Started "npm run deploy" · posted to Kestrel Labs › #Deploys\n' +
         '✓ Finished "npm run deploy"  exit 0 · 3m 12s\n' +
-        `  Posted to Deploys · Post ${POST_ID}\n`,
+        `  Posted to Kestrel Labs › #Deploys · Post ${POST_ID}\n`,
     );
     expect(s.spawned).toEqual([{ argv: ["npm", "run", "deploy"], piped: false }]);
     expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -397,7 +397,7 @@ describe("beepy run", () => {
       const io = recordingIo();
       expect(await run(["run", "--", "./deploy.sh"], io, s.rt)).toBe(exit);
       expect(io.stderr()).toContain(
-        `✗ Could not start "./deploy.sh": ${why}  exit ${String(exit)}\n  Posted to Deploys`,
+        `✗ Could not start "./deploy.sh": ${why}  exit ${String(exit)}\n  Posted to Kestrel Labs › #Deploys`,
       );
       expect(ends(api.calls)[0]?.body).toEqual({
         result: "failed",
@@ -581,8 +581,8 @@ describe("beepy run", () => {
     const io = recordingIo(true);
     expect(await run(["run", "--", "make"], io, s.rt)).toBe(0);
     expect(io.stderr()).toBe(
-      '> Started "make" - posted to Deploys\n+ Finished "make"  exit 0 - 3m 12s\n' +
-        `  Posted to Deploys - Post ${POST_ID}\n`,
+      '> Started "make" - posted to Kestrel Labs > #Deploys\n+ Finished "make"  exit 0 - 3m 12s\n' +
+        `  Posted to Kestrel Labs > #Deploys - Post ${POST_ID}\n`,
     );
   });
 });

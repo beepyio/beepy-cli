@@ -2,13 +2,14 @@ import type { IgnoredTag } from "@beepyio/sdk";
 import { CLIENT_USER_AGENT } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { resolveKey } from "../core/key-store.js";
-import { isUuid } from "../core/post-input.js";
+import { isUuid, wantedChannel, type WantedChannel } from "../core/post-input.js";
+import { resolveKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
-import { keyInUse, maskedKey } from "./render.js";
+import { findKey, type Scope } from "./context.js";
+import { maskedKey } from "./render.js";
 import { tagWarnings } from "./post-shared.js";
 
 const t = messages.dryRun;
@@ -26,20 +27,38 @@ export interface DryRequest {
   readonly path: string;
   readonly idempotencyKey: string;
   readonly body?: object;
-  /** `--channel` as given: a name is looked up only when the request is sent; undefined = the key's only channel. */
-  readonly channel?: string | undefined;
+  /** The channel asked for (a name is looked up only when the request is sent); undefined = the key decides. */
+  readonly channel?: WantedChannel | undefined;
   readonly ignoredTags?: IgnoredTag[];
   readonly later?: LaterCall;
 }
 
-/** The channel a request names without asking the API: an id goes into the body, a name only into the notes. */
-export function offlineChannel(wanted: string | undefined): {
-  readonly channelId: string | undefined;
-} {
-  const trimmed = wanted?.trim();
-  return {
-    channelId: trimmed !== undefined && isUuid(trimmed) ? trimmed.toLowerCase() : undefined,
-  };
+/**
+ * The channel a request names without asking the API: `--channel`, `BEEPY_CHANNEL`, or the profile's default on this
+ * computer. An id goes into the body, a name only into the notes.
+ */
+export async function offlineChannel(
+  rt: Runtime,
+  scope: Scope,
+  option: string | undefined,
+): Promise<{ readonly channelId: string | undefined; readonly wanted: WantedChannel | undefined }> {
+  const needsProfile = option === undefined && (rt.env.BEEPY_CHANNEL?.trim() ?? "") === "";
+  const found = needsProfile
+    ? await resolveKey(rt, resolveApiUrl(rt.env), { profile: scope.profile }).catch(() => null)
+    : null;
+  const wanted = wantedChannel(option, rt.env.BEEPY_CHANNEL, found?.profile?.profile.channel);
+  const value = wanted?.value.trim();
+  const byId = value !== undefined && (wanted?.source === "local" || isUuid(value));
+  return { channelId: byId ? value.toLowerCase() : undefined, wanted };
+}
+
+/** The note under a dry run that says which channel the request goes to, and why. */
+function channelNote(wanted: WantedChannel | undefined): string {
+  if (wanted === undefined) return t.channelImplied;
+  if (wanted.source === "local") return t.channelLocal(clean(wanted.name ?? wanted.value));
+  const value = clean(wanted.value.trim());
+  const from = wanted.source === "env" ? t.fromEnv : t.fromOption;
+  return isUuid(value) ? t.channelById(from) : t.channelByName(value, from);
 }
 
 /**
@@ -47,13 +66,18 @@ export function offlineChannel(wanted: string | undefined): {
  * No call is made; the key is only looked up on this computer to show which one would be used. Exit 0: the command's
  * own checks passed (they exit 64 before this).
  */
-export async function printDryRun(rt: Runtime, out: Output, r: DryRequest): Promise<ExitCode> {
+export async function printDryRun(
+  rt: Runtime,
+  out: Output,
+  scope: Scope,
+  r: DryRequest,
+): Promise<ExitCode> {
   const apiUrl = resolveApiUrl(rt.env);
   const url = `${apiUrl}${r.path}`;
-  const found = await resolveKey(rt, apiUrl).catch(() => null);
-  const key = found === null ? null : keyInUse(rt, found.key, found.source);
-  const named =
-    r.channel !== undefined && !isUuid(r.channel.trim()) ? clean(r.channel.trim()) : null;
+  const found = await findKey(rt, scope, apiUrl).catch(() => null);
+  const key = found === null ? null : scope.key;
+  const asked = r.channel?.source === "local" ? undefined : r.channel?.value.trim();
+  const named = asked !== undefined && !isUuid(asked) ? clean(asked) : null;
   const ignored = r.ignoredTags ?? [];
   const s = out.out;
   const masked = key === null ? null : `Bearer ${maskedKey(s, key)}`;
@@ -92,8 +116,7 @@ export async function printDryRun(rt: Runtime, out: Output, r: DryRequest): Prom
     out.line(JSON.stringify(r.body, null, 2));
   }
 
-  if (named !== null) out.hint(`  ${t.channelByName(named)}`);
-  else if (r.channel === undefined && r.body !== undefined) out.hint(`  ${t.channelImplied}`);
+  if (r.body !== undefined) out.hint(`  ${channelNote(r.channel)}`);
   tagWarnings(out, ignored);
   if (r.later !== undefined) out.hint(`  ${r.later.note(`${r.later.method} ${r.later.path}`)}`);
   return ExitCode.Ok;

@@ -192,30 +192,84 @@ export function checkPostId(value: string): string {
 }
 
 export interface ChannelChoice {
-  /** The channel to send to; undefined when the key's only channel is implied. */
+  /** The channel to send to; undefined when the key's default or its only channel is implied. */
   readonly channelId: string | undefined;
   /** Channel names this run knows, by id, to say where a post went. */
   readonly names: ReadonlyMap<string, string>;
 }
 
+/** Where the channel of a post came from: `--channel`, `BEEPY_CHANNEL`, or the profile's default on this computer. */
+export type ChannelSource = "option" | "env" | "local";
+
+/** The channel asked for before the key's own default: a name or an id, or the local default (always an id). */
+export interface WantedChannel {
+  readonly value: string;
+  readonly source: ChannelSource;
+  /** The name kept with the local default. */
+  readonly name?: string;
+}
+
+/** `--channel`, else `BEEPY_CHANNEL`, else the profile's default on this computer; none → the key decides. */
+export function wantedChannel(
+  option: string | undefined,
+  env: string | undefined,
+  local: { readonly id: string; readonly name: string } | null | undefined,
+): WantedChannel | undefined {
+  if (option !== undefined) return { value: option, source: "option" };
+  const fromEnv = env?.trim() ?? "";
+  if (fromEnv !== "") return { value: checkChannel(fromEnv), source: "env" };
+  if (local !== null && local !== undefined)
+    return { value: local.id, source: "local", name: local.name };
+  return undefined;
+}
+
+/** A wanted channel the request can name by id without asking the API (an id, or the local default). */
+export function wantedById(wanted: WantedChannel | undefined): boolean {
+  return wanted !== undefined && (wanted.source === "local" || isUuid(wanted.value.trim()));
+}
+
 type Named = Pick<Channel, "id" | "name">;
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** The channels the key reaches, when the API listed all of them (`reached_channels`); null for an older API. */
+export function reachedList(info: KeyInfo | null): readonly Named[] | null {
+  const reached = info?.reached_channels;
+  if (reached === undefined) return null;
+  return (info?.reached_count ?? 0) <= reached.length ? reached : null;
+}
+
 /**
- * The channel a post goes to. A key with one channel implies it; a key that reaches more needs `--channel`, by id or by
- * name. A name is looked up in the key's list, or, for a key that reaches all API channels, in `GET /v1/channels` when
- * the key may list channels.
+ * The channel a post goes to, in this order: `--channel` → `BEEPY_CHANNEL` → the default kept on this computer (sent as
+ * its id) → the key's own default → the key's only channel. A name is looked up in the channels the key reaches; with an
+ * older API that does not list them, in the key's list, or in `GET /v1/channels` when the key may list channels.
  */
 export async function chooseChannel(
   info: KeyInfo | null,
-  wanted: string | undefined,
+  wanted: WantedChannel | undefined,
   listAll: () => Promise<readonly Named[]>,
 ): Promise<ChannelChoice> {
   const listed: readonly Named[] = info?.channels ?? [];
-  const names = new Map(listed.map((c) => [c.id, c.name]));
+  const reached = reachedList(info);
+  const names = new Map(
+    [
+      ...listed,
+      ...(info?.reached_channels ?? []),
+      ...(info?.default_channel ? [info.default_channel] : []),
+    ].map((c) => [c.id, c.name]),
+  );
+  if (info?.reached_count === 0) throw new CliError("key_has_no_channels");
   if (wanted === undefined) {
+    if (info?.default_channel !== null && info?.default_channel !== undefined)
+      return { channelId: undefined, names };
     const access = info?.channel_access ?? null;
-    if (access === "all") throw new CliError("channel_required");
+    const choices = reached ?? listed;
+    if (access === "all" || (reached !== null && reached.length > 1)) {
+      throw new CliError(
+        "channel_required",
+        undefined,
+        choices.map((c) => c.name),
+      );
+    }
     if (access === "custom" && listed.length > 1) {
       throw new CliError(
         "channel_required",
@@ -225,24 +279,31 @@ export async function chooseChannel(
     }
     return { channelId: undefined, names };
   }
-  if (isUuid(wanted.trim())) return { channelId: wanted.trim().toLowerCase(), names };
-  let candidates = listed;
-  if (info?.channel_access !== "custom") {
+  const value = wanted.value.trim();
+  if (wanted.source === "local") {
+    if (reached !== null && !reached.some((c) => c.id === value))
+      throw new CliError("channel_default_gone", wanted.name ?? value);
+    if (!names.has(value)) names.set(value, wanted.name ?? value);
+    return { channelId: value, names };
+  }
+  if (isUuid(value)) return { channelId: value.toLowerCase(), names };
+  let candidates: readonly Named[] = reached ?? listed;
+  if (reached === null && info?.channel_access !== "custom") {
     if (!(info?.scopes ?? []).includes("channels:read")) throw new CliError("channel_needs_id");
     candidates = await listAll();
   }
-  const found = candidates.filter((c) => sameName(c.name, wanted));
+  const found = candidates.filter((c) => sameName(c.name, value));
   if (found.length === 0) {
     throw new CliError(
       "channel_not_found",
-      wanted,
+      value,
       candidates.map((c) => c.name),
     );
   }
   if (found.length > 1) {
     throw new CliError(
       "channel_ambiguous",
-      wanted,
+      value,
       found.map((c) => `${c.name} (${c.id})`),
     );
   }

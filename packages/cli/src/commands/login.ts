@@ -5,8 +5,20 @@ import { resolveApiUrl } from "../core/api-url.js";
 import { isCi } from "../core/ci.js";
 import { ApiError, CliError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { isApiKeyShape } from "../core/key-mask.js";
-import { loadStoredKey, storeKey, type ResolvedKey, type Storage } from "../core/key-store.js";
+import { isApiKeyShape, keyHint } from "../core/key-mask.js";
+import { hostProfiles, type HostProfiles, type Identity, type Storage } from "../core/key-store.js";
+import {
+  autoName,
+  identityOf,
+  profileKey,
+  rememberIdentity,
+  requestedProfile,
+  sameIdentity,
+  saveProfile,
+  setLocalChannel,
+  type Requested,
+  type Selected,
+} from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import {
   authorizeUrl,
@@ -30,7 +42,7 @@ const t = messages.login;
 
 interface LoginOptions {
   readonly withKey?: boolean;
-  readonly channel?: string;
+  readonly newChannel?: string;
   readonly new?: boolean;
   readonly browser: boolean;
 }
@@ -44,6 +56,8 @@ function channelName(value: string): string {
 /** One shape for `--json`, whether the key is new or was already there. */
 interface LoginResult {
   readonly status: "signed_in" | "already_signed_in";
+  readonly profile: { readonly name: string; readonly active: boolean; readonly replaced: boolean };
+  readonly account: { readonly id: string; readonly email: string | null } | null;
   readonly workspace: { readonly id: string; readonly name: string } | null;
   readonly channel_access: KeyInfo["channel_access"];
   readonly channels: readonly { readonly id: string; readonly name: string }[];
@@ -53,9 +67,19 @@ interface LoginResult {
   readonly stored_in: Storage;
 }
 
-function resultFrom(status: LoginResult["status"], info: KeyInfo, storage: Storage): LoginResult {
+function resultFrom(
+  status: LoginResult["status"],
+  info: KeyInfo,
+  storage: Storage,
+  profile: LoginResult["profile"],
+): LoginResult {
   return {
     status,
+    profile,
+    account:
+      info.maker === null || info.maker === undefined
+        ? null
+        : { id: info.maker.id, email: info.maker.email },
     workspace:
       info.workspace === null ? null : { id: info.workspace.id, name: info.workspace.name },
     channel_access: info.channel_access,
@@ -67,47 +91,228 @@ function resultFrom(status: LoginResult["status"], info: KeyInfo, storage: Stora
   };
 }
 
-function printResult(out: Output, rt: Runtime, result: LoginResult, machine: string | null): void {
+/** What happens after the sign-in, said on stderr under the result. */
+interface After {
+  readonly machine: string | null;
+  readonly previousRevoked: boolean | null;
+  /** The default channel kept on this computer, cleared because the new key does not reach it. */
+  readonly defaultCleared?: string | null;
+  readonly nowActive: boolean;
+  readonly renameFrom: string | null;
+  readonly requested: string | null;
+}
+
+function printResult(out: Output, rt: Runtime, result: LoginResult, after: After): void {
   if (out.json) {
     out.data(result);
     return;
   }
   const s = out.out;
   const reach = reachText(result.channel_access, result.channels);
-  const where = `${clean(result.workspace?.name ?? "—")} ${s.paint("subtle", s.sym("arr"))} ${s.paint("accent", clean(reach))}`;
-  const head = s.bold(result.status === "signed_in" ? t.signedIn : t.alreadySignedIn);
-  const key = s.paint("subtle", `(${maskedKey(s, result.key)})`);
-  out.line(`${s.paint("success", s.sym("ok"))} ${head} ${where} ${key}`);
-  out.line(`  ${s.paint("muted", t.storedIn(storageText(rt, result.stored_in, "where")))}`);
-  if (machine !== null) {
-    out.line(`  ${s.paint("muted", t.next)}  ${s.paint("accent", t.nextCommand(machine))}`);
-  } else out.line(`  ${s.paint("muted", t.again)} ${s.paint("accent", t.againCommand)}`);
+  const email = result.account?.email ?? null;
+  const workspace = clean(result.workspace?.name ?? "—");
+  const whoIn = email === null ? workspace : `${clean(email)} ${s.sym("dot")} ${workspace}`;
+  const lead =
+    result.status === "already_signed_in"
+      ? t.alreadySignedIn
+      : result.profile.replaced
+        ? t.signedInAgain
+        : t.signedIn;
+  const tagText = t.profileTag(result.profile.name);
+  const rest = `${s.paint("subtle", s.sym("arr"))} ${s.paint("accent", clean(reach))} ${s.paint("subtle", tagText)}`;
+  const first = `${s.paint("success", s.sym("ok"))} ${s.bold(lead)} ${whoIn}`;
+  // A long e-mail would wrap the line: the channel and the profile go on the next line instead.
+  const plainLength = [s.sym("ok"), lead, whoIn, s.sym("arr"), clean(reach), tagText].join(
+    " ",
+  ).length;
+  if (plainLength <= out.width) out.line(`${first} ${rest}`);
+  else {
+    out.line(first);
+    out.line(`  ${rest}`);
+  }
+  const stored = t.storedIn(maskedKey(s, result.key), storageText(rt, result.stored_in, "where"));
+  out.line(`  ${s.paint("muted", stored)}`);
+  if (after.nowActive) out.line(`  ${s.paint("muted", t.nowUsing(result.profile.name))}`);
+  if (after.machine !== null) {
+    out.line(`  ${s.paint("muted", t.next)}  ${s.paint("accent", t.nextCommand(after.machine))}`);
+  } else {
+    out.line(`  ${s.paint("muted", t.addAnother)} ${s.paint("accent", t.addAnotherCommand)}`);
+  }
 }
 
-/** Revokes the key this computer used before when it is replaced: nobody could reach it from here any more. */
-async function revokePrevious(
-  rt: Runtime,
-  apiUrl: string,
-  previous: ResolvedKey | null,
-  newKeyId: string,
-) {
-  if (previous?.meta?.made_by_login !== true || previous.meta.key_id === newKeyId) return null;
+function printAfter(out: Output, rt: Runtime, profile: string, after: After): void {
+  if (out.json) return;
+  const s = out.err;
+  if (after.previousRevoked === true)
+    out.hint(`${s.paint("success", s.sym("ok"))} ${t.previousOfProfileRevoked(profile)}`);
+  if (after.previousRevoked === false)
+    out.hint(`${s.paint("warning", s.sym("warn"))} ${t.previousNotRevoked}`);
+  if (after.defaultCleared !== undefined && after.defaultCleared !== null)
+    out.hint(
+      `${s.paint("warning", s.sym("warn"))} ${t.defaultCleared(clean(after.defaultCleared))}`,
+    );
+  if (after.renameFrom !== null && after.requested !== null)
+    out.hint(s.paint("muted", t.renameHint(after.renameFrom, after.requested)));
+  if ((rt.env.BEEPY_API_KEY?.trim() ?? "") !== "")
+    out.hint(`${s.paint("warning", s.sym("warn"))} ${t.envWins}`);
+}
+
+/** Revokes a key with itself. `true` done, `null` it was already gone (401), `false` it could not be revoked. */
+async function revokeWith(rt: Runtime, apiUrl: string, key: string): Promise<boolean | null> {
   try {
-    await createApi(rt, apiUrl, previous.key).revokeKey();
+    await createApi(rt, apiUrl, key).revokeKey();
     return true;
   } catch (error) {
     return error instanceof ApiError && error.status === 401 ? null : false;
   }
 }
 
-function printAfter(out: Output, rt: Runtime, previousRevoked: boolean | null): void {
-  if (out.json) return;
-  const s = out.err;
-  if (previousRevoked === true) out.hint(`${s.paint("success", s.sym("ok"))} ${t.previousRevoked}`);
-  if (previousRevoked === false)
-    out.hint(`${s.paint("warning", s.sym("warn"))} ${t.previousNotRevoked}`);
-  if ((rt.env.BEEPY_API_KEY?.trim() ?? "") !== "")
-    out.hint(`${s.paint("warning", s.sym("warn"))} ${t.envWins}`);
+/** The profile `login` signs in again when nothing new is asked: the requested one, else the active or only one. */
+function loginTarget(host: HostProfiles, requested: Requested | null): Selected | null {
+  if (requested !== null) {
+    const profile = host.profiles[requested.name];
+    return profile === undefined
+      ? null
+      : { name: requested.name, profile, source: requested.source };
+  }
+  const names = Object.keys(host.profiles);
+  const name = host.active ?? (names.length === 1 ? (names[0] ?? null) : null);
+  const profile = name === null ? undefined : host.profiles[name];
+  return name === null || profile === undefined ? null : { name, profile, source: "active" };
+}
+
+/** Profiles carried over from the first layout do not know whose they are yet: ask the API with their own keys. */
+async function learnIdentities(rt: Runtime, apiUrl: string): Promise<HostProfiles> {
+  const host = await hostProfiles(rt, apiUrl);
+  let changed = false;
+  for (const [name, profile] of Object.entries(host.profiles)) {
+    if (profile.identity !== null) continue;
+    const key = await profileKey(rt, profile);
+    if (key === null) continue;
+    try {
+      await rememberIdentity(rt, apiUrl, name, await createApi(rt, apiUrl, key).getKey());
+      changed = true;
+    } catch (error) {
+      // A key the API refuses keeps an unknown identity; it is replaced only when it is the profile asked for.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
+  }
+  return changed ? hostProfiles(rt, apiUrl) : host;
+}
+
+type Decision =
+  | { readonly kind: "replace"; readonly name: string; readonly renameFrom: string | null }
+  | { readonly kind: "new"; readonly name: string; readonly activate: boolean }
+  | { readonly kind: "refuse"; readonly name: string; readonly has: Identity | null };
+
+/** Same identity → that profile gets the new key; a named profile of someone else is refused; else a new profile. */
+function decide(
+  host: HostProfiles,
+  requested: Requested | null,
+  target: Selected | null,
+  identity: Identity,
+): Decision {
+  const match = Object.entries(host.profiles).find(([, p]) => sameIdentity(p.identity, identity));
+  if (requested !== null) {
+    const named = host.profiles[requested.name];
+    if (named !== undefined) {
+      if (named.identity === null || sameIdentity(named.identity, identity))
+        return { kind: "replace", name: requested.name, renameFrom: null };
+      return { kind: "refuse", name: requested.name, has: named.identity };
+    }
+    if (match !== undefined) return { kind: "replace", name: match[0], renameFrom: match[0] };
+    return { kind: "new", name: requested.name, activate: false };
+  }
+  if (match !== undefined) return { kind: "replace", name: match[0], renameFrom: null };
+  if (target?.profile.identity === null)
+    return { kind: "replace", name: target.name, renameFrom: null };
+  return { kind: "new", name: autoName(host, identity), activate: true };
+}
+
+const who = (identity: Identity | null): string =>
+  [identity?.email, identity?.workspace_name]
+    .filter((x): x is string => x !== null && x !== undefined)
+    .map(clean)
+    .join(" · ") || "—";
+
+interface FreshKey {
+  readonly key: string;
+  readonly keyId: string;
+  readonly madeByLogin: boolean;
+  readonly machine: string | null;
+}
+
+/** Reads the new key's identity, decides which profile it is, stores it and revokes the key it replaced. */
+async function keep(
+  rt: Runtime,
+  out: Output,
+  scope: Scope,
+  apiUrl: string,
+  requested: Requested | null,
+  target: Selected | null,
+  fresh: FreshKey,
+): Promise<ExitCode> {
+  let info: KeyInfo;
+  try {
+    info = await createApi(rt, apiUrl, fresh.key).getKey();
+  } catch (error) {
+    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    throw error;
+  }
+  const identity = identityOf(info);
+  const host = await learnIdentities(rt, apiUrl);
+  const decision = decide(host, requested, target, identity);
+  if (decision.kind === "refuse") {
+    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    throw new CliError(
+      "profile_identity_mismatch",
+      messages.errors.mismatch(decision.name, who(decision.has), who(identity)),
+    );
+  }
+  const before = host.profiles[decision.name];
+  const previousKey = before === undefined ? null : await profileKey(rt, before);
+  const saved = await saveProfile(
+    rt,
+    apiUrl,
+    decision.name,
+    {
+      key: fresh.key,
+      key_id: fresh.keyId,
+      made_by_login: fresh.madeByLogin,
+      hint: keyHint(fresh.key),
+      identity,
+    },
+    { activate: decision.kind === "new" && decision.activate },
+  );
+  scope.key = keyInUse(rt, fresh.key, saved.storage, decision.name);
+  const after = await hostProfiles(rt, apiUrl);
+  const replaced = decision.kind === "replace";
+  const previousRevoked =
+    previousKey !== null && before?.made_by_login === true && before.key_id !== fresh.keyId
+      ? await revokeWith(rt, apiUrl, previousKey)
+      : null;
+  const kept = after.profiles[decision.name]?.channel ?? null;
+  const reached = info.reached_channels;
+  const fullList = reached !== undefined && (info.reached_count ?? 0) <= reached.length;
+  const defaultGone = kept !== null && fullList && !reached.some((c) => c.id === kept.id);
+  if (defaultGone) await setLocalChannel(rt, apiUrl, decision.name, null);
+  const isActive = after.active === decision.name;
+  const result = resultFrom("signed_in", info, saved.storage, {
+    name: decision.name,
+    active: isActive,
+    replaced,
+  });
+  const notes: After = {
+    machine: fresh.machine,
+    previousRevoked,
+    defaultCleared: defaultGone ? kept.name : null,
+    nowActive: isActive && host.active !== decision.name && Object.keys(after.profiles).length > 1,
+    renameFrom: decision.kind === "replace" ? decision.renameFrom : null,
+    requested: requested?.name ?? null,
+  };
+  printResult(out, rt, result, notes);
+  printAfter(out, rt, decision.name, notes);
+  return ExitCode.Ok;
 }
 
 async function loginWithKey(
@@ -115,17 +320,20 @@ async function loginWithKey(
   out: Output,
   scope: Scope,
   apiUrl: string,
+  requested: Requested | null,
+  target: Selected | null,
 ): Promise<ExitCode> {
   if (rt.stdinIsTTY) throw new CliError("key_stdin_required");
   const key = (await rt.readStdin()).trim();
   if (!isApiKeyShape(key)) throw new CliError("key_invalid_format");
   scope.key = keyInUse(rt, key, "stdin");
   const info = await createApi(rt, apiUrl, key).getKey();
-  const previous = await loadStoredKey(rt, apiUrl);
-  const storage = await storeKey(rt, apiUrl, key, { key_id: info.id, made_by_login: false });
-  printResult(out, rt, resultFrom("signed_in", info, storage), machineName(rt.hostname));
-  printAfter(out, rt, await revokePrevious(rt, apiUrl, previous, info.id));
-  return ExitCode.Ok;
+  return keep(rt, out, scope, apiUrl, requested, target, {
+    key,
+    keyId: info.id,
+    madeByLogin: false,
+    machine: machineName(rt.hostname),
+  });
 }
 
 async function loginInBrowser(
@@ -134,9 +342,13 @@ async function loginInBrowser(
   scope: Scope,
   apiUrl: string,
   opts: LoginOptions,
-  previous: ResolvedKey | null,
+  requested: Requested | null,
+  target: Selected | null,
+  hasProfiles: boolean,
 ): Promise<ExitCode> {
   if (isCi(rt.env)) throw new CliError("login_needs_browser");
+  // The consent preselects the channels of the key being replaced; a plain `--new` adds a profile, so it sends none.
+  const again = target !== null && (opts.new !== true || requested !== null);
   const pkce = createPkce();
   const state = newState();
   const machine = machineName(rt.hostname);
@@ -148,7 +360,9 @@ async function loginInBrowser(
         challenge: pkce.challenge,
         state,
         machineName: machine,
-        channelName: opts.channel,
+        channelName: opts.newChannel,
+        previousKeyId: again ? target.profile.key_id : undefined,
+        selectAccount: hasProfiles,
       }),
     pages: {
       done: browserPage(t.page.doneTitle, t.page.doneText),
@@ -183,15 +397,12 @@ async function loginInBrowser(
       redirectUri: loopback.redirectUri,
       verifier: pkce.verifier,
     });
-    const storage = await storeKey(rt, apiUrl, answer.access_token, {
-      key_id: answer.api_key_id,
-      made_by_login: true,
+    return await keep(rt, out, scope, apiUrl, requested, target, {
+      key: answer.access_token,
+      keyId: answer.api_key_id,
+      madeByLogin: true,
+      machine,
     });
-    scope.key = keyInUse(rt, answer.access_token, storage);
-    const info = await createApi(rt, apiUrl, answer.access_token).getKey();
-    printResult(out, rt, resultFrom("signed_in", info, storage), machine);
-    printAfter(out, rt, await revokePrevious(rt, apiUrl, previous, answer.api_key_id));
-    return ExitCode.Ok;
   } finally {
     await loopback.close();
   }
@@ -204,28 +415,40 @@ async function login(
   opts: LoginOptions,
 ): Promise<ExitCode> {
   const apiUrl = resolveApiUrl(rt.env);
-  if (opts.withKey === true) return loginWithKey(rt, out, scope, apiUrl);
-  const stored = await loadStoredKey(rt, apiUrl);
-  if (stored !== null && opts.new !== true) {
-    scope.key = keyInUse(rt, stored.key, stored.source);
+  const requested = requestedProfile(rt, scope.profile);
+  const host = await hostProfiles(rt, apiUrl);
+  const target = loginTarget(host, requested);
+  if (opts.withKey === true) return loginWithKey(rt, out, scope, apiUrl, requested, target);
+  const stored = target === null ? null : await profileKey(rt, target.profile);
+  if (target !== null && stored !== null && opts.new !== true) {
+    scope.key = keyInUse(rt, stored, target.profile.storage, target.name);
     try {
-      const info = await createApi(rt, apiUrl, stored.key).getKey();
+      const info = await createApi(rt, apiUrl, stored).getKey();
+      await rememberIdentity(rt, apiUrl, target.name, info);
+      const profile = { name: target.name, active: host.active === target.name, replaced: false };
+      const notes: After = {
+        machine: null,
+        previousRevoked: null,
+        nowActive: false,
+        renameFrom: null,
+        requested: null,
+      };
       printResult(
         out,
         rt,
-        resultFrom("already_signed_in", info, stored.meta?.storage ?? "file"),
-        null,
+        resultFrom("already_signed_in", info, target.profile.storage, profile),
+        notes,
       );
-      printAfter(out, rt, null);
+      printAfter(out, rt, target.name, notes);
       return ExitCode.Ok;
     } catch (error) {
-      // A stored key the API no longer takes (revoked in the web panel) is simply replaced.
+      // A stored key the API no longer takes (revoked in the web panel) is replaced through the browser.
       if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
     scope.key = null;
   }
-  const working = stored !== null && opts.new === true ? stored : null;
-  return loginInBrowser(rt, out, scope, apiUrl, opts, working);
+  const hasProfiles = Object.keys(host.profiles).length > 0;
+  return loginInBrowser(rt, out, scope, apiUrl, opts, requested, target, hasProfiles);
 }
 
 export const registerLogin: RegisterCommand = (program, ctx) => {
@@ -233,9 +456,10 @@ export const registerLogin: RegisterCommand = (program, ctx) => {
     .command("login")
     .description(messages.commands.login)
     .option("--with-key", t.options.withKey)
-    .option("--channel <name>", t.options.channel, channelName)
     .option("--new", t.options.new)
+    .option("--new-channel <name>", t.options.newChannel, channelName)
     .option("--no-browser", t.options.noBrowser)
+    .addHelpText("after", t.examples)
     .action(async (opts: LoginOptions, cmd: Command) => {
       await runAction(ctx, cmd, (out, scope) => login(ctx.rt, out, scope, opts));
     });

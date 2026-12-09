@@ -52,6 +52,10 @@ export interface AuthorizeParams {
   readonly state: string;
   readonly machineName: string;
   readonly channelName?: string | undefined;
+  /** The key this computer holds for the profile being signed in again: the consent preselects its channels. */
+  readonly previousKeyId?: string | undefined;
+  /** A profile already exists on this API address: the consent offers "use another account" first. */
+  readonly selectAccount?: boolean;
 }
 
 export function authorizeUrl(apiUrl: string, p: AuthorizeParams): string {
@@ -66,6 +70,8 @@ export function authorizeUrl(apiUrl: string, p: AuthorizeParams): string {
   });
   if (p.machineName !== "") query.set("machine_name", p.machineName);
   if (p.channelName !== undefined) query.set("channel_name", p.channelName);
+  if (p.previousKeyId !== undefined) query.set("previous_key_id", p.previousKeyId);
+  if (p.selectAccount === true) query.set("prompt", "select_account");
   return `${apiUrl}/oauth/authorize?${query.toString()}`;
 }
 

@@ -17,7 +17,7 @@ info:
     - Every answer carries `X-Request-Id`; send your own (`[A-Za-z0-9-]`, ≤ 64) to keep one id across systems.
     - Waiting for an answer is **server-directed**: call `GET /v1/asks/{ask_id}/wait` in a loop; the server decides how long it holds the call and tells you when to come back (`retry_after_s`).
 
-    **Keys**: one kind of key. An **API key** reaches API channels through its channel list (`channel_access` — `all` = every live API channel with Team recipients, or Custom ones its maker receives, later ones included, never "Only me" · `custom` = a list of 1–200 API channels, in which a Custom or "Only me" channel is reached only while the key's maker receives it). A key whose list is exactly one channel may omit `channel_id` when it sends; any other key must pass it. Each key has a **permission list**, chosen in the web panel and changeable later: `posts:write` (send posts and runs; resolve, retract and end what this key sent) · `asks:write` (send asks; cancel the asks this key sent) · `own:read` (read back what this key sent: status, body, delivery counts, the answer, the ask wait) · `posts:read` · `asks:read` (everything in the channel) · `posts:manage` (resolve or trash any post) · `channels:read` · `channels:write` (any API key). **Reading `x-scopes`:** an operation needs ONE of the permissions it lists. `x-own-objects: true` marks the operations where the narrower permission (`own:read`, `posts:write`, `asks:write`) reaches only what the same key created; another object answers `404`. A missing permission answers `403 insufficient_scope` with the names.
+    **Keys**: one kind of key. An **API key** reaches API channels through its channel list (`channel_access` — `all` = every live API channel with Team recipients, or Custom ones its maker receives, later ones included, never "Only me" · `custom` = a list of 1–200 API channels, in which a Custom or "Only me" channel is reached only while the key's maker receives it). A send without `channel_id` goes to the key's **default channel** (`GET /v1/key` `default_channel`), else to the one channel of a one-channel list; any other key must pass it (`422`). A key that reaches no channel answers `409 key_has_no_channels`. Each key has a **permission list**, chosen in the web panel and changeable later: `posts:write` (send posts and runs; resolve, retract and end what this key sent) · `asks:write` (send asks; cancel the asks this key sent) · `own:read` (read back what this key sent: status, body, delivery counts, the answer, the ask wait) · `posts:read` · `asks:read` (everything in the channel) · `posts:manage` (resolve or trash any post) · `channels:read` · `channels:write` (any API key). **Reading `x-scopes`:** an operation needs ONE of the permissions it lists. `x-own-objects: true` marks the operations where the narrower permission (`own:read`, `posts:write`, `asks:write`) reaches only what the same key created; another object answers `404`. A missing permission answers `403 insufficient_scope` with the names.
 
     **Beepy Connect**: a Connect app's **server key** (`bpc_live_…` / `bpc_test_…`, made on `developer.beepy.io`) uses the same host and the same post and ask calls with a `connection_id` — one connection per call. It has no workspace: the person who approved the connection chose where it lands, and the app never learns who that is. Scopes `connect:links`, `connect:send`, `connect:read`. Answers and events for a server key carry no person fields. A test key reaches only test connections, a live key only live ones. **What an app may switch on for its server keys** (developer portal, Keys page): an **allowed-IP list** for the whole app (a call from another address → `403 ip_not_allowed`), a **minimum TLS version** (`1.3` only → `403 tls_version_not_allowed` on an older connection) and **request signing**: every call then also carries `Beepy-Timestamp: <unix seconds>` and `Beepy-Signature: v1=<hex HMAC-SHA256>` over `<timestamp>.<METHOD>.<path and query as sent>.<hex SHA-256 of the raw body>` with the app's signing secret; a missing or wrong signature, or a timestamp more than 300 s from Beepy's clock → `401 request_signature_invalid`. A server key may carry an expiry chosen when it was made; an expired key answers `401 invalid_api_key`.
 
@@ -50,7 +50,7 @@ tags:
 
       **1. The CLI prepares:** a PKCE verifier (32 random bytes, base64url) and its S256 challenge, a random `state` (≥ 16 characters), a one-shot listener on `http://127.0.0.1:<free port>/callback`, and prints the **matching code**: `SHA-256("beepy-cli-match-v1\n" + code_challenge)`, bytes 0–5, each `byte mod 20` → a letter of `BCDFGHJKLMNPQRSTVWXZ`, shown `XXX-XXX` (test vector: challenge `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM` → `WRB-QWZ`). The consent page shows the same code.
 
-      **2. The browser opens** `GET https://api.beepy.io/oauth/authorize` (no API key) with: | Parameter | Value | |---|---| | `response_type` | `code` | | `client_id` | `0193e7c1-be14-7c11-8000-00000000c11a` — the fixed id of "Beepy CLI" (public; in the CLI source) | | `redirect_uri` | `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback` — any port, nothing else | | `code_challenge`, `code_challenge_method` | the challenge, `S256` | | `state` | the random value (≤ 512) | | `resource` | `https://api.beepy.io/v1` (RFC 8707) | | `scope` | optional: a subset of `posts:write asks:write own:read` (default all three) | | `machine_name` | optional, ≤ 64: the computer's own name (host name); shown on the consent in quotes | | `channel_name` | optional, ≤ 60: the suggested name of the new channel (`--channel`) | Beepy answers `302` to the web panel's consent page. After the approval (in the browser, or on the phone) the browser comes back to `redirect_uri` with `code`, `state`, `iss` — or with `error` (`access_denied` when the person denies; `invalid_request`, `invalid_scope`, `invalid_target`, `unsupported_response_type`). An unknown `client_id` or an unregistered `redirect_uri` is answered `400` (`OAuthError`) and never redirected. Limit: 60 requests per client address and hour (`429`, `Retry-After`).
+      **2. The browser opens** `GET https://api.beepy.io/oauth/authorize` (no API key) with: | Parameter | Value | |---|---| | `response_type` | `code` | | `client_id` | `0193e7c1-be14-7c11-8000-00000000c11a` — the fixed id of "Beepy CLI" (public; in the CLI source) | | `redirect_uri` | `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback` — any port, nothing else | | `code_challenge`, `code_challenge_method` | the challenge, `S256` | | `state` | the random value (≤ 512) | | `resource` | `https://api.beepy.io/v1` (RFC 8707) | | `scope` | optional: a subset of `posts:write asks:write own:read` (default all three) | | `machine_name` | optional, ≤ 64: the computer's own name (host name); shown on the consent in quotes | | `channel_name` | optional, ≤ 60: the suggested name of the new channel (`--new-channel`) | | `previous_key_id` | optional, UUID: the key this computer holds for the profile. It only preselects that key's channels and default on the consent when it is the signed-in person's own live `beepy login` key of that workspace; it is not a credential, and the server never revokes it (revoke the old key yourself once the new one works). A malformed id is ignored. | | `prompt` | optional: `select_account` — the consent page offers "Not you? Use another account" first. Other values are ignored. | Beepy answers `302` to the web panel's consent page. After the approval (in the browser, or on the phone) the browser comes back to `redirect_uri` with `code`, `state`, `iss` — or with `error` (`access_denied` when the person denies; `invalid_request`, `invalid_scope`, `invalid_target`, `unsupported_response_type`). An unknown `client_id` or an unregistered `redirect_uri` is answered `400` (`OAuthError`) and never redirected. Limit: 60 requests per client address and hour (`429`, `Retry-After`).
 
       **3. The CLI trades the code** with `exchangeCliCode` and stores the key in the OS keychain.
 paths:
@@ -66,6 +66,7 @@ paths:
         - posts:write
         - connect:send
       x-error-codes:
+        - key_has_no_channels
         - channel_paused
         - plan_required
         - limit_exceeded
@@ -357,6 +358,7 @@ paths:
         - asks:write
         - connect:send
       x-error-codes:
+        - key_has_no_channels
         - channel_paused
         - plan_required
         - limit_exceeded
@@ -556,6 +558,7 @@ paths:
       x-scopes:
         - posts:write
       x-error-codes:
+        - key_has_no_channels
         - channel_paused
         - plan_required
         - limit_exceeded
@@ -1584,6 +1587,7 @@ components:
         - not_found
         - method_not_allowed
         - channel_paused
+        - key_has_no_channels
         - workspace_paused
         - connection_paused
         - connection_mode_mismatch
@@ -2856,6 +2860,40 @@ components:
               name:
                 type: string
                 maxLength: 60
+        default_channel:
+          type:
+            - object
+            - "null"
+          required:
+            - id
+            - name
+          description: "The key's default: where a post, ask or run without `channel_id` goes — the new channel the consent made, or the one picked there while it is live; `null` = none."
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type: string
+              maxLength: 60
+        account:
+          type: object
+          required:
+            - id
+            - name
+            - email
+          description: "The account that approved the sign-in (the person at this computer). Key a profile by `id` (stable across e-mail changes) + workspace."
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type:
+                - string
+                - "null"
+              maxLength: 121
+            email:
+              type:
+                - string
+                - "null"
+              maxLength: 254
       examples:
         - access_token: bpy_live_…
           token_type: Bearer
@@ -2987,7 +3025,7 @@ components:
             - all
             - custom
             - null
-          description: "(was `all` / `chosen`; `null` for a Connect server key): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never \"Only me\" · `custom` = the channels in `channels`. What the key reaches now: `GET /v1/channels`."
+          description: "(was `all` / `chosen`; `null` for a Connect server key): `all` = every live API channel with Team recipients, or Custom ones the key's maker receives, never \"Only me\" · `custom` = the channels in `channels`. What the key reaches now: `reached_channels` or `GET /v1/channels`."
         channels:
           description: with `custom`, the listed channels (oldest first); `null` otherwise. A key with exactly one may omit `channel_id` when it sends.
           oneOf:
@@ -3005,6 +3043,71 @@ components:
                     type: string
                     maxLength: 60
             - type: "null"
+        default_channel:
+          type:
+            - object
+            - "null"
+          required:
+            - id
+            - name
+          description: "Where a post, ask or run without `channel_id` goes, while the key reaches it; `null` = none (then a key reaching exactly one listed channel uses that one, else `422 required` on `channel_id`). Set on the `beepy login` consent or in the web panel; no `/v1` call changes it."
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type: string
+              maxLength: 60
+        reached_channels:
+          type: array
+          maxItems: 200
+          description: "The channels the key reaches now (`all` keys too; newest first, at most 200). No `channels:read` needed."
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - recipients
+              - default
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+                maxLength: 60
+              recipients:
+                type: string
+                enum:
+                  - only_me
+                  - team
+                  - custom
+              default:
+                type: boolean
+        reached_count:
+          type: integer
+          minimum: 0
+          description: "How many channels the key reaches now (may exceed the 200 in `reached_channels`). 0 → a send without a reachable channel answers `409 key_has_no_channels`."
+        maker:
+          type:
+            - object
+            - "null"
+          required:
+            - id
+            - name
+            - email
+          description: "The person who made the key. `email` only for a `beepy login` key (`null` for a panel key, so a CI key does not show an address); `name` / `email` `null` for a deleted account; `maker` `null` for a Connect server key."
+          properties:
+            id:
+              $ref: "#/components/schemas/Uuid"
+            name:
+              type:
+                - string
+                - "null"
+              maxLength: 121
+            email:
+              type:
+                - string
+                - "null"
+              maxLength: 254
         origin:
           type:
             - string
