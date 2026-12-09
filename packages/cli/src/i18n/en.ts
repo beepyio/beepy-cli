@@ -43,7 +43,7 @@ Environment:
     options: {
       withKey: "Read an API key from stdin instead of signing in with the browser",
       newChannel: "Name for a new channel; the consent page suggests it",
-      new: "Sign in again in the browser (adds a profile for another workspace or account)",
+      new: "Sign in in the browser even when signed in: a new workspace gets its own profile",
       noBrowser: "Do not open the browser; print the address only",
     },
     channelInvalid: "The channel name must be 1 to 60 characters.",
@@ -75,8 +75,15 @@ Environment:
 Examples:
   beepy login
   beepy login --new                    another workspace or account: adds a profile
-  beepy login --profile work --new     sign in as the profile named work
+  beepy login --profile work --new     a new key for the profile named work
   beepy login --new-channel deploys    name the new channel on the consent page
+
+--new always opens the browser. The workspace you approve decides the profile:
+one that already has a profile gets the new key there (the old key is revoked
+if beepy login made it); any other becomes a new profile, used from now on.
+With --profile <name>, that profile must be the same workspace; a new name
+becomes a new profile (not put in use), unless the workspace already has one.
+Every other profile keeps its key.
 `,
     page: {
       doneTitle: "Signed in to Beepy",
@@ -267,8 +274,8 @@ Examples:
   },
   ask: {
     args: {
-      title: "The question; left out, the first line of stdin",
-      text: "Text under the question; left out and piped, stdin",
+      title: "The question",
+      text: "Text under the question",
     },
     options: {
       confirm: "Approve / Deny; exits 0 only on Approve, 5 on Deny",
@@ -279,12 +286,14 @@ Examples:
       kind: "What the ask is about: deploy, delete, spend, access, other",
       ref: "Your own id (a job, an order); sent back with the ask",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
+      body: "More text under the question: - for stdin, @file, or the value",
     },
     examples: `
 Examples:
   beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh
   env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)
   beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
+  git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait
 
 With --wait, an --option or --allow-text ask prints only the answer on stdout
 (the option key, or the text). Exit codes: 0 answered (--confirm: Approved),
@@ -497,7 +506,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     input_too_large: "The input is larger than 256 KB, the most a post's body holds.",
     body_file_unreadable: "Could not read the --body file.",
     ask_question_missing: "The ask needs answers: --confirm, 2 to 4 --option, or --allow-text.",
-    ask_question_missing_hint: 'For example: beepy ask "Deploy?" --confirm --wait',
+    ask_title_missing: "The ask needs a question.",
+    forExample: "For example:",
+    askExample: 'beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",
     option_invalid: (value: string) =>
       `--option takes key=Label (key: a-z 0-9 _ -, up to 32), not "${value}".`,

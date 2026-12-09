@@ -81,6 +81,13 @@ Every command supports `--json` for scripts (one JSON object on stdout, no colou
 
 `beepy login` opens the browser, shows a matching code in the terminal and on the consent page, and keeps the API key it receives on this computer: in the macOS Keychain, in the Secret Service keyring on Linux (`secret-tool`), otherwise in a file only you can read (`~/.config/beepy/credentials.json`, `%APPDATA%\beepy` on Windows). `beepy logout` revokes that key and removes it.
 
+Each workspace you sign in to is a **profile** with its own key. `beepy login` again only checks the key in use; `beepy login --new` always opens the browser, and the workspace you approve decides what happens:
+
+- a workspace that already has a profile gets the new key in that profile (the old key is revoked when `beepy login` made it, and the profile's default channel stays unless the new key does not reach it);
+- any other workspace becomes a new profile, named after the workspace, and is used from now on.
+
+`beepy login --profile <name> --new` gets a new key for that profile only, and refuses a different workspace; a name that is not a profile yet becomes a new one, not put in use (unless the workspace already has a profile, which then gets the key). Every other profile keeps its key either way. `beepy profiles` lists them, `beepy profiles use <name>` switches, and `--profile <name>` or `BEEPY_PROFILE` picks one for a single command.
+
 On a server, use a key made in the web panel: set `BEEPY_API_KEY`, or store it once with `beepy login --with-key < key.txt`. `BEEPY_API_KEY` always wins over a stored key. The CLI never prints a key, only its prefix and last four characters.
 
 | Variable           | Use                                                                  |
@@ -106,7 +113,7 @@ The first line is the title and the rest is the text: from the arguments, or fro
 
 ### Asking and waiting
 
-`beepy ask` sends one question to the phone. It takes a title (and text) like `beepy send`, and one kind of answer:
+`beepy ask` sends one question to the phone. The question is always the first argument, and text under it the second; `--body` adds more text (`-` for stdin, `@file`, or the value), so `git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait` shows the commits under the question. stdin is read only for `--body -`, never to find a missing question. It takes one kind of answer:
 
 - `--confirm`: two buttons, **Approve** and **Deny**. With `--wait`, only Approve exits 0, so it can guard the next step:
   `beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh`

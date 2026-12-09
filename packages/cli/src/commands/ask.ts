@@ -13,8 +13,9 @@ import {
   expiresInSeconds,
   idempotencyKey,
   wantedById,
-  MAX_INPUT_BYTES,
+  readBody,
 } from "../core/post-input.js";
+import { CliError } from "../core/errors.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
@@ -56,6 +57,7 @@ interface AskOptions {
   readonly tone?: Tone;
   readonly tag?: readonly string[];
   readonly url?: string;
+  readonly body?: string;
   readonly channel?: string;
   readonly idempotencyKey?: string;
   readonly testAnswer?: string;
@@ -278,9 +280,11 @@ async function ask(
   const ref = o.ref === undefined ? undefined : checkRef(o.ref);
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
   const key = idempotencyKey(o.idempotencyKey);
-  const stdin =
-    args.text === undefined && rt.stdinIsPiped ? await rt.readStdin(MAX_INPUT_BYTES) : undefined;
-  const message = composeMessage(args.title, args.text, stdin);
+  // The question is always an argument: a missing one is a usage error, never a wait on stdin.
+  if (args.title === undefined) throw new CliError("ask_title_missing");
+  // stdin is read only for `--body -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
+  const body = o.body === undefined ? undefined : await readBody(rt, o.body);
+  const message = composeMessage(args.title, args.text, body);
   const extra = {
     ...(url === undefined ? {} : { url }),
     ...(expiresIn === undefined ? {} : { expiresIn }),
@@ -376,6 +380,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .addOption(new Option("--tone <tone>", messages.send.options.tone).choices(TONES))
     .option("--tag <tag>", messages.send.options.tag, collect)
     .option("--url <https url>", messages.send.options.url)
+    .option("--body <source>", t.options.body)
     .option("--idempotency-key <key>", messages.send.options.idempotencyKey)
     .option("--test-answer <answer>", t.options.testAnswer)
     .option("--dry-run", messages.dryRun.option)

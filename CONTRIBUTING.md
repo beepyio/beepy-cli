@@ -62,14 +62,15 @@ Imports go one way, and ESLint enforces it: `bin → program → commands → co
 
 ## The API contract and the SDK
 
-The SDK types are generated from the published contract of the Beepy public API, never written by hand. To update them:
+The SDK types are generated from the published contract of the Beepy public API, never written by hand, and `packages/sdk/openapi/public.v1.yaml` is a copy of that contract, never edited by hand either. A maintainer exports the contract from the Beepy API (its contract publisher writes the public `public.v1.yaml` to a file), then copies it in:
 
 ```sh
-npm run openapi:sync -w @beepyio/sdk -- <path or https URL of the published public.v1.yaml>
+npm run openapi:sync -w @beepyio/sdk -- <published public.v1.yaml>
+# or: BEEPY_OPENAPI_FILE=<published public.v1.yaml> npm run openapi:sync -w @beepyio/sdk
 npm run generate
 ```
 
-The sync refuses a file that still holds comments or internal notes. CI fails when the generated types do not match the contract.
+The argument wins over `BEEPY_OPENAPI_FILE`; an `https://` address works too. The sync runs the guard on the file first and refuses one that still holds comments or internal notes, leaving the copy as it was. CI fails when the generated types do not match the contract.
 
 ## Code
 
