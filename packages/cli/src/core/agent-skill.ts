@@ -101,6 +101,25 @@ const LINES: readonly string[] = [
   "claude mcp add --transport http beepy https://mcp.beepy.io/mcp",
   "```",
   "",
+  "With the Beepy CLI, one command adds this skill and a local `beepy mcp` server to Claude Code, Cursor or Codex in the project (https://docs.beepy.io/cli/agent-setup):",
+  "",
+  "```bash",
+  "beepy agent setup --mcp",
+  "```",
+  "",
+  "## Receive from another service",
+  "",
+  "A tool that cannot send with an API key posts through a channel address instead. The channel type is fixed when the channel is made (https://docs.beepy.io/channels):",
+  "",
+  "- Webhook channel address: https://webhook.beepy.io/<token>",
+  "- Form channel address (form endpoint): https://form.beepy.io/<token>",
+  "- E-mail channel address: <name>-<token>@beepy.app (the name part is a readable hint from the address name; only the token counts)",
+  "- Largest request to a channel address: Raw webhook 256 KB, webhook preset 512 KB, form 32 KB and 50 fields (no files), e-mail 1 MB; larger answers 413",
+  "- Requests per channel address: 120 a minute per address; above it 429 with Retry-After, and nothing is kept",
+  "- Channel types and plans: Free: API, webhook, form and Connect channels, each for Only me. E-mail and AI agent channels, Team and Selected recipients are on paid plans",
+  "",
+  "A JSON body's `title`, `text` and `priority` fields make the post; a text body's first line is the title. The address is a secret: never write it into a file you commit.",
+  "",
   "## Good practice",
   "",
   "- Send only what the user asked to be told about, and nothing secret in a post's text.",
@@ -116,6 +135,7 @@ const LINES: readonly string[] = [
   "- OpenAPI file: https://docs.beepy.io/openapi/public.v1.yaml",
   "- For AI agents: https://docs.beepy.io/agents",
   "- Quickstart: https://docs.beepy.io/quickstart.md",
+  "- Channels: https://docs.beepy.io/channels.md",
   "",
 ];
 
@@ -123,4 +143,4 @@ const LINES: readonly string[] = [
 export const SKILL_TEXT = LINES.join("\n");
 
 /** SHA-256 of {@link SKILL_TEXT}; a test checks it, so a hand edit is caught. */
-export const SKILL_SHA256 = "2c4795fff2a6749c3fa669c116beaed81042cbfdf47e6ca4986d0fc41b370eca";
+export const SKILL_SHA256 = "092cdab83b6f315dbf24297322c57ffd894e8512697b677f14b000c342591ce3";
