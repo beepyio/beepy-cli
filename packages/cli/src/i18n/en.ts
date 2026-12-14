@@ -43,6 +43,10 @@ Environment:
     ask: "Send an ask; --wait waits for the answer",
     run: "Run a command; post when it starts and ends",
     mcp: "Run a local MCP server for an AI agent; it connects with a consent in your browser",
+    agent: "Set up Beepy in your coding agent (Claude Code, Cursor, Codex): the skill, and MCP",
+    agentSetup:
+      "Install the Beepy skill where your coding agent reads it; --mcp adds beepy mcp too",
+    agentStatus: "Show what beepy agent setup installed and whether it is up to date",
   },
   login: {
     options: {
@@ -143,6 +147,59 @@ a browser uses an API key with beepy ask instead.
       failedTitle: "Connection not finished",
       failedText: "Go back to your agent or terminal to see what happened.",
     },
+  },
+  agent: {
+    options: {
+      agent: "Which agent: auto (found in the folder), claude-code, cursor, codex or all",
+      scope: "project (this folder) or user (your home folder, every project)",
+      mcp: "Also add the beepy mcp server to the agent's MCP settings",
+      dryRun: "Show what would change; write nothing",
+      force: "Replace a Beepy skill file or MCP entry that beepy did not write",
+    },
+    names: { "claude-code": "Claude Code", cursor: "Cursor", codex: "Codex" } as const,
+    kinds: { skill: "skill", mcp: "MCP" } as const,
+    actions: {
+      create: "added",
+      update: "updated",
+      unchanged: "up to date",
+      not_managed: "left alone: not written by beepy (--force replaces it)",
+      unreadable: "left alone: could not read it",
+      unsupported: "not supported here",
+    } as const,
+    dryActions: {
+      create: "would add",
+      update: "would update",
+      unchanged: "up to date",
+      not_managed: "would leave alone: not written by beepy (--force replaces it)",
+      unreadable: "would leave alone: could not read it",
+      unsupported: "not supported here",
+    } as const,
+    states: {
+      current: "up to date",
+      outdated: (version: string) => `older (beepy-cli ${version}): run beepy agent setup`,
+      newer: (version: string) => `from a newer beepy-cli (${version})`,
+      changed: "changed by hand: beepy agent setup puts it back",
+      missing: "not set up",
+      not_managed: "there, but not written by beepy",
+      unreadable: "could not read it",
+      unsupported: "not supported here",
+    } as const,
+    unsupportedCursorUser: "Cursor keeps user rules in its settings; use --scope project.",
+    dryRun: "Dry run: nothing was written.",
+    addMcp:
+      "Add --mcp to connect the agent over MCP too (beepy mcp asks for a consent in your browser once).",
+    mcpNext:
+      "Restart the agent so it reads the MCP settings; the first Beepy call opens a consent in your browser.",
+    noKeyWritten:
+      "No key is written: the skill reads BEEPY_API_KEY, and beepy mcp signs in with a browser consent.",
+    examples: `
+Examples:
+  beepy agent setup                     the agent found in this folder
+  beepy agent setup --agent all --mcp   Claude Code, Cursor and Codex, with MCP
+  beepy agent setup --scope user        every project on this computer
+  beepy agent setup --dry-run           show the changes first
+  beepy agent status                    what is installed, and if it is up to date
+`,
   },
   logout: {
     nothing: (host: string) => `Not signed in: no key is stored for ${host}.`,
@@ -610,6 +667,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     usage_invalid: (detail: string) => detail,
     mcp_url_invalid: "BEEPY_MCP_URL is not a usable address.",
     mcp_url_insecure: "BEEPY_MCP_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
+    agent_not_found: (scope: string) =>
+      `No coding agent found ${scope === "user" ? "in your home folder" : "in this folder"}. Name one: --agent claude-code, cursor, codex or all.`,
     mismatch: (name: string, has: string, got: string) =>
       `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
     mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",

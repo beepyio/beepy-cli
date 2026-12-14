@@ -88,6 +88,8 @@ No browser (server, CI, AI agent)? Make an API key in the web dashboard and set 
 | `beepy run -- <command>`      | Run a command, post when it starts and ends, exit with its exit code                 |
 | `beepy status`                | Check the connection to Beepy and the key in use                                     |
 | `beepy mcp`                   | Local MCP server for an AI agent; connects with a consent in your browser, no key    |
+| `beepy agent setup`           | Install the Beepy skill in Claude Code, Cursor or Codex; `--mcp` adds `beepy mcp`    |
+| `beepy agent status`          | Show what `agent setup` installed and whether it is up to date                       |
 
 Every command takes `--json`, `--profile <name>`, `--no-color` and `--help`. `beepy <command> --help` lists every option with examples.
 
@@ -104,6 +106,7 @@ Every command takes `--json`, `--profile <name>`, `--no-color` and `--help`. `be
 
 ## For AI agents and scripts
 
+- **Set up your coding agent in one command:** `beepy agent setup --mcp` installs the Beepy skill where Claude Code, Cursor or Codex reads it and adds `beepy mcp` to its MCP settings. No key is written. [Details](docs/reference.md#coding-agents-beepy-agent-setup).
 - **Connect an agent over MCP:** add `beepy mcp` as a stdio MCP server in your agent. The first time it connects, your browser opens a consent page; approve it and the agent can use Beepy. No API key; the connection is kept in the OS keychain and reused. [Details](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
 - **Sign in without a browser:** set `BEEPY_API_KEY`. `beepy login` needs a browser and fails in CI.
 - **Choose the channel:** pass `--channel <name or id>` or set `BEEPY_CHANNEL`, unless a default channel is set or the key reaches one channel only.
