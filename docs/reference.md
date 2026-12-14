@@ -293,6 +293,30 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 - **Errors.** When the hosted server cannot answer a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
 - `BEEPY_MCP_URL` points `beepy mcp` at another MCP address (`https://` only; `http://` for `localhost`).
 
+## Coding agents: `beepy agent setup`
+
+`beepy agent setup` installs the Beepy skill (how to send posts and asks, from the docs site's `/SKILL.md`) where a coding agent reads it. The skill ships inside the CLI and matches its version; nothing is downloaded. With `--mcp` it also adds `beepy mcp` (above) to the agent's MCP settings.
+
+```bash
+beepy agent setup                     # the agent found in this folder
+beepy agent setup --agent all --mcp   # Claude Code, Cursor and Codex, with MCP
+beepy agent setup --scope user        # your home folder: every project
+beepy agent setup --dry-run           # show the changes, write nothing
+beepy agent status                    # what is installed, and if it is up to date
+```
+
+| Agent (`--agent`) | Skill (`--scope project` / `user`)                                         | MCP (`--mcp`)                                 |
+| ----------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| `claude-code`     | `.claude/skills/beepy/SKILL.md` / `~/.claude/skills/beepy/SKILL.md`        | `.mcp.json` / `~/.claude.json`                |
+| `cursor`          | `.cursor/rules/beepy.mdc` / not supported (Cursor keeps user rules itself) | `.cursor/mcp.json` / `~/.cursor/mcp.json`     |
+| `codex`           | a marked section of `AGENTS.md` / `~/.codex/AGENTS.md`                     | `.codex/config.toml` / `~/.codex/config.toml` |
+
+- **Which agent.** `--agent auto` (the default) looks for `.claude/`, `CLAUDE.md` or `.mcp.json` (Claude Code), `.cursor/` (Cursor), `AGENTS.md` or `.codex/` (Codex) in the current folder, or in the home folder with `--scope user`. When none is found, it exits 64 and asks for `--agent`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed.
+- **Only its own part.** The skill file and the Cursor rule carry a "Managed by beepy agent setup" line; `AGENTS.md` and `config.toml` get a block between `beepy:start` and `beepy:end`. A re-run rewrites only that part and keeps everything else; when nothing changed it writes nothing. The MCP entry is the `beepy` server under `mcpServers`; other servers and settings are kept.
+- **Not its own.** A skill file or a `beepy` MCP entry that beepy did not write is left alone and the command exits 1; `--force` replaces it. A `mcp_servers.beepy` table in `config.toml` that beepy did not write is never changed. A file that cannot be read (bad JSON, a `beepy:start` without its end) is left alone and the command exits 1.
+- **No key.** Nothing secret is written: the skill tells the agent to read `BEEPY_API_KEY`, and `beepy mcp` signs in with a consent in your browser. Restart the agent after `--mcp` so it reads its MCP settings.
+- **Status.** `beepy agent status` shows each part as up to date, older (written by an older beepy-cli; run `beepy agent setup` again), changed by hand, not set up, or not written by beepy. `--json` on both commands prints one object (`changes` or `parts`, each with `agent`, `part`, `path` and `action` or `state`).
+
 ## Dry run
 
 `--dry-run` works on `send`, `ask`, `resolve` and `run`.

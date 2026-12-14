@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
+import { registerAgent } from "./agent.js";
 import { registerAsk } from "./ask.js";
 import { registerChannels } from "./channels.js";
 import type { RegisterCommand } from "./context.js";
@@ -28,4 +29,5 @@ export const commands: readonly RegisterCommand[] = [
   registerRun,
   registerStatus,
   registerMcp,
+  registerAgent,
 ];

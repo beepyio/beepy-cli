@@ -111,6 +111,7 @@ export function fakeRuntime(
     arch: "arm64",
     nodeVersion: "22.12.0",
     homedir: dir,
+    cwd: dir,
     hostname: "dana-mbp.local",
     execPath: "/usr/local/bin/node",
     scriptPath: "/usr/local/lib/node_modules/@beepyio/cli/dist/bin/beepy.js",

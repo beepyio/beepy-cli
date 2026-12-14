@@ -61,7 +61,8 @@ export type CliErrorCode =
   | "too_many_arguments"
   | "usage_invalid"
   | "mcp_url_invalid"
-  | "mcp_url_insecure";
+  | "mcp_url_insecure"
+  | "agent_not_found";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
@@ -104,6 +105,7 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "argument_missing",
   "too_many_arguments",
   "usage_invalid",
+  "agent_not_found",
 ]);
 
 /** A failure the CLI itself found (no API answer). `code` is a stable machine name; the text comes from i18n. */

@@ -35,6 +35,8 @@ export interface Runtime {
   readonly arch: string;
   readonly nodeVersion: string;
   readonly homedir: string;
+  /** The folder the command was started in (`beepy agent setup` looks there for a project's agent files). */
+  readonly cwd: string;
   readonly hostname: string;
   /** The running program (Node, or the single-file beepy program), symlinks resolved. */
   readonly execPath: string;
@@ -364,6 +366,7 @@ export function processRuntime(): Runtime {
     arch: process.arch,
     nodeVersion: process.versions.node,
     homedir: homedir(),
+    cwd: process.cwd(),
     hostname: hostname(),
     execPath: realpath(process.execPath),
     scriptPath: compiled ? "" : realpath(process.argv[1]),
