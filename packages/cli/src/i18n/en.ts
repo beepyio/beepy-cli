@@ -18,6 +18,7 @@ Environment:
   BEEPY_PROFILE   Profile to use; --profile wins
   BEEPY_CHANNEL   Channel for send, ask and run; --channel wins
   BEEPY_API_URL   Another API address
+  BEEPY_MCP_URL   Another MCP address (beepy mcp)
   BEEPY_THEME     dark or light: your terminal's background, when colours read badly
   NO_COLOR        No colour at all
 `,
@@ -41,6 +42,7 @@ Environment:
     resolve: "Mark a post as resolved",
     ask: "Send an ask; --wait waits for the answer",
     run: "Run a command; post when it starts and ends",
+    mcp: "Run a local MCP server for an AI agent; it connects with a consent in your browser",
   },
   login: {
     options: {
@@ -75,7 +77,7 @@ Environment:
       `Default channel #${name} cleared: the new key does not reach it.`,
     previousOfProfileRevoked: (name: string) => `The previous key of profile ${name} was revoked.`,
     previousNotRevoked:
-      "The key this computer used before could not be revoked; revoke it in the web panel.",
+      "The key this computer used before could not be revoked; revoke it in the web dashboard.",
     envWins: "BEEPY_API_KEY is set, so commands use that key, not the stored one.",
     examples: `
 Examples:
@@ -98,6 +100,50 @@ Every other profile keeps its key.
       failedText: "Go back to the terminal to see what happened.",
     },
   },
+  mcp: {
+    options: {
+      noBrowser: "Do not open the browser for the consent; print the address only",
+    },
+    serving: (host: string, profile: string) =>
+      `beepy mcp: MCP server for ${host} on stdin and stdout (profile ${profile}).`,
+    consentOpened: "beepy mcp: approve the connection in your browser. If it did not open, go to:",
+    consentManual:
+      "beepy mcp: open this address in a browser on this computer and approve the connection:",
+    waiting: "beepy mcp: waiting up to 10 minutes for the approval.",
+    connected: "beepy mcp: connected. The agent can use Beepy now.",
+    ended: "beepy mcp: the connection was revoked or has expired; a fresh consent is needed.",
+    failed: (text: string) => `beepy mcp: ${text}`,
+    callFailed: (method: string, text: string) => `beepy mcp: ${method} failed: ${text}`,
+    notConnected: (why: string) => `Not connected to Beepy: ${why} Restart beepy mcp to try again.`,
+    needsBrowser:
+      "beepy mcp needs a browser on this computer for the consent. Without one, use an API key with beepy ask.",
+    timeout: "No approval in 10 minutes.",
+    denied: "The connection was denied in the browser.",
+    setup: (reason: string) => `Could not find where to sign in: ${reason}.`,
+    unreachable: (host: string) => `Could not reach ${host}.`,
+    unauthorized: "The connection no longer works. Restart beepy mcp for a fresh consent.",
+    insufficientScope: "The connection may not use the MCP server.",
+    rateLimited: (seconds: string) => `Too many calls. Try again in ${seconds} s.`,
+    tooLarge: "The message is larger than the MCP server takes (256 KB).",
+    badRequest: "The MCP server did not take this message (unknown protocol version?).",
+    serverFailed: (status: string) => `The MCP server answered HTTP ${status}.`,
+    examples: `
+Examples:
+  beepy mcp                      add this command as a stdio MCP server in your agent
+  beepy mcp --profile work       a separate connection, kept for the profile named work
+
+The first time an agent connects, your browser opens a consent page: approve
+the connection there (no key needed). The connection is kept on this computer
+(keychain) and reused; revoke it in the web dashboard. A tool that cannot open
+a browser uses an API key with beepy ask instead.
+`,
+    page: {
+      doneTitle: "Connected to Beepy",
+      doneText: "You can close this tab and go back to your agent.",
+      failedTitle: "Connection not finished",
+      failedText: "Go back to your agent or terminal to see what happened.",
+    },
+  },
   logout: {
     nothing: (host: string) => `Not signed in: no key is stored for ${host}.`,
     signedOut: "Signed out.",
@@ -105,7 +151,7 @@ Every other profile keeps its key.
       `The key ${key} is revoked and removed from ${where}.`,
     removedOnly: (key: string, where: string) => `The key ${key} is removed from ${where}.`,
     stillWorks:
-      "beepy login did not make this key, so it still works; revoke it in the web panel if you no longer need it.",
+      "beepy login did not make this key, so it still works; revoke it in the web dashboard if you no longer need it.",
     envStill: "BEEPY_API_KEY is still set; commands keep using it.",
     all: "Sign out of every profile of this API address",
     profileGone: (name: string) => `Profile ${name} is removed.`,
@@ -154,7 +200,7 @@ Examples:
     titleOfProfile: (profile: string, workspace: string) =>
       `Channels of profile ${profile} (${workspace})`,
     titleOfKey: (workspace: string) => `Channels of this key (${workspace})`,
-    none: "This key reaches no channel. Choose channels in the web panel.",
+    none: "This key reaches no channel. Choose channels in the web dashboard.",
     name: "NAME",
     default: "DEFAULT",
     id: "ID",
@@ -162,7 +208,7 @@ Examples:
     markHere: "here",
     more: (shown: string, total: string) => `Showing ${shown} of ${total} channels.`,
     legendUsed: "* where send, ask and run go without --channel",
-    legendMarks: "key: the key's own default (web panel) · here: default on this computer",
+    legendMarks: "key: the key's own default (web dashboard) · here: default on this computer",
     list: "List the channels the key reaches (the default)",
     defaultCommand: "Show the default channel, or keep one for this profile on this computer",
     defaultArg: "Channel name or id; left out, shows the default in use",
@@ -487,7 +533,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     key_invalid_format: "That does not look like a Beepy API key (bpy_…).",
     key_stdin_required: "Pipe the key in: beepy login --with-key < key.txt",
     login_needs_browser: "beepy login needs a browser on this computer.",
-    login_needs_browser_hint: "In CI, make a key in the web panel and set BEEPY_API_KEY.",
+    login_needs_browser_hint: "In CI, make a key in the web dashboard and set BEEPY_API_KEY.",
     login_timeout: "No approval in 10 minutes. Run beepy login again.",
     login_listener_failed: "Could not open a local address for the browser to come back to.",
     key_store_failed: "Could not store the key on this computer.",
@@ -498,9 +544,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     channel_ambiguous: (name: string) =>
       `More than one channel is named "${name}": pass its id with --channel.`,
     channel_needs_id: "This key reaches all API channels and may not list them.",
-    channel_needs_id_hint: "Pass the channel id from the web panel with --channel.",
+    channel_needs_id_hint: "Pass the channel id from the web dashboard with --channel.",
     key_has_no_channels: "This key reaches no channel any more.",
-    key_has_no_channels_hint: "Choose channels in the web panel, or run beepy login again.",
+    key_has_no_channels_hint: "Choose channels in the web dashboard, or run beepy login again.",
     channel_default_gone: (name: string) => `#${name} is not reached by this key any more.`,
     channel_default_gone_hint: "Pick another: beepy channels default <name>, or --clear it.",
     channel_default_needs_profile:
@@ -562,6 +608,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     argument_missing: (name: string) => `Missing argument: <${name}>.`,
     too_many_arguments: (command: string) => `Too many arguments for ${command}.`,
     usage_invalid: (detail: string) => detail,
+    mcp_url_invalid: "BEEPY_MCP_URL is not a usable address.",
+    mcp_url_insecure: "BEEPY_MCP_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
     mismatch: (name: string, has: string, got: string) =>
       `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
     mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",
@@ -573,7 +621,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
       send_not_found: "The channel does not exist, or this key does not reach it.",
       resolve_not_found:
         "A key resolves only the posts it sent, unless it may resolve or trash any post.",
-      insufficient_scope: "Change the key's permissions in the web panel, or use another key.",
+      insufficient_scope: "Change the key's permissions in the web dashboard, or use another key.",
       ask_not_found: "The channel does not exist, or this key does not reach it.",
       plan_required: "Asks are not on the Free plan.",
     },

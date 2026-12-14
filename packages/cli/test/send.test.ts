@@ -262,7 +262,7 @@ describe("beepy send", () => {
     const byName = recordingIo();
     expect(await run(["send", "Backup done", "--channel", "Deploys"], byName, rt)).toBe(64);
     expect(byName.stderr()).toContain(
-      "may not list them.\n  Pass the channel id from the web panel with --channel.\n",
+      "may not list them.\n  Pass the channel id from the web dashboard with --channel.\n",
     );
   });
 

@@ -5,6 +5,7 @@ import { registerChannels } from "./channels.js";
 import type { RegisterCommand } from "./context.js";
 import { registerLogin } from "./login.js";
 import { registerLogout } from "./logout.js";
+import { registerMcp } from "./mcp.js";
 import { registerProfiles } from "./profiles.js";
 import { registerResolve } from "./resolve.js";
 import { registerRun } from "./run.js";
@@ -26,4 +27,5 @@ export const commands: readonly RegisterCommand[] = [
   registerResolve,
   registerRun,
   registerStatus,
+  registerMcp,
 ];

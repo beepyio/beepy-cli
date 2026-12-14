@@ -50,7 +50,7 @@ export async function signOut(
         await createApi(rt, apiUrl, key).revokeKey();
         revoked = true;
       } catch (error) {
-        // 401: the key is already revoked (web panel), so there is nothing left to end.
+        // 401: the key is already revoked (web dashboard), so there is nothing left to end.
         if (!(error instanceof ApiError && error.status === 401)) throw error;
       }
     }

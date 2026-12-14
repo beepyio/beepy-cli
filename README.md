@@ -71,7 +71,7 @@ beepy send "Hello from my terminal"
 beepy ask --confirm "Ship it?" --wait=5m && echo "Approved"
 ```
 
-No browser (server, CI, AI agent)? Make an API key in the web panel and set `BEEPY_API_KEY` instead of step 1.
+No browser (server, CI, AI agent)? Make an API key in the web dashboard and set `BEEPY_API_KEY` instead of step 1.
 
 ## Commands
 
@@ -87,6 +87,7 @@ No browser (server, CI, AI agent)? Make an API key in the web panel and set `BEE
 | `beepy resolve <post id>`     | Mark a post as resolved                                                              |
 | `beepy run -- <command>`      | Run a command, post when it starts and ends, exit with its exit code                 |
 | `beepy status`                | Check the connection to Beepy and the key in use                                     |
+| `beepy mcp`                   | Local MCP server for an AI agent; connects with a consent in your browser, no key    |
 
 Every command takes `--json`, `--profile <name>`, `--no-color` and `--help`. `beepy <command> --help` lists every option with examples.
 
@@ -98,10 +99,12 @@ Every command takes `--json`, `--profile <name>`, `--no-color` and `--help`. `be
 | `BEEPY_PROFILE` | Profile to use; `--profile` wins                                   |
 | `BEEPY_CHANNEL` | Channel (name or id) for `send`, `ask` and `run`; `--channel` wins |
 | `BEEPY_API_URL` | Another API address                                                |
+| `BEEPY_MCP_URL` | Another MCP address (`beepy mcp`)                                  |
 | `NO_COLOR`      | No colour at all                                                   |
 
 ## For AI agents and scripts
 
+- **Connect an agent over MCP:** add `beepy mcp` as a stdio MCP server in your agent. The first time it connects, your browser opens a consent page; approve it and the agent can use Beepy. No API key; the connection is kept in the OS keychain and reused. [Details](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
 - **Sign in without a browser:** set `BEEPY_API_KEY`. `beepy login` needs a browser and fails in CI.
 - **Choose the channel:** pass `--channel <name or id>` or set `BEEPY_CHANNEL`, unless a default channel is set or the key reaches one channel only.
 - **Read the result:** add `--json`. The command prints one JSON object on stdout, without colour; an error is a JSON object with `code` and `title`, and a non-zero exit code (64 for a wrong use, such as an unknown option). `beepy run --json` prints its events on stderr and leaves stdout to the command. `--dry-run` on `send`, `ask`, `resolve` and `run` prints the request and sends nothing (no key, no network; exit 0 valid, 64 not).
