@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:chil
 import { fstatSync, realpathSync, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
+import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
 import { queryBackground } from "./terminal-query.js";
 
@@ -65,6 +66,8 @@ export interface Runtime {
   openUrl(url: string): Promise<boolean>;
   /** Reads stdin to its end; with `maxBytes`, stops and fails with `input_too_large` past that size. */
   readStdin(maxBytes?: number): Promise<string>;
+  /** stdin line by line as it comes (`beepy mcp`); ends when stdin closes. */
+  stdinLines(): AsyncIterable<string>;
   now(): number;
   /** Resolves after `ms`, or at once when `signal` aborts (its timer is cleared, so it never keeps the process alive). */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
@@ -372,6 +375,7 @@ export function processRuntime(): Runtime {
     exec,
     openUrl,
     readStdin,
+    stdinLines: () => createInterface({ input: process.stdin, crlfDelay: Infinity }),
     now: () => Date.now(),
     sleep,
     onInterrupt: (handler) => {

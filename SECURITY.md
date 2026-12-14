@@ -26,5 +26,5 @@ report it here anyway.
 
 ## If an API key leaked
 
-Revoke the key in the Beepy web panel right away and make a new one. `beepy` never prints a key in full and never sends it
+Revoke the key in the Beepy web dashboard right away and make a new one. `beepy` never prints a key in full and never sends it
 anywhere but the Beepy API address it is configured for.

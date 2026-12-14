@@ -101,7 +101,7 @@ describe("beepy channels", () => {
         `    Alerts             ${ALERTS}`,
         "",
         "  * where send, ask and run go without --channel",
-        "  key: the key's own default (web panel) · here: default on this computer",
+        "  key: the key's own default (web dashboard) · here: default on this computer",
         "",
       ].join("\n"),
     );
@@ -225,7 +225,9 @@ describe("which channel send uses", () => {
     const io = recordingIo();
     expect(await run(["send", "Hi"], io, rt)).toBe(1);
     expect(io.stderr()).toContain("This key reaches no channel any more.");
-    expect(io.stderr()).toContain("Choose channels in the web panel, or run beepy login again.");
+    expect(io.stderr()).toContain(
+      "Choose channels in the web dashboard, or run beepy login again.",
+    );
   });
 
   it("says in a dry run where the channel comes from", async () => {

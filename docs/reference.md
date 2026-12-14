@@ -12,6 +12,7 @@ Beepy sends posts and asks to you and your team in the Beepy mobile app. It is n
 - [Sending a post](#sending-a-post)
 - [Asking and waiting](#asking-and-waiting)
 - [Wrapping a command with run](#wrapping-a-command-with-run)
+- [MCP server for AI agents: beepy mcp](#mcp-server-for-ai-agents-beepy-mcp)
 - [Dry run](#dry-run)
 - [JSON output](#json-output)
 - [Environment](#environment)
@@ -85,14 +86,14 @@ On Windows, a key that an older beepy kept in the file moves into the Credential
 
 `beepy login` needs a browser on this computer. It fails in CI (when `CI` is set).
 
-### With a key from the web panel
+### With a key from the web dashboard
 
 For servers, CI and AI agents:
 
 - set `BEEPY_API_KEY`, or
 - store the key once: `beepy login --with-key < key.txt` (the key is read from stdin, never from an argument).
 
-`BEEPY_API_KEY` always wins over a stored key and over every profile. `beepy logout` removes a key stored with `--with-key` from this computer but does not revoke it; revoke it in the web panel.
+`BEEPY_API_KEY` always wins over a stored key and over every profile. `beepy logout` removes a key stored with `--with-key` from this computer but does not revoke it; revoke it in the web dashboard.
 
 The CLI never prints a key in full, only its prefix and last four characters.
 
@@ -151,7 +152,7 @@ Which channel `send`, `ask` and `run` use, first match wins:
 1. `--channel <name or id>`
 2. `BEEPY_CHANNEL`
 3. the profile's default on this computer
-4. the key's own default channel (set in the web panel or at sign-in)
+4. the key's own default channel (set in the web dashboard or at sign-in)
 5. the key's only channel, when it reaches exactly one
 
 If none applies, the command stops with exit code 64 and asks for `--channel`. Two channels with the same name: pass the id. With `BEEPY_API_KEY` there is no profile, so use `BEEPY_CHANNEL` instead of `beepy channels default`.
@@ -274,6 +275,24 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 **Test key.** The card is marked `TEST` and nothing is delivered.
 
+## MCP server for AI agents: `beepy mcp`
+
+`beepy mcp` runs a local MCP server on stdin and stdout for an AI agent (any MCP client that starts a stdio server). It passes every message to the hosted Beepy MCP server (`https://mcp.beepy.io/mcp`) and every answer back unchanged: the agent sees Beepy's own tools, prompts and resources.
+
+Add it to your agent as a stdio server with the command `beepy mcp`. For example, in a JSON MCP config:
+
+```json
+{ "mcpServers": { "beepy": { "command": "beepy", "args": ["mcp"] } } }
+```
+
+- **Consent, no key.** The first time the agent connects, `beepy mcp` opens your browser on Beepy's consent page (OAuth with PKCE, like `beepy login`). The page names the agent (for example `claude-code (beepy mcp)`); approve the connection there. `--no-browser` prints the address on stderr instead of opening it.
+- **Kept and reused.** The connection's tokens are kept in the OS keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows; an owner-only file when there is none) and refreshed on their own. Later runs need no browser.
+- **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
+- **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
+- **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
+- **Errors.** When the hosted server cannot answer a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
+- `BEEPY_MCP_URL` points `beepy mcp` at another MCP address (`https://` only; `http://` for `localhost`).
+
 ## Dry run
 
 `--dry-run` works on `send`, `ask`, `resolve` and `run`.
@@ -305,12 +324,13 @@ A dry run cannot check what only the server knows: which channels the key reache
 | `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                      |
 | `BEEPY_CHANNEL`         | Channel (name or id) for `send`, `ask` and `run`; `--channel` wins                                                    |
 | `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                      |
+| `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                      |
 | `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows) |
 | `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colours read badly                                                |
 | `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                 |
 | `NO_COLOR`              | No colour at all ([no-color.org](https://no-color.org))                                                               |
 | `FORCE_COLOR`           | Colour even when the output is not a terminal                                                                         |
-| `CI`                    | Set by CI systems: no browser sign-in, no moving progress, no version check                                           |
+| `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                |
 
 ## Colours
 

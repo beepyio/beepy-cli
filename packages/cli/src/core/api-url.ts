@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
 import { DEFAULT_BASE_URL } from "@beepyio/sdk";
-import { CliError } from "./errors.js";
+import { CliError, type CliErrorCode } from "./errors.js";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -12,18 +12,37 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export function resolveApiUrl(env: Readonly<Record<string, string | undefined>>): string {
   const raw = env.BEEPY_API_URL?.trim() ?? "";
   if (raw === "") return DEFAULT_BASE_URL;
+  return checkedUrl(raw, "api_url_invalid", "api_url_insecure");
+}
+
+/** The hosted MCP server `beepy mcp` connects to. */
+export const DEFAULT_MCP_URL = "https://mcp.beepy.io/mcp";
+
+/** The MCP address in use: `BEEPY_MCP_URL` or the hosted MCP server; the same https rule as the API address. */
+export function resolveMcpUrl(env: Readonly<Record<string, string | undefined>>): string {
+  const raw = env.BEEPY_MCP_URL?.trim() ?? "";
+  if (raw === "") return DEFAULT_MCP_URL;
+  return checkedUrl(raw, "mcp_url_invalid", "mcp_url_insecure");
+}
+
+/** An address that is https (http only on this computer), without user, query or fragment; no trailing slash. */
+export function checkedUrl(
+  raw: string,
+  invalid: CliErrorCode = "api_url_invalid",
+  insecure: CliErrorCode = "api_url_insecure",
+): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new CliError("api_url_invalid", raw);
+    throw new CliError(invalid, raw);
   }
   const usable = url.username === "" && url.password === "" && url.search === "" && url.hash === "";
   if (!usable || (url.protocol !== "https:" && url.protocol !== "http:")) {
-    throw new CliError("api_url_invalid", raw);
+    throw new CliError(invalid, raw);
   }
   if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) {
-    throw new CliError("api_url_insecure", raw);
+    throw new CliError(insecure, raw);
   }
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }

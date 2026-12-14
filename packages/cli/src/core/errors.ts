@@ -59,7 +59,9 @@ export type CliErrorCode =
   | "option_required"
   | "argument_missing"
   | "too_many_arguments"
-  | "usage_invalid";
+  | "usage_invalid"
+  | "mcp_url_invalid"
+  | "mcp_url_insecure";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([

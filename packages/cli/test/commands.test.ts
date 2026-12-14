@@ -182,7 +182,7 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(1);
     expect(io.stderr()).toBe(
-      "x beepy login needs a browser on this computer.\n  In CI, make a key in the web panel and set BEEPY_API_KEY.\n".replace(
+      "x beepy login needs a browser on this computer.\n  In CI, make a key in the web dashboard and set BEEPY_API_KEY.\n".replace(
         "x",
         "✗",
       ),

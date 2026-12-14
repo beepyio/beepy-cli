@@ -70,6 +70,11 @@ export function keyInfo(over: Partial<KeyInfo> = {}): KeyInfo {
   };
 }
 
+/** stdin lines as `beepy mcp` reads them. */
+export async function* linesOf(lines: readonly string[]): AsyncIterable<string> {
+  for (const line of lines) yield await Promise.resolve(line);
+}
+
 export type Handler = (request: Request) => Response | Promise<Response>;
 
 /** A machine for tests: own config folder, fake macOS keychain, mocked API, no real browser. */
@@ -120,6 +125,7 @@ export function fakeRuntime(
     exec,
     openUrl: () => Promise.resolve(true),
     readStdin: () => Promise.resolve(""),
+    stdinLines: () => linesOf([]),
     now: () => (clock += 42),
     sleep: () => Promise.resolve(),
     onInterrupt: () => () => undefined,

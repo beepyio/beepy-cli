@@ -454,7 +454,7 @@ async function login(
       printAfter(out, rt, target.name, notes);
       return ExitCode.Ok;
     } catch (error) {
-      // A stored key the API no longer takes (revoked in the web panel) is replaced through the browser.
+      // A stored key the API no longer takes (revoked in the web dashboard) is replaced through the browser.
       if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
     scope.key = null;

@@ -124,7 +124,8 @@ const PAGE_HEADERS = {
  */
 export async function startLoopback(options: {
   readonly state: string;
-  readonly authorizeUrl: (redirectUri: string) => string;
+  /** The consent address for the listener's redirect URI; may first register it (`beepy mcp`). */
+  readonly authorizeUrl: (redirectUri: string) => string | Promise<string>;
   readonly pages: LoopbackPages;
 }): Promise<Loopback> {
   let settle: ((outcome: { code: string } | { error: SignInError }) => void) | null = null;
@@ -189,8 +190,6 @@ export async function startLoopback(options: {
     }
   }
   const redirectUri = `http://${host}/callback`;
-  target = options.authorizeUrl(redirectUri);
-
   const close = () =>
     new Promise<void>((resolve) => {
       server.close(() => {
@@ -198,6 +197,12 @@ export async function startLoopback(options: {
       });
       server.closeAllConnections();
     });
+  try {
+    target = await options.authorizeUrl(redirectUri);
+  } catch (error) {
+    await close();
+    throw error;
+  }
 
   return {
     redirectUri,
@@ -227,6 +232,53 @@ function isOAuthError(body: unknown): body is OAuthError {
   );
 }
 
+/**
+ * Posts a form to an OAuth endpoint (`/oauth/token`, never retried). An OAuth error answer becomes a {@link SignInError},
+ * any other failure an {@link ApiError} or a {@link NetworkError}.
+ */
+export async function postOAuthForm(
+  rt: Runtime,
+  url: string,
+  form: URLSearchParams,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await rt.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": USER_AGENT,
+        },
+        body: form.toString(),
+        signal: AbortSignal.timeout(30_000),
+      }),
+    );
+  } catch (error) {
+    throw new NetworkError(new URL(url).origin, networkReason(error));
+  }
+  const text = await response.text();
+  let json: unknown;
+  try {
+    json = JSON.parse(text) as unknown;
+  } catch {
+    json = text;
+  }
+  if (response.ok && typeof json === "object" && json !== null && "access_token" in json) {
+    return json;
+  }
+  if (isOAuthError(json)) {
+    const retry = Number(response.headers.get("Retry-After"));
+    throw new SignInError(
+      json.error,
+      json.error_description ?? null,
+      Number.isFinite(retry) && retry > 0 ? retry : null,
+    );
+  }
+  throw toApiError(response, json);
+}
+
 /** Trades the code for an API key (`exchangeCliCode`). Never retried: a second use of a code revokes the key. */
 export async function exchangeCode(
   rt: Runtime,
@@ -240,40 +292,5 @@ export async function exchangeCode(
     redirect_uri: p.redirectUri,
     code_verifier: p.verifier,
   });
-  let response: Response;
-  try {
-    response = await rt.fetch(
-      new Request(`${apiUrl}/oauth/token`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": USER_AGENT,
-        },
-        body: body.toString(),
-        signal: AbortSignal.timeout(30_000),
-      }),
-    );
-  } catch (error) {
-    throw new NetworkError(apiUrl, networkReason(error));
-  }
-  const text = await response.text();
-  let json: unknown;
-  try {
-    json = JSON.parse(text) as unknown;
-  } catch {
-    json = text;
-  }
-  if (response.ok && typeof json === "object" && json !== null && "access_token" in json) {
-    return json as CliTokenAnswer;
-  }
-  if (isOAuthError(json)) {
-    const retry = Number(response.headers.get("Retry-After"));
-    throw new SignInError(
-      json.error,
-      json.error_description ?? null,
-      Number.isFinite(retry) && retry > 0 ? retry : null,
-    );
-  }
-  throw toApiError(response, json);
+  return (await postOAuthForm(rt, `${apiUrl}/oauth/token`, body)) as CliTokenAnswer;
 }
