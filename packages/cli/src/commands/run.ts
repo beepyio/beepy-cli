@@ -195,7 +195,7 @@ async function endRun(rt: Runtime, started: Started, body: RunEnd): Promise<Ende
   }
 }
 
-/** Beepy's own lines: on stderr, each with the `beepy` prefix; with `--json`, one JSON object per event. */
+/** Beepy's own lines: on stderr, each starting with a status symbol; with `--json`, one JSON object per event. */
 function reporter(out: Output, title: string) {
   const s = out.err;
   const dot = s.sym("dot");
@@ -418,9 +418,9 @@ export const registerRun: RegisterCommand = (program, ctx) => {
     .option("--title <title>", t.options.title)
     .option("--run-key <key>", t.options.runKey)
     .option("--tail <lines>", t.options.tail)
-    .option("--channel <name or id>", messages.send.options.channel)
+    .option("--channel <channel>", messages.send.options.channel)
     .addOption(new Option("--priority <level>", messages.send.options.priority).choices(PRIORITIES))
-    .option("--url <https url>", messages.send.options.url)
+    .option("--url <url>", messages.send.options.url)
     .option("--strict", t.options.strict)
     .option("--dry-run", messages.dryRun.option)
     .addHelpText("after", t.examples)

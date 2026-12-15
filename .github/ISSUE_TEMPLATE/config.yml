@@ -3,3 +3,9 @@ contact_links:
   - name: Report a security problem
     url: https://github.com/beepyio/beepy-cli/security/policy
     about: Please report vulnerabilities privately, never in a public issue.
+  - name: Account, billing or delivery problem
+    url: https://beepy.io/support
+    about: Problems with your Beepy account, plan or the Beepy service go to Beepy support, not to this public tracker.
+  - name: Documentation
+    url: https://docs.beepy.io/cli
+    about: How to install and use the beepy command and the SDK.

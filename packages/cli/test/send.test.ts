@@ -231,7 +231,7 @@ describe("beepy send", () => {
     const io = recordingIo();
     expect(await run(["send", "Backup done"], io, rt)).toBe(64);
     expect(io.stderr()).toBe(
-      "✗ This key reaches several channels: choose one with --channel <name or id>.\n" +
+      "✗ This key reaches several channels: choose one with --channel <channel>.\n" +
         "  Channels: Payments, Deploys\n",
     );
     expect(paths(requests)).toEqual(["GET /v1/key"]);
@@ -262,7 +262,7 @@ describe("beepy send", () => {
     const byName = recordingIo();
     expect(await run(["send", "Backup done", "--channel", "Deploys"], byName, rt)).toBe(64);
     expect(byName.stderr()).toContain(
-      "may not list them.\n  Pass the channel id from the web dashboard with --channel.\n",
+      "may not list them.\n  Pass the channel ID from the web dashboard with --channel.\n",
     );
   });
 
@@ -563,7 +563,7 @@ describe("beepy resolve", () => {
     const { rt, requests } = setup(api.handler);
     const bad = recordingIo();
     expect(await run(["resolve", "42"], bad, rt)).toBe(64);
-    expect(bad.stderr()).toBe('✗ "42" is not a post id (beepy send prints the id of each post).\n');
+    expect(bad.stderr()).toBe('✗ "42" is not a post ID (beepy send prints the ID of each post).\n');
     expect(requests).toHaveLength(0);
     const io = recordingIo();
     expect(await run(["resolve", POST_ID], io, rt)).toBe(1);

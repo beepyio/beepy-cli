@@ -486,11 +486,11 @@ describe("beepy ask --wait: exit codes", () => {
     });
     const io = recordingIo();
     expect(await run(confirmWait, io, clockSetup(api.handler).rt)).toBe(3);
-    expect(io.stdout()).toContain("! The ask was cancelled by an Owner or Admin.\n");
+    expect(io.stdout()).toContain("! The ask was canceled by an Owner or Admin.\n");
     const other = asksApi({ waits: [json(200, pending({ status: "cancelled" }))] });
     const io2 = recordingIo();
     expect(await run(confirmWait, io2, clockSetup(other.handler).rt)).toBe(3);
-    expect(io2.stdout()).toContain("! The ask was cancelled.\n");
+    expect(io2.stdout()).toContain("! The ask was canceled.\n");
   });
 
   it("exits 4 when the wait ends first: sleeps what the server says, a line a minute, one last read", async () => {

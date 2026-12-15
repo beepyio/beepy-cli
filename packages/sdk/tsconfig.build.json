@@ -4,7 +4,9 @@
     "rootDir": "src",
     "outDir": "dist",
     "lib": ["ES2023", "DOM"],
-    "types": []
+    "types": [],
+    "sourceMap": false,
+    "declarationMap": false
   },
   "include": ["src"]
 }

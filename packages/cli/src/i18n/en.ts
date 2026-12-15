@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery LTD
 /**
  * Every text the user sees, by key. English is the only language shipped; another language is a new file with the same
- * shape (`Messages`), chosen in ./index.ts. Symbols and colours are added by ui/, never written here: a text whose
+ * shape (`Messages`), chosen in ./index.ts. Symbols and colors are added by ui/, never written here: a text whose
  * lead word is stressed takes `em`, which ui/ passes in (bold), so a language may put the word where it belongs.
  */
 type Em = (text: string) => string;
@@ -14,20 +14,27 @@ export const en = {
       "Send posts and asks from the command line to yourself and your team in the Beepy mobile app.",
     environment: `
 Environment:
-  BEEPY_API_KEY   API key to use; wins over a stored key and every profile
-  BEEPY_PROFILE   Profile to use; --profile wins
-  BEEPY_CHANNEL   Channel for send, ask and run; --channel wins
-  BEEPY_API_URL   Another API address
-  BEEPY_MCP_URL   Another MCP address (beepy mcp)
-  BEEPY_THEME     dark or light: your terminal's background, when colours read badly
-  NO_COLOR        No colour at all
+  BEEPY_API_KEY          API key to use; wins over a stored key and every profile
+  BEEPY_PROFILE          Profile to use; --profile wins
+  BEEPY_CHANNEL          Channel for send, ask and run; --channel wins
+  BEEPY_API_URL          Another API address
+  BEEPY_MCP_URL          Another MCP address (beepy mcp)
+  BEEPY_CONFIG_DIR       Another folder for profiles and settings
+  BEEPY_NO_UPDATE_CHECK  1: no daily check for a newer version
+  BEEPY_THEME            dark or light: your terminal's background, when colors read badly
+  NO_COLOR               No color at all
+  FORCE_COLOR            Color even when the output is not a terminal
+  CI                     Set on a CI runner: no browser, no update check, no moving output
+`,
+    links: `Docs:      https://docs.beepy.io/cli
+Problems:  https://github.com/beepyio/beepy-cli/issues
 `,
   },
   options: {
     version: "Show the version number",
     help: "Show help",
-    json: "Print one JSON object on stdout; no colour, no spinner",
-    noColor: "No colour (same as NO_COLOR=1)",
+    json: "Print one JSON object on stdout; no color, no spinner",
+    noColor: "No color (same as NO_COLOR=1)",
     profile: "Use this profile (see beepy profiles)",
   },
   commands: {
@@ -268,7 +275,7 @@ Examples:
     legendMarks: "key: the key's own default (web dashboard) · here: default on this computer",
     list: "List the channels the key reaches (the default)",
     defaultCommand: "Show the default channel, or keep one for this profile on this computer",
-    defaultArg: "Channel name or id; left out, shows the default in use",
+    defaultArg: "Channel name or ID; left out, shows the default in use",
     clear: "Forget the default kept on this computer",
     defaultIs: "Default channel:",
     noDefault: "No default channel: send, ask and run need --channel.",
@@ -326,9 +333,9 @@ Examples:
     },
     options: {
       channel:
-        "Channel by name or id; else BEEPY_CHANNEL, the default on this computer, the key's default",
+        "Channel by name or ID; else BEEPY_CHANNEL, the default on this computer, the key's default",
       priority: "How the push arrives; low is silent",
-      tone: "What the post means, shown as an icon and a colour",
+      tone: "What the post means, shown as an icon and a color",
       tag: "Label for the post; repeat for more (up to 5)",
       url: "Link the post opens (https only)",
       event: "Free label for the kind of event, such as deploy.finished",
@@ -376,7 +383,7 @@ Examples:
   },
   resolve: {
     args: {
-      post: "The post id that beepy send printed",
+      post: "The post ID that beepy send printed",
     },
     resolved: (title: string, em = asIs) => `${em("Resolved")} "${title}"`,
     resolvedBy: (name: string) => `resolved by ${name}`,
@@ -392,10 +399,10 @@ Examples:
       allowText: "Let the person answer in their own words (up to 280 characters)",
       wait: "Wait for the answer (default 10m), such as --wait=30m",
       expiresIn: "How long the ask stays open: 1m to 7d (default 1h)",
-      kind: "What the ask is about: deploy, delete, spend, access, other",
-      ref: "Your own id (a job, an order); sent back with the ask",
+      kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
+      ref: "Your own ID (a job, an order); sent back with the ask",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
-      body: "More text under the question: - for stdin, @file, or the value",
+      body: "More text under the question (counts toward the 1,000-character text): - for stdin, @file, or the value",
     },
     examples: `
 Examples:
@@ -406,7 +413,7 @@ Examples:
 
 With --wait, an --option or --allow-text ask prints only the answer on stdout
 (the option key, or the text). Exit codes: 0 answered (--confirm: Approved),
-5 Denied, 2 expired, 3 cancelled, 4 no answer before the wait ended.
+5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended.
 `,
     approve: "Approve",
     deny: "Deny",
@@ -433,11 +440,11 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
     after: (after: string) => `after ${after}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     cancelledBy: {
-      sender: "The ask was cancelled by its sender.",
-      member: "The ask was cancelled by an Owner or Admin.",
-      post_deleted: "The ask was cancelled: its post was deleted.",
+      sender: "The ask was canceled by its sender.",
+      member: "The ask was canceled by an Owner or Admin.",
+      post_deleted: "The ask was canceled: its post was deleted.",
     } as Readonly<Record<string, string>>,
-    cancelled: "The ask was cancelled.",
+    cancelled: "The ask was canceled.",
     noAnswer: (wait: string, until: string) =>
       `No answer in ${wait}. The ask stays open in Beepy until ${until}.`,
     stopped: (until: string) => `Stopped waiting. The ask stays open in Beepy until ${until}.`,
@@ -448,7 +455,8 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
     },
     options: {
       title: "Title of the card (default: the program and its subcommand, such as npm run deploy)",
-      runKey: "Your id for the run; a run still running with the same key is continued",
+      runKey:
+        "Your own key for the run (A-Z a-z 0-9 . _ : / -, not a UUID); a run still running with the same key is continued",
       tail: "Put the last N lines of output (1 to 1000) in the end post; logs may hold secrets",
       strict: "Exit 1 when the command succeeded but Beepy could not be told",
     },
@@ -501,7 +509,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     fromEnv: "BEEPY_CHANNEL",
     channelByName: (name: string, from: string) =>
       `Channel "${name}" (from ${from}) is looked up by name when this is sent.`,
-    channelById: (from: string) => `Channel id from ${from}.`,
+    channelById: (from: string) => `Channel ID from ${from}.`,
     channelLocal: (name: string) => `Channel #${name}: the default on this computer.`,
     channelImplied: "No channel named: the key's default, or its only channel.",
     thenWait: (call: string, wait: string) => `Then ${call} until the answer comes, up to ${wait}.`,
@@ -596,12 +604,12 @@ command runs anyway (--strict makes a successful command exit 1 then).
     key_store_failed: "Could not store the key on this computer.",
     title_missing: "The post needs a title.",
     title_missing_hint: 'Run beepy send "<title>", or pipe text in (its first line is the title).',
-    channel_required: "This key reaches several channels: choose one with --channel <name or id>.",
+    channel_required: "This key reaches several channels: choose one with --channel <channel>.",
     channel_not_found: (name: string) => `This key reaches no channel named "${name}".`,
     channel_ambiguous: (name: string) =>
-      `More than one channel is named "${name}": pass its id with --channel.`,
+      `More than one channel is named "${name}": pass its ID with --channel.`,
     channel_needs_id: "This key reaches all API channels and may not list them.",
-    channel_needs_id_hint: "Pass the channel id from the web dashboard with --channel.",
+    channel_needs_id_hint: "Pass the channel ID from the web dashboard with --channel.",
     key_has_no_channels: "This key reaches no channel any more.",
     key_has_no_channels_hint: "Choose channels in the web dashboard, or run beepy login again.",
     channel_default_gone: (name: string) => `#${name} is not reached by this key any more.`,
@@ -611,7 +619,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     channel_default_needs_profile_hint: "Set BEEPY_CHANNEL instead.",
     channels: "Channels:",
     post_id_invalid: (value: string) =>
-      `"${value}" is not a post id (beepy send prints the id of each post).`,
+      `"${value}" is not a post ID (beepy send prints the ID of each post).`,
     url_invalid: (value: string) => `--url needs an https address, not "${value}".`,
     expires_in_invalid: (value: string) =>
       `--expires-in takes 1m to 7d, such as 30m, 4h or 2d, not "${value}".`,
@@ -646,7 +654,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     text_too_long_hint: 'Longer text fits in the body: beepy send "<title>" --body @file.',
     event_invalid: "--event takes up to 64 characters.",
     collapse_key_invalid: "--collapse-key takes up to 128 characters.",
-    channel_name_invalid: "--channel takes a channel id, or a name of 1 to 60 characters.",
+    channel_name_invalid: "--channel takes a channel ID, or a name of 1 to 60 characters.",
     config_too_new: "The beepy settings on this computer were made by a newer beepy; update it.",
     profile_name_invalid: (name: string) =>
       `A profile name takes a-z 0-9 _ - (up to 32), not "${name}".`,
@@ -654,9 +662,11 @@ command runs anyway (--strict makes a successful command exit 1 then).
     profile_not_chosen: "Several profiles and none in use. Choose one: beepy profiles use <name>",
     profile_identity_mismatch: (detail: string) => detail,
     profile_exists: (name: string) => `A profile named ${name} already exists.`,
-    unknown_command: (name: string) => `Unknown command: ${name}. See beepy --help.`,
-    command_missing: (command: string) => `${command} needs a command. See ${command} --help.`,
-    unknown_option: (flag: string) => `Unknown option: ${flag}. See beepy <command> --help.`,
+    unknown_command: (name: string) => `Unknown command: ${name}.`,
+    command_missing: (command: string) => `${command} needs a command.`,
+    unknown_option: (flag: string) => `Unknown option: ${flag}.`,
+    seeHelp: (command: string) => `See ${command} --help.`,
+    didYouMean: (name: string) => `Did you mean ${name}?`,
     option_value_missing: (flags: string) => `${flags} needs a value.`,
     option_value_invalid: (detail: string) => detail,
     optionChoices: (flag: string, choices: string, value: string) =>
