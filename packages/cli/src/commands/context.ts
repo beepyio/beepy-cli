@@ -62,7 +62,12 @@ export async function runAction(
   cmd: Command,
   body: (out: Output, scope: Scope) => Promise<number>,
 ): Promise<void> {
-  const globals = cmd.optsWithGlobals<{ json?: boolean; color?: boolean; profile?: string }>();
+  const globals = cmd.optsWithGlobals<{
+    json?: boolean;
+    color?: boolean;
+    profile?: string;
+    quiet?: boolean;
+  }>();
   const o = {
     json: globals.json === true,
     noColor: globals.color === false,
@@ -81,7 +86,8 @@ export async function runAction(
       (level.out > 0 && ctx.io.outIsTTY === true) || (level.err > 0 && ctx.io.errIsTTY === true),
     query: (timeoutMs) => ctx.rt.queryBackground(timeoutMs),
   });
-  const out = createOutput(ctx.io, { ...o, background: ctx.background });
+  const loud = createOutput(ctx.io, { ...o, background: ctx.background });
+  const out = globals.quiet === true ? quieted(loud) : loud;
   const scope: Scope = {
     key: null,
     hints: {},
@@ -93,6 +99,22 @@ export async function runAction(
   try {
     ctx.exitCode = await body(out, scope);
   } catch (error) {
-    ctx.exitCode = renderError(out, error, scope.key, scope.hints);
+    ctx.exitCode = renderError(loud, error, scope.key, scope.hints);
   }
+}
+
+/** `--quiet`: the command prints nothing (its `--json` object still goes out); an error still shows, from `loud`. */
+function quieted(loud: Output): Output {
+  const none = () => undefined;
+  return {
+    ...loud,
+    moving: false,
+    line: none,
+    hint: none,
+    data: loud.json
+      ? (value) => {
+          loud.data(value);
+        }
+      : none,
+  };
 }

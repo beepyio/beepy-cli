@@ -77,12 +77,14 @@ curl -fsSL https://beepy.io/install.sh | sh   # single-file program: run the ins
 
 ```sh
 beepy logout --all          # first: revoke the keys `beepy login` made and remove them
+beepy agent remove          # the skill and MCP entry `beepy agent setup` wrote (per folder; --scope user)
+beepy mcp --disconnect      # the kept `beepy mcp` connection (per profile)
 npm uninstall -g @beepyio/cli   # npm
 brew uninstall beepy            # Homebrew
 rm ~/.local/bin/beepy           # single-file program (or the folder you installed it to)
 ```
 
-What stays behind, to remove by hand if you want: the settings folder `~/.config/beepy` (`%APPDATA%\beepy` on Windows), keychain entries named `beepy-cli`, and the files `beepy agent setup` wrote (`beepy agent status` lists them). [Details](docs/reference.md#uninstall).
+What stays behind, to remove by hand if you want: the settings folder `~/.config/beepy` (`%APPDATA%\beepy` on Windows), and keychain entries named `beepy-cli`. [Details](docs/reference.md#uninstall).
 
 ## Quick start
 
@@ -116,34 +118,31 @@ No browser (server, CI, AI agent)? Make an API key in the web dashboard and set 
 | `beepy mcp`                   | Local MCP server for an AI agent; connects with a consent in your browser, no key    |
 | `beepy agent setup`           | Install the Beepy skill in Claude Code, Cursor or Codex; `--mcp` adds `beepy mcp`    |
 | `beepy agent status`          | Show what `agent setup` installed and whether it is up to date                       |
+| `beepy agent remove`          | Take out what `agent setup` installed; nothing else is touched                       |
+| `beepy completion <shell>`    | Print a completion script for `bash`, `zsh` or `fish`                                |
 
-Every command takes `--json`, `--profile <name>`, `--no-color` and `--help`. `beepy <command> --help` lists every option with examples.
+Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`, nothing printed on success), `--debug` (each request on stderr) and `--help`. `beepy <command> --help` lists every option with examples.
 
 ## Environment
 
-| Variable        | Use                                                                |
-| --------------- | ------------------------------------------------------------------ |
-| `BEEPY_API_KEY` | API key to use; wins over a stored key and every profile           |
-| `BEEPY_PROFILE` | Profile to use; `--profile` wins                                   |
-| `BEEPY_CHANNEL` | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins |
-| `BEEPY_API_URL` | Another API address                                                |
-| `BEEPY_MCP_URL` | Another MCP address (`beepy mcp`)                                  |
-| `NO_COLOR`      | No color at all                                                    |
+| Variable        | Use                                                                           |
+| --------------- | ----------------------------------------------------------------------------- |
+| `BEEPY_API_KEY` | API key to use; wins over a stored key and every profile                      |
+| `BEEPY_PROFILE` | Profile to use; `--profile` wins                                              |
+| `BEEPY_CHANNEL` | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins            |
+| `BEEPY_API_URL` | Another API address                                                           |
+| `BEEPY_MCP_URL` | Another MCP address (`beepy mcp`)                                             |
+| `NO_COLOR`      | No color at all                                                               |
+| `HTTPS_PROXY`   | A proxy for API calls (with `NO_PROXY`); see [proxy](docs/reference.md#proxy) |
 
-More (`BEEPY_CONFIG_DIR`, `BEEPY_NO_UPDATE_CHECK`, `BEEPY_THEME`, `FORCE_COLOR`, `CI` …): [every variable](docs/reference.md#environment).
+More (`BEEPY_CONFIG_DIR`, `BEEPY_NO_UPDATE_CHECK`, `BEEPY_THEME`, `BEEPY_DEBUG`, `FORCE_COLOR`, `CI` …): [every variable](docs/reference.md#environment).
 
 ## For AI agents and scripts
 
-- **Set up your coding agent in one command:** `beepy agent setup --mcp` installs the Beepy skill where Claude Code, Cursor or Codex reads it and adds `beepy mcp` to its MCP settings. No key is written. [Details](docs/reference.md#coding-agents-beepy-agent-setup).
-- **Connect an agent over MCP:** add `beepy mcp` as a stdio MCP server in your agent. The first time it connects, your browser opens a consent page; approve it and the agent can use Beepy. No API key; the connection is kept in the OS keychain and reused. [Details](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
-- **Sign in without a browser:** set `BEEPY_API_KEY`. `beepy login` needs a browser and fails in CI.
-- **Choose the channel:** pass `--channel <channel>` (a name or an ID) or set `BEEPY_CHANNEL`, unless a default channel is set or the key reaches one channel only.
-- **Read the result:** add `--json`. The command prints one JSON object on stdout, without color; an error is a JSON object with `code` and `title`, and a non-zero exit code (64 for a wrong use, such as an unknown option). `beepy run --json` prints its events on stderr and leaves stdout to the command. `--dry-run` on `send`, `ask`, `resolve` and `run` prints the request and sends nothing (no key, no network; exit 0 valid, 64 not).
-- **Get an answer:** `beepy ask` needs `--wait` to return the answer. `--confirm --wait` exits 0 on Approve and 5 on Deny. With `--option` or `--allow-text`, stdout holds only the answer (the option key, or the text).
-- **Exit codes are stable:** 0 done · 1 error · 2 ask expired · 3 ask canceled · 4 no answer before the wait ended · 5 denied · 64 wrong usage · 75 paused, try later · 130 stopped with Ctrl-C. [Details](docs/reference.md#exit-codes).
-- **No prompts:** no command asks for input on the terminal. stdin is read only when `send` has no title, for `--body -`, and for `login --with-key`.
-
-**[Full reference](docs/reference.md):** profiles, channels, sending, asking and waiting, `run`, dry run, JSON output, colors, every variable and exit code.
+- **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
+- **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
+- **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).
+- **Stable exit codes:** `beepy ask --confirm --wait` exits 0 on Approve and 5 on Deny. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
 
 ## Privacy, security, help, contributing, license
 

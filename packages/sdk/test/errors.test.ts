@@ -51,6 +51,16 @@ describe("networkReason", () => {
     expect(networkReason(new DOMException("late", "TimeoutError"))).toBe("timeout");
     expect(networkReason(new Error("socket hang up"))).toBe("socket hang up");
     expect(networkReason("odd")).toBe("odd");
+  });
+
+  it("reads a refused loopback (AggregateError cause) and Bun's own code", () => {
+    const all = Object.assign(new AggregateError([{ code: "ECONNREFUSED" }, {}], ""), {});
+    expect(networkReason(new TypeError("fetch failed", { cause: all }))).toBe("ECONNREFUSED");
+    const bun = Object.assign(new TypeError("Unable to connect"), { code: "ECONNREFUSED" });
+    expect(networkReason(bun)).toBe("ECONNREFUSED");
+    expect(networkReason(new TypeError("fetch failed", { cause: { message: "x" } }))).toBe(
+      "fetch failed",
+    );
     const error = new BeepyNetworkError("https://api.beepy.io", "ENOTFOUND");
     expect(error.name).toBe("BeepyNetworkError");
     expect(error.url).toBe("https://api.beepy.io");

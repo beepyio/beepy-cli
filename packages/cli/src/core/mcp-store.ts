@@ -163,6 +163,15 @@ export async function saveConnection(
   return connection;
 }
 
+/** True when this computer keeps a connection for the MCP address and profile (its tokens may have run out). */
+export async function hasConnection(
+  rt: Runtime,
+  mcpUrl: string,
+  profile: string,
+): Promise<boolean> {
+  return (await readAll(rt))[mcpUrl]?.[profile] !== undefined;
+}
+
 /** Removes a connection and its tokens from this computer (it was revoked, or its refresh token expired). */
 export async function forgetConnection(
   rt: Runtime,

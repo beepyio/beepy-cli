@@ -53,6 +53,8 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact .
       - name: Package contents
         run: npm pack --dry-run --workspaces
+      - name: Package exports and types (publint, arethetypeswrong)
+        run: npm run check:package
 
   test:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})

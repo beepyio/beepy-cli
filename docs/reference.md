@@ -13,6 +13,10 @@ Beepy sends posts and asks to you and your team in the Beepy mobile app. It is n
 - [Asking and waiting](#asking-and-waiting)
 - [Wrapping a command with run](#wrapping-a-command-with-run)
 - [MCP server for AI agents: beepy mcp](#mcp-server-for-ai-agents-beepy-mcp)
+- [Coding agents: beepy agent setup](#coding-agents-beepy-agent-setup)
+- [Shell completion](#shell-completion)
+- [Quiet and debug](#quiet-and-debug)
+- [Proxy](#proxy)
 - [Dry run](#dry-run)
 - [JSON output](#json-output)
 - [Environment](#environment)
@@ -289,6 +293,7 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 
 - **Consent, no key.** The first time the agent connects, `beepy mcp` opens your browser on Beepy's consent page (OAuth with PKCE, like `beepy login`). The page names the agent (for example `claude-code (beepy mcp)`); approve the connection there. `--no-browser` prints the address on stderr instead of opening it.
 - **Kept and reused.** The connection's tokens are kept in the OS keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows; an owner-only file when there is none) and refreshed on their own. Later runs need no browser.
+- **Disconnect.** `beepy mcp --disconnect` removes the kept connection (its tokens and record) from this computer for the profile, then stops; `--json` prints `{"status":"disconnected"|"not_connected","profile","mcp_host"}`. The grant stays on your account until you revoke it in the web dashboard. `beepy logout` names a connection left for the profile it signed out.
 - **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
 - **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
 - **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
@@ -305,6 +310,7 @@ beepy agent setup --agent all --mcp   # Claude Code, Cursor and Codex, with MCP
 beepy agent setup --scope user        # your home folder: every project
 beepy agent setup --dry-run           # show the changes, write nothing
 beepy agent status                    # what is installed, and if it is up to date
+beepy agent remove                    # take it out again (--dry-run shows what goes)
 ```
 
 | Agent (`--agent`) | Skill (`--scope project` / `user`)                                         | MCP (`--mcp`)                                 |
@@ -318,6 +324,27 @@ beepy agent status                    # what is installed, and if it is up to da
 - **Not its own.** A skill file or a `beepy` MCP entry that beepy did not write is left alone and the command exits 1; `--force` replaces it. A `mcp_servers.beepy` table in `config.toml` that beepy did not write is never changed. A file that cannot be read (bad JSON, a `beepy:start` without its end) is left alone and the command exits 1.
 - **No key.** Nothing secret is written: the skill tells the agent to read `BEEPY_API_KEY`, and `beepy mcp` signs in with a consent in your browser. Restart the agent after `--mcp` so it reads its MCP settings.
 - **Status.** `beepy agent status` shows each part as up to date, older (written by an older beepy-cli; run `beepy agent setup` again), changed by hand, not set up, or not written by beepy. `--json` on both commands prints one object (`changes` or `parts`, each with `agent`, `part`, `path` and `action` or `state`).
+- **Remove.** `beepy agent remove` (same `--agent`, `--scope` and `--dry-run`) takes out only what setup wrote: the marked skill file or Cursor rule, the `beepy:start` … `beepy:end` block, and the `beepy` MCP entry when it is the one setup writes. A file left empty is deleted; everything else stays byte for byte. A file or entry beepy did not write is left alone; a block without its end exits 1. `--json` prints `changes` with `action` (`remove`, `absent`, `not_managed`, `unreadable`, `unsupported`) and `file_deleted`.
+
+## Shell completion
+
+```bash
+source <(beepy completion bash)                               # add to ~/.bashrc to keep it
+source <(beepy completion zsh)                                # add to ~/.zshrc to keep it
+beepy completion fish > ~/.config/fish/completions/beepy.fish
+```
+
+The script completes commands, sub-commands, options and the values an option takes (`--agent`, `--tone`, `--priority` …).
+
+## Quiet and debug
+
+- `--quiet` (`-q`): nothing on stdout or stderr when the command works, for cron lines and scripts; an error still prints on stderr, and the exit code says what happened. With `--json` the JSON object still prints.
+- `--debug` (or `BEEPY_DEBUG=1`): one line on stderr per request, for a support question: method, address without its query, the status or the network reason, the time taken and the request ID. It never prints a header, a key, a token or a body; a proxy variable is named, never its value.
+- When the API cannot be reached, the error names the reason in words with its system code, for example `connection refused, nothing answers at that address and port: ECONNREFUSED` or `address not found in DNS: ENOTFOUND`.
+
+## Proxy
+
+`beepy` follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (lower case too). The single-file program does this by itself; under Node, `beepy` turns Node's own proxy support on when the Node version has it. On a Node version without it, set `NODE_USE_ENV_PROXY=1` (Node 22.21+ or 24.5+); an "unreachable" error says so when a proxy variable is set and not followed.
 
 ## Dry run
 
@@ -354,6 +381,8 @@ A dry run cannot check what only the server knows: which channels the key reache
 | `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows) |
 | `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                 |
 | `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                 |
+| `BEEPY_DEBUG`           | `1`: same as `--debug`                                                                                                |
+| `HTTPS_PROXY`           | A proxy for API calls, with `HTTP_PROXY` and `NO_PROXY` ([Proxy](#proxy))                                             |
 | `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                |
 | `FORCE_COLOR`           | Color even when the output is not a terminal                                                                          |
 | `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                |
@@ -403,8 +432,8 @@ At most once a day, in an interactive terminal, the CLI says when a newer versio
 2. Remove the program: `npm uninstall -g @beepyio/cli`, `brew uninstall beepy`, or delete the `beepy` file the install script put in `~/.local/bin` (or `BEEPY_INSTALL_DIR`).
 3. What stays behind, to remove by hand if you want:
    - the settings folder: `~/.config/beepy` (`$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows; or `BEEPY_CONFIG_DIR`);
-   - entries named `beepy-cli` in the OS keychain (macOS Keychain, Secret Service, Windows Credential Manager), including the connections of `beepy mcp`; revoke those in the web dashboard;
-   - the files `beepy agent setup` wrote: `beepy agent status` lists them.
+   - entries named `beepy-cli` in the OS keychain (macOS Keychain, Secret Service, Windows Credential Manager); `beepy mcp --disconnect` removes a `beepy mcp` connection (revoke its grant in the web dashboard);
+   - the files `beepy agent setup` wrote: `beepy agent remove` takes them out (run it per project folder, and with `--scope user`).
 
 ## Privacy
 

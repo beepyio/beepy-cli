@@ -21,17 +21,18 @@ node packages/cli/dist/bin/beepy.js --help
 
 ## Scripts
 
-| Script               | What it does                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| `npm run check`      | Everything CI checks: lint, format, types, tests with coverage, build, audit               |
-| `npm run lint`       | ESLint (typescript-eslint strict, type-checked) including the import rules below           |
-| `npm run format`     | Prettier; `npm run format:check` only checks                                               |
-| `npm run typecheck`  | TypeScript in every package                                                                |
-| `npm test`           | Vitest; `npm run coverage` adds the coverage report (80 % minimum)                         |
-| `npm run build`      | Compiles `packages/*/src` to `dist/`                                                       |
-| `npm run build:test` | A test version in `test-build/` (npm packages + this computer's program); see below        |
-| `npm run generate`   | Regenerates the SDK types from `packages/sdk/openapi/public.v1.yaml`                       |
-| `npm run secrets`    | Scans the git history for secrets (needs [gitleaks](https://github.com/gitleaks/gitleaks)) |
+| Script                  | What it does                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `npm run check`         | Everything CI checks: lint, format, types, tests with coverage, build, package check, audit |
+| `npm run lint`          | ESLint (typescript-eslint strict, type-checked) including the import rules below            |
+| `npm run format`        | Prettier; `npm run format:check` only checks                                                |
+| `npm run typecheck`     | TypeScript in every package                                                                 |
+| `npm test`              | Vitest; `npm run coverage` adds the coverage report (80 % minimum)                          |
+| `npm run build`         | Compiles `packages/*/src` to `dist/`                                                        |
+| `npm run check:package` | The packed packages' `exports` and types: publint and arethetypeswrong                      |
+| `npm run build:test`    | A test version in `test-build/` (npm packages + this computer's program); see below         |
+| `npm run generate`      | Regenerates the SDK types from `packages/sdk/openapi/public.v1.yaml`                        |
+| `npm run secrets`       | Scans the git history for secrets (needs [gitleaks](https://github.com/gitleaks/gitleaks))  |
 
 ## Layout
 

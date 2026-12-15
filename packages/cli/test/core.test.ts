@@ -140,3 +140,34 @@ describe("key store", () => {
     );
   });
 });
+
+describe("proxy variables", () => {
+  it("none set: nothing to follow; set: Node follows them through setGlobalProxyFromEnv", async () => {
+    const { followEnvProxy, proxyIgnored } = await import("../src/core/proxy.js");
+    const calls: unknown[] = [];
+    const hooks = { setGlobalProxyFromEnv: (env?: NodeJS.ProcessEnv) => calls.push(env) };
+    expect(followEnvProxy({}, false, hooks)).toBe("none");
+    expect(calls).toEqual([]);
+    const env = { HTTPS_PROXY: "http://proxy:8080" };
+    expect(followEnvProxy(env, false, hooks)).toBe("followed");
+    expect(calls).toEqual([env]);
+    expect(followEnvProxy(env, true, hooks)).toBe("followed");
+    expect(followEnvProxy({ ...env, NODE_USE_ENV_PROXY: "1" }, false, {})).toBe("followed");
+    expect(proxyIgnored()).toBe(false);
+  });
+
+  it("an older Node without the switch: the unreachable error says how to turn it on", async () => {
+    const { followEnvProxy } = await import("../src/core/proxy.js");
+    const { run } = await import("../src/program.js");
+    const { fakeRuntime, recordingIo, LIVE_KEY } = await import("./helpers.js");
+    expect(followEnvProxy({ https_proxy: "http://proxy:8080" }, false, {})).toBe("unsupported");
+    const { rt } = fakeRuntime({
+      api: () => Promise.reject(new TypeError("fetch failed", { cause: { code: "ETIMEDOUT" } })),
+      env: { BEEPY_API_KEY: LIVE_KEY },
+    });
+    const io = recordingIo();
+    expect(await run(["send", "x"], io, rt)).not.toBe(0);
+    expect(io.stderr()).toContain("NODE_USE_ENV_PROXY=1");
+    followEnvProxy({}, false, {});
+  });
+});

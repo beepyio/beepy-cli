@@ -6,6 +6,7 @@ import { CliError, NetworkError, SignInError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { hostProfiles } from "../core/key-store.js";
 import { McpSetupError } from "../core/mcp-auth.js";
+import { forgetConnection, hasConnection } from "../core/mcp-store.js";
 import { McpBridge, McpHttpError, NotConnectedError, type McpEvent } from "../core/mcp-proxy.js";
 import { FIRST_PROFILE, requestedProfile } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
@@ -20,6 +21,7 @@ const t = messages.mcp;
 
 interface McpOptions {
   readonly browser: boolean;
+  readonly disconnect?: boolean;
 }
 
 /** One line for a failure: on stderr, and as the message of a JSON-RPC error. Never a token. */
@@ -79,7 +81,32 @@ async function profileName(rt: Runtime, scope: Scope): Promise<string> {
   return (await hostProfiles(rt, resolveApiUrl(rt.env))).active ?? FIRST_PROFILE;
 }
 
+/** `beepy mcp --disconnect`: the connection's tokens and record leave this computer; the grant ends in the dashboard. */
+async function disconnect(rt: Runtime, out: Output, scope: Scope): Promise<ExitCode> {
+  const mcpUrl = resolveMcpUrl(rt.env);
+  const profile = await profileName(rt, scope);
+  const had = await hasConnection(rt, mcpUrl, profile);
+  if (had) await forgetConnection(rt, mcpUrl, profile);
+  if (out.json) {
+    out.data({
+      status: had ? "disconnected" : "not_connected",
+      profile,
+      mcp_host: apiHost(mcpUrl),
+    });
+    return ExitCode.Ok;
+  }
+  const s = out.out;
+  if (!had) {
+    out.line(t.disconnect.nothing(profile, apiHost(mcpUrl)));
+    return ExitCode.Ok;
+  }
+  out.line(`${s.paint("success", s.sym("ok"))} ${t.disconnect.done(profile, apiHost(mcpUrl))}`);
+  out.hint(s.paint("muted", t.disconnect.revoke));
+  return ExitCode.Ok;
+}
+
 async function mcp(rt: Runtime, out: Output, scope: Scope, opts: McpOptions): Promise<ExitCode> {
+  if (opts.disconnect === true) return disconnect(rt, out, scope);
   const mcpUrl = resolveMcpUrl(rt.env);
   const profile = await profileName(rt, scope);
   out.hint(out.err.paint("muted", t.serving(apiHost(mcpUrl), profile)));
@@ -109,6 +136,7 @@ export const registerMcp: RegisterCommand = (program, ctx) => {
     .command("mcp")
     .description(messages.commands.mcp)
     .option("--no-browser", t.options.noBrowser)
+    .option("--disconnect", t.options.disconnect)
     .addHelpText("after", t.examples)
     .action(async (opts: McpOptions, cmd: Command) => {
       await runAction(ctx, cmd, (out, scope) => mcp(ctx.rt, out, scope, opts));

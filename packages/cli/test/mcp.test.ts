@@ -9,7 +9,16 @@ import { McpHttpError, NotConnectedError } from "../src/core/mcp-proxy.js";
 import { readConnection, saveConnection, tokenRef } from "../src/core/mcp-store.js";
 import type { Runtime } from "../src/core/runtime.js";
 import { run } from "../src/program.js";
-import { approveInBrowser, fakeRuntime, json, linesOf, recordingIo } from "./helpers.js";
+import {
+  approveInBrowser,
+  fakeRuntime,
+  json,
+  linesOf,
+  LIVE_KEY,
+  recordingIo,
+  storeKey,
+} from "./helpers.js";
+import { resolveApiUrl } from "../src/core/api-url.js";
 
 const MCP = "https://mcp.test/mcp";
 const AUTH = "https://auth.test";
@@ -358,6 +367,36 @@ describe("beepy mcp: tokens over time", () => {
   });
 });
 
+describe("beepy mcp --disconnect", () => {
+  it("removes the kept connection (record and keychain tokens) and says the grant ends in the dashboard", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    expect(await readConnection(m.rt, MCP, "default")).not.toBeNull();
+    const io = recordingIo();
+    expect(await run(["mcp", "--disconnect"], io, m.rt)).toBe(0);
+    expect(io.stdout()).toContain("Disconnected beepy mcp (profile default, mcp.test)");
+    expect(io.stderr()).toContain("revoke it in the web dashboard");
+    expect(await readConnection(m.rt, MCP, "default")).toBeNull();
+    const again = recordingIo();
+    expect(await run(["mcp", "--disconnect", "--json"], again, m.rt)).toBe(0);
+    expect(JSON.parse(again.stdout())).toEqual({
+      status: "not_connected",
+      profile: "default",
+      mcp_host: "mcp.test",
+    });
+  });
+
+  it("logout names a connection left for the profile it signed out", async () => {
+    const m = machine(newState());
+    await serve(m.rt, [initialize]);
+    await storeKey(m.rt, resolveApiUrl(m.rt.env), LIVE_KEY, { key_id: "k1", made_by_login: false });
+    const io = recordingIo();
+    expect(await run(["logout"], io, m.rt)).toBe(0);
+    expect(io.stderr()).toContain("beepy mcp --disconnect --profile default");
+  });
+});
+
 describe("beepy mcp: failures become MCP errors", () => {
   it("answers every request with a not-connected error after a denied consent, and opens one tab only", async () => {
     const state = newState();
@@ -495,6 +534,6 @@ describe("beepy mcp: pieces", () => {
     const help = recordingIo();
     expect(await run(["mcp", "--help"], help, fakeRuntime().rt)).toBe(0);
     expect(help.stdout()).toContain("--no-browser");
-    expect(help.stdout()).toContain("revoke it in the web dashboard");
+    expect(help.stdout()).toContain("beepy mcp --disconnect removes it here");
   });
 });

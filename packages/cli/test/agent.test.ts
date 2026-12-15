@@ -304,6 +304,76 @@ describe("beepy agent setup: choosing and showing", () => {
   });
 });
 
+describe("beepy agent remove", () => {
+  it("undoes setup for all three agents: files beepy made are deleted, shared files keep the rest", async () => {
+    const m = machine();
+    m.put(join(m.project, "AGENTS.md"), "# My project\n\nRules.\n");
+    m.put(
+      join(m.project, ".mcp.json"),
+      JSON.stringify({ mcpServers: { other: { command: "x" } } }, null, 4) + "\n",
+    );
+    m.put(join(m.project, ".codex/config.toml"), 'model = "o4"\n');
+    const agentsBefore = m.read(join(m.project, "AGENTS.md"));
+    const tomlBefore = m.read(join(m.project, ".codex/config.toml"));
+    const mcpBefore = m.read(join(m.project, ".mcp.json"));
+    expect((await m.json("agent", "setup", "--agent", "all", "--mcp")).code).toBe(0);
+
+    const dry = await m.beepy("agent", "remove", "--agent", "all", "--dry-run");
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("would remove");
+    expect(existsSync(join(m.project, ".claude/skills/beepy/SKILL.md"))).toBe(true);
+
+    const done = await m.json("agent", "remove", "--agent", "all");
+    expect(done.code).toBe(0);
+    const changes = done.data.changes as (ChangeJson & { file_deleted: boolean })[];
+    expect(changes.map((c) => [c.agent, c.part, c.action, c.file_deleted])).toEqual([
+      ["claude-code", "skill", "remove", true],
+      ["claude-code", "mcp", "remove", false],
+      ["cursor", "skill", "remove", true],
+      ["cursor", "mcp", "remove", true],
+      ["codex", "skill", "remove", false],
+      ["codex", "mcp", "remove", false],
+    ]);
+    expect(existsSync(join(m.project, ".claude/skills/beepy"))).toBe(false);
+    expect(existsSync(join(m.project, ".cursor/rules/beepy.mdc"))).toBe(false);
+    expect(existsSync(join(m.project, ".cursor/mcp.json"))).toBe(false);
+    expect(m.read(join(m.project, "AGENTS.md"))).toBe(agentsBefore);
+    expect(m.read(join(m.project, ".codex/config.toml"))).toBe(tomlBefore);
+    expect(m.read(join(m.project, ".mcp.json"))).toBe(mcpBefore);
+
+    const again = await m.json("agent", "remove", "--agent", "all");
+    expect(changesOf(again.data).every((c) => c.action === "absent")).toBe(true);
+  });
+
+  it("leaves files and entries beepy did not write; a block without its end fails (exit 1)", async () => {
+    const m = machine();
+    m.put(join(m.project, ".claude/skills/beepy/SKILL.md"), "my own skill\n");
+    m.put(
+      join(m.project, ".mcp.json"),
+      JSON.stringify({ mcpServers: { beepy: { command: "my-beepy" } } }) + "\n",
+    );
+    const mine = await m.json("agent", "remove", "--agent", "claude-code");
+    expect(changesOf(mine.data).map((c) => c.action)).toEqual(["not_managed", "not_managed"]);
+    expect(m.read(join(m.project, ".claude/skills/beepy/SKILL.md"))).toBe("my own skill\n");
+
+    m.put(join(m.project, "AGENTS.md"), "<!-- beepy:start (beepy-cli 0.1.0): x -->\nno end\n");
+    const broken = await m.json("agent", "remove", "--agent", "codex");
+    expect(broken.code).toBe(1);
+    expect(changesOf(broken.data)[0]?.action).toBe("unreadable");
+  });
+
+  it("an AGENTS.md that held only the beepy section is deleted; the restart hint names --disconnect", async () => {
+    const m = machine();
+    expect((await m.json("agent", "setup", "--agent", "codex", "--mcp")).code).toBe(0);
+    const r = await m.beepy("agent", "remove", "--agent", "codex");
+    expect(r.code).toBe(0);
+    expect(existsSync(join(m.project, "AGENTS.md"))).toBe(false);
+    expect(existsSync(join(m.project, ".codex/config.toml"))).toBe(false);
+    expect(r.out).toContain("removed (file deleted)");
+    expect(r.err).toContain("beepy mcp --disconnect");
+  });
+});
+
 describe("helpers", () => {
   it("compareVersions orders by numbers", () => {
     expect(compareVersions("0.9.0", "0.10.0")).toBe(-1);

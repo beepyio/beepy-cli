@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SKILL_TEXT } from "./agent-skill.js";
 import type { Runtime } from "./runtime.js";
@@ -325,18 +325,17 @@ export async function planSetup(
   if (opts.mcp) {
     const before = await readText(paths.mcp);
     const planned =
-      agent === "codex"
-        ? tomlServer(before)
-        : jsonServer(
-            before,
-            agent === "claude-code"
-              ? { type: "stdio", command: MCP_COMMAND, args: MCP_ARGS }
-              : { command: MCP_COMMAND, args: MCP_ARGS },
-            opts.force,
-          );
+      agent === "codex" ? tomlServer(before) : jsonServer(before, mcpEntry(agent), opts.force);
     changes.push({ agent, kind: "mcp", path: paths.mcp, before, ...planned });
   }
   return changes;
+}
+
+/** The MCP entry setup writes for an agent (JSON configs). */
+function mcpEntry(agent: AgentId): Json {
+  return agent === "claude-code"
+    ? { type: "stdio", command: MCP_COMMAND, args: MCP_ARGS }
+    : { command: MCP_COMMAND, args: MCP_ARGS };
 }
 
 /** Writes the files of `create` / `update` changes (folders made as needed). */
@@ -351,6 +350,139 @@ export async function applyChanges(changes: readonly Change[]): Promise<void> {
     }
     await mkdir(dirname(change.path), { recursive: true });
     await writeFile(change.path, change.after);
+  }
+}
+
+// ---- remove -----------------------------------------------------------------------------------------------------------
+
+/** What `beepy agent remove` does with one file. */
+export type RemoveAction =
+  /** beepy's part goes; `after` null deletes the file (nothing else was in it). */
+  | "remove"
+  /** Nothing of beepy's is there. */
+  | "absent"
+  /** There, but beepy did not write it; left alone. */
+  | "not_managed"
+  /** Could not be read as it should be; left alone. */
+  | "unreadable"
+  | "unsupported";
+
+export interface Removal {
+  readonly agent: AgentId;
+  readonly kind: PartKind;
+  readonly path: string | null;
+  readonly action: RemoveAction;
+  readonly installed: string | null;
+  readonly before: string | null;
+  /** The file after: null deletes it. */
+  readonly after: string | null;
+}
+
+type PlannedRemoval = Pick<Removal, "action" | "installed" | "after">;
+
+/** A file beepy owns whole: removed only when it carries the beepy marker. */
+function removeWhole(before: string | null): PlannedRemoval {
+  if (before === null) return { action: "absent", installed: null, after: null };
+  const installed = MANAGED.exec(before)?.[1] ?? null;
+  return installed === null
+    ? { action: "not_managed", installed, after: null }
+    : { action: "remove", installed, after: null };
+}
+
+/** beepy's marked block out of a shared file, with the blank line setup put before it; the rest stays byte for byte. */
+function removeBlock(before: string | null, start: RegExp, end: RegExp): PlannedRemoval {
+  if (before === null) return { action: "absent", installed: null, after: null };
+  const s = start.exec(before);
+  if (s === null) return { action: "absent", installed: null, after: null };
+  const tail = before.slice(s.index);
+  const e = end.exec(tail);
+  if (e === null) return { action: "unreadable", installed: s[1] ?? null, after: null };
+  const head = before.slice(0, s.index).replace(/\n+$/, "");
+  const rest = tail.slice(e.index + e[0].length).replace(/^\n+/, "");
+  const after = head === "" ? rest : rest === "" ? `${head}\n` : `${head}\n\n${rest}`;
+  return { action: "remove", installed: s[1] ?? null, after: after.trim() === "" ? null : after };
+}
+
+/** The `beepy` entry out of `mcpServers`, only when it is the one setup writes. */
+function removeJsonServer(before: string | null, entry: Json): PlannedRemoval {
+  if (before === null) return { action: "absent", installed: null, after: null };
+  let config: unknown;
+  try {
+    config = before.trim() === "" ? {} : JSON.parse(before);
+  } catch {
+    return { action: "unreadable", installed: null, after: null };
+  }
+  if (!isObject(config)) return { action: "unreadable", installed: null, after: null };
+  const servers = config.mcpServers;
+  if (servers === undefined) return { action: "absent", installed: null, after: null };
+  if (!isObject(servers)) return { action: "unreadable", installed: null, after: null };
+  if (servers.beepy === undefined) return { action: "absent", installed: null, after: null };
+  if (canonical(servers.beepy) !== canonical(entry))
+    return { action: "not_managed", installed: null, after: null };
+  const others = Object.fromEntries(Object.entries(servers).filter(([name]) => name !== "beepy"));
+  const rest = Object.fromEntries(Object.entries(config).filter(([key]) => key !== "mcpServers"));
+  const next = Object.keys(others).length === 0 ? rest : { ...rest, mcpServers: others };
+  return {
+    action: "remove",
+    installed: null,
+    after:
+      Object.keys(next).length === 0 ? null : `${JSON.stringify(next, null, indentOf(before))}\n`,
+  };
+}
+
+/** What remove would do for one agent, without writing: only parts beepy wrote are taken out. */
+export async function planRemove(
+  rt: Runtime,
+  agent: AgentId,
+  scope: AgentScope,
+): Promise<Removal[]> {
+  const paths = agentPaths(rt, agent, scope);
+  const removals: Removal[] = [];
+  if (paths.skill === null) {
+    removals.push({
+      agent,
+      kind: "skill",
+      path: null,
+      action: "unsupported",
+      installed: null,
+      before: null,
+      after: null,
+    });
+  } else {
+    const before = await readText(paths.skill);
+    const planned =
+      agent === "codex" ? removeBlock(before, BLOCK_START, BLOCK_END) : removeWhole(before);
+    removals.push({ agent, kind: "skill", path: paths.skill, before, ...planned });
+  }
+  const before = await readText(paths.mcp);
+  const planned =
+    agent === "codex"
+      ? removeBlock(before, TOML_START, TOML_END)
+      : removeJsonServer(before, mcpEntry(agent));
+  removals.push({ agent, kind: "mcp", path: paths.mcp, before, ...planned });
+  return removals;
+}
+
+/** Deletes a folder setup made when nothing is left in it. */
+async function dropIfEmpty(dir: string): Promise<void> {
+  try {
+    if ((await readdir(dir)).length === 0) await rmdir(dir);
+  } catch {
+    // Gone already, or not ours to judge: left as it is.
+  }
+}
+
+/** Applies `remove` removals: rewrites the file, or deletes it (and the skill's own `beepy` folder when empty). */
+export async function applyRemovals(removals: readonly Removal[]): Promise<void> {
+  for (const removal of removals) {
+    if (removal.action !== "remove" || removal.path === null) continue;
+    if (removal.after !== null) {
+      await writeFile(removal.path, removal.after);
+      continue;
+    }
+    await rm(removal.path, { force: true });
+    if (removal.kind === "skill" && removal.agent === "claude-code")
+      await dropIfEmpty(dirname(removal.path));
   }
 }
 
