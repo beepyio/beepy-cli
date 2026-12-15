@@ -84,9 +84,8 @@ describe("resource methods", () => {
   });
 
   it("sends the caller's idempotency key and generates one with crypto when none is set", async () => {
-    const { beepy, requests } = setup(() => json(200, { id: "post-1" }));
-    await beepy.posts.resolve("post-1", { idempotencyKey: "mine" });
-    expect(path(requests[0])).toBe("/v1/posts/post-1/resolve");
+    const { beepy, requests } = setup(() => json(201, { id: "post-1" }));
+    await beepy.posts.create({ title: "x" }, { idempotencyKey: "mine" });
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe("mine");
 
     const plain = createBeepy({
@@ -98,6 +97,13 @@ describe("resource methods", () => {
     });
     await plain.posts.create({ title: "x" });
     expect(requests[1]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("resolves a post without an idempotency key (the call is safe to repeat)", async () => {
+    const { beepy, requests } = setup(() => json(200, { id: "post-1" }));
+    await beepy.posts.resolve("post-1");
+    expect(path(requests[0])).toBe("/v1/posts/post-1/resolve");
+    expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
   });
 
   it("reads and revokes the key, lists channels and gets an ask", async () => {

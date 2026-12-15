@@ -102,8 +102,8 @@ export interface KeyResource {
 
 export interface PostsResource {
   create(post: PostCreate, o?: WriteOptions): Promise<Written<PostWriteResult>>;
-  /** Marks a post as resolved (the problem it reported is over). */
-  resolve(postId: string, o?: WriteOptions): Promise<Written<Post>>;
+  /** Marks a post as resolved (the problem it reported is over). Safe to repeat, so it takes no idempotency key. */
+  resolve(postId: string, o?: CallOptions): Promise<Written<Post>>;
 }
 
 export interface ChannelsResource {
@@ -232,10 +232,9 @@ export function createBeepy(options: BeepyOptions): Beepy {
       );
     },
     resolve(postId, o) {
-      const idem = o?.idempotencyKey ?? newKey();
       return write(() =>
         client.POST("/v1/posts/{post_id}/resolve", {
-          params: { path: { post_id: postId }, header: { "Idempotency-Key": idem } },
+          params: { path: { post_id: postId } },
           signal: signalOf(o),
         }),
       );

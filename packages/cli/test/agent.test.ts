@@ -7,6 +7,7 @@ import { compareVersions } from "../src/core/agent-setup.js";
 import { SKILL_SHA256, SKILL_TEXT } from "../src/core/agent-skill.js";
 import { lineDiff } from "../src/core/line-diff.js";
 import { CLI_VERSION } from "../src/core/version.js";
+import { messages } from "../src/i18n/index.js";
 import { run } from "../src/program.js";
 import { fakeRuntime, recordingIo } from "./helpers.js";
 
@@ -56,6 +57,72 @@ describe("the bundled skill", () => {
   });
 });
 
+/** Features that are not part of the launch: the texts an agent reads never name them. */
+const NOT_AT_LAUNCH: readonly RegExp[] = [
+  /Live Activit/i,
+  /public channel/i,
+  /beepy_app/i,
+  /\bPulse\b/,
+  /\bAI Gate\b/i,
+  /\bRelay\b/,
+  /\bon-call\b/i,
+  /\bAgent Watch\b/i,
+  /\bOutbox\b/,
+  /\bn8n\b/i,
+  /\bZapier\b/i,
+  /Home Assistant/i,
+  /\bESP32\b/i,
+  /\/integrations\b/,
+  /beepy-action/i,
+  /Bitbucket Pipe/i,
+  /GitLab component/i,
+  /\bpolls\b|\b(?:a|the|new) poll\b|\bpoll (?:questions?|posts?|cards?|options?|results?|votes?)\b/i,
+  /subscriber filter/i,
+  /community channel/i,
+  /(?<![.\w(])digests?\b(?! *[=)(])/i,
+];
+
+/** Every text in a messages block: strings as they are, message functions by their source. */
+function textsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value === "function") return [String(value)];
+  if (value !== null && typeof value === "object") return Object.values(value).flatMap(textsOf);
+  return [];
+}
+
+function hits(texts: readonly string[], patterns: readonly RegExp[]): string[] {
+  return texts.flatMap((text) =>
+    patterns.filter((p) => p.test(text)).map((p) => `${String(p)} in ${text.slice(0, 80)}`),
+  );
+}
+
+describe("texts an agent reads name only what is there at launch", () => {
+  it("the bundled skill names no later feature and calls the recipients choice Chosen people", () => {
+    expect(hits([SKILL_TEXT], NOT_AT_LAUNCH)).toEqual([]);
+    expect(SKILL_TEXT).not.toMatch(/\bSelected\b/);
+    expect(SKILL_TEXT).toContain("Chosen people");
+    expect(SKILL_TEXT).toContain("## With the CLI");
+  });
+
+  it("beepy mcp and beepy agent texts name no later feature", () => {
+    const texts = textsOf([messages.mcp, messages.agent, messages.commands]);
+    expect(texts.length).toBeGreaterThan(20);
+    expect(hits(texts, NOT_AT_LAUNCH)).toEqual([]);
+  });
+
+  it("the SDK contract and its generated types hold no app events and no Live Activity text", () => {
+    for (const file of [
+      "../../sdk/openapi/public.v1.yaml",
+      "../../sdk/src/generated/public-v1.ts",
+    ]) {
+      const text = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(hits([text], [/beepy_app/i, /BeepyApp/, /Live Activit/i, /public channel/i])).toEqual(
+        [],
+      );
+    }
+  });
+});
+
 describe("beepy agent setup: Claude Code", () => {
   it("finds .claude/, writes the skill and the MCP entry, and a re-run changes nothing", async () => {
     const m = machine();
@@ -94,6 +161,42 @@ describe("beepy agent setup: Claude Code", () => {
       },
       keep: 1,
     });
+  });
+
+  it("changes only the beepy entry: other servers keep their layout, tabs and line ends; remove gives the file back", async () => {
+    const m = machine();
+    const mcpJson = join(m.project, ".mcp.json");
+    const before =
+      '{\r\n\t"keep" :  [1,2,  3],\r\n\t"mcpServers": {\r\n\t\t"other":{"command":"x","args":[ "a" ]},\r\n\t\t"third": { "url": "https://example.com/mcp" }\r\n\t}\r\n}\r\n';
+    m.put(mcpJson, before);
+    await m.json("agent", "setup", "--mcp");
+    expect(m.read(mcpJson)).toBe(
+      before.replace(
+        '"https://example.com/mcp" }',
+        '"https://example.com/mcp" },\r\n\t\t"beepy": {\r\n\t\t\t"type": "stdio",\r\n\t\t\t"command": "beepy",\r\n\t\t\t"args": [\r\n\t\t\t\t"mcp"\r\n\t\t\t]\r\n\t\t}',
+      ),
+    );
+    const again = await m.json("agent", "setup", "--mcp");
+    expect(changesOf(again.data)[1]?.action).toBe("unchanged");
+    expect((await m.json("agent", "remove")).code).toBe(0);
+    expect(m.read(mcpJson)).toBe(before);
+  });
+
+  it("--force replaces only the value of a beepy entry it did not write; the entries around it stay", async () => {
+    const m = machine();
+    const mcpJson = join(m.project, ".mcp.json");
+    m.put(
+      mcpJson,
+      '{ "mcpServers": { "a": {"command":"a"}, "beepy": {"command":"node"}, "z": {"command":"z"} } }',
+    );
+    await m.json("agent", "setup", "--mcp", "--force");
+    expect(m.read(mcpJson)).toBe(
+      '{ "mcpServers": { "a": {"command":"a"}, "beepy": {"type":"stdio","command":"beepy","args":["mcp"]}, "z": {"command":"z"} } }',
+    );
+    await m.json("agent", "remove");
+    expect(m.read(mcpJson)).toBe(
+      '{ "mcpServers": { "a": {"command":"a"}, "z": {"command":"z"} } }',
+    );
   });
 
   it("leaves a skill file and an MCP entry it did not write alone, exit 1; --force replaces them", async () => {
@@ -225,6 +328,23 @@ describe("beepy agent setup: Codex", () => {
     const kept = await m.json("agent", "setup", "--agent", "codex", "--mcp", "--force");
     expect(changesOf(kept.data)[1]?.action).toBe("not_managed");
     expect(m.read(toml)).toBe('[mcp_servers.beepy]\ncommand = "other"\n');
+  });
+
+  it("keeps the user's own config.toml byte for byte: comments, other servers, indentation", async () => {
+    const m = machine();
+    const toml = join(m.project, ".codex/config.toml");
+    const before =
+      '# my settings\nmodel = "o4"   # fast one\n\n[mcp_servers.other]\n    command = "x"\n    args = [ "--a",  "--b" ]  # two flags\n';
+    m.put(toml, before);
+    m.put(join(m.project, "AGENTS.md"), "");
+    await m.json("agent", "setup", "--agent", "codex", "--mcp");
+    const after = m.read(toml);
+    expect(after.startsWith(before)).toBe(true);
+    expect(after.slice(before.length)).toBe(
+      '\n# beepy:start (managed by beepy agent setup)\n[mcp_servers.beepy]\ncommand = "beepy"\nargs = ["mcp"]\n# beepy:end\n',
+    );
+    await m.json("agent", "remove", "--agent", "codex");
+    expect(m.read(toml)).toBe(before);
   });
 
   it("a beepy section without its end line is left alone", async () => {

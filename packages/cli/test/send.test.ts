@@ -34,6 +34,7 @@ function basePost(over: Partial<Post> = {}): Post {
     expires_at: "2026-12-10T00:00:00Z",
     created_at: "2026-12-09T00:00:00Z",
     updated_at: "2026-12-09T00:00:00Z",
+    links: [],
     tags: [],
     tone: "neutral",
     ...over,
@@ -588,13 +589,13 @@ describe("beepy resolve", () => {
       ...over,
     });
 
-  it("resolves a post with an idempotency key", async () => {
+  it("resolves a post without an idempotency key (the call is safe to repeat)", async () => {
     const api = resolveApi(() => json(200, resolved()));
     const { rt, requests } = setup(api.handler);
     const io = recordingIo();
     expect(await run(["resolve", POST_ID.toUpperCase()], io, rt)).toBe(0);
     expect(io.stdout()).toBe(`✓ Resolved "Disk almost full"\n  Post ${POST_ID}\n`);
-    expect(api.keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(api.keys[0]).toBeNull();
     expect(paths(requests)).toEqual([`POST /v1/posts/${POST_ID}/resolve`]);
   });
 

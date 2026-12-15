@@ -3,6 +3,7 @@
 import { mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SKILL_TEXT } from "./agent-skill.js";
+import { removeNested, setNested } from "./json-edit.js";
 import type { Runtime } from "./runtime.js";
 import { CLI_VERSION } from "./version.js";
 
@@ -235,11 +236,6 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** The indent the file uses (its first indented line), so a rewrite looks like the rest of it. */
-function indentOf(text: string): string {
-  return /\n([ \t]+)\S/.exec(text)?.[1] ?? "  ";
-}
-
 /** A JSON config with `mcpServers` (Claude Code, Cursor). */
 function jsonServer(before: string | null, entry: Json, force: boolean): Planned {
   if (before === null) {
@@ -264,12 +260,12 @@ function jsonServer(before: string | null, entry: Json, force: boolean): Planned
   }
   if (current !== undefined && !force)
     return { action: "not_managed", installed: null, after: null };
-  const after = { ...config, mcpServers: { ...servers, beepy: entry } };
-  return {
-    action: "update",
-    installed: null,
-    after: `${JSON.stringify(after, null, indentOf(before))}\n`,
-  };
+  // Only the beepy entry changes: the other servers, their order and their layout stay byte for byte.
+  const after =
+    before.trim() === ""
+      ? `${JSON.stringify({ mcpServers: { beepy: entry } }, null, 2)}\n`
+      : setNested(before, "mcpServers", "beepy", entry);
+  return { action: "update", installed: null, after };
 }
 
 const TOML_START = /^# beepy:start\b.*$/m;
@@ -419,15 +415,8 @@ function removeJsonServer(before: string | null, entry: Json): PlannedRemoval {
   if (servers.beepy === undefined) return { action: "absent", installed: null, after: null };
   if (canonical(servers.beepy) !== canonical(entry))
     return { action: "not_managed", installed: null, after: null };
-  const others = Object.fromEntries(Object.entries(servers).filter(([name]) => name !== "beepy"));
-  const rest = Object.fromEntries(Object.entries(config).filter(([key]) => key !== "mcpServers"));
-  const next = Object.keys(others).length === 0 ? rest : { ...rest, mcpServers: others };
-  return {
-    action: "remove",
-    installed: null,
-    after:
-      Object.keys(next).length === 0 ? null : `${JSON.stringify(next, null, indentOf(before))}\n`,
-  };
+  // Only the beepy entry goes (and `mcpServers` when it is left empty); the rest stays byte for byte.
+  return { action: "remove", installed: null, after: removeNested(before, "mcpServers", "beepy") };
 }
 
 /** What remove would do for one agent, without writing: only parts beepy wrote are taken out. */

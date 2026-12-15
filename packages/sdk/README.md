@@ -124,7 +124,7 @@ Calls are tried up to 3 times, with the same idempotency key on every try, when 
 | Resource         | Methods                                                                                                                             |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `beepy.key`      | `get()`, `revoke()`                                                                                                                 |
-| `beepy.posts`    | `create(post, { idempotencyKey? })`, `resolve(postId, { idempotencyKey? })`                                                         |
+| `beepy.posts`    | `create(post, { idempotencyKey? })`, `resolve(postId)` (safe to repeat, no key)                                                     |
 | `beepy.channels` | `list(cursor?)`                                                                                                                     |
 | `beepy.asks`     | `create(ask, { idempotencyKey? })`, `get(askId)`, `wait(askId)`, `waitForAnswer(askOrId, options?)`, `createAndWait(ask, options?)` |
 | `beepy.runs`     | `start(run, { idempotencyKey? })`, `heartbeat(runId)`, `end(runId, end, { idempotencyKey? })`                                       |

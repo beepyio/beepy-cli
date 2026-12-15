@@ -27,7 +27,8 @@ export interface LaterCall {
 export interface DryRequest {
   readonly method: "POST";
   readonly path: string;
-  readonly idempotencyKey: string;
+  /** Left out for a call that takes none (it is safe to repeat). */
+  readonly idempotencyKey?: string;
   readonly body?: object;
   /** The channel asked for (a name is looked up only when the request is sent); undefined = the key decides. */
   readonly channel?: WantedChannel | undefined;
@@ -85,7 +86,7 @@ export async function printDryRun(
   const masked = key === null ? null : `Bearer ${maskedKey(s, key)}`;
   const headers: Record<string, string | null> = {
     Authorization: masked,
-    "Idempotency-Key": r.idempotencyKey,
+    ...(r.idempotencyKey === undefined ? {} : { "Idempotency-Key": r.idempotencyKey }),
     ...(r.body === undefined ? {} : { "Content-Type": "application/json" }),
     "User-Agent": CLIENT_USER_AGENT,
   };

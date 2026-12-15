@@ -7,7 +7,6 @@ import { fakeRuntime, LIVE_KEY, recordingIo, storeKey } from "./helpers.js";
 const CHANNEL = "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99";
 const POST_ID = "0193f0a9-4d2e-7c11-b0a1-6f5e4d3c2b1a";
 const API = "https://api.beepy.io";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 interface Printed {
   readonly dry_run: boolean;
@@ -262,12 +261,12 @@ describe("resolve --dry-run", () => {
     expect(io.stderr()).toBe("");
   });
 
-  it("--json gives a null body and a fresh idempotency key", async () => {
+  it("--json gives a null body and no idempotency key (resolve is safe to repeat)", async () => {
     const { code, printed } = await dryJson(["resolve", POST_ID.toUpperCase()]);
     expect(code).toBe(0);
     expect(printed.url).toBe(`${API}/v1/posts/${POST_ID}/resolve`);
     expect(printed.body).toBeNull();
-    expect(printed.headers["Idempotency-Key"]).toMatch(UUID);
+    expect(printed.headers["Idempotency-Key"]).toBeUndefined();
   });
 
   it("exits 64 for something that is not a post id", async () => {

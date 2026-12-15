@@ -80,15 +80,22 @@ function codeOf(value: unknown): string | null {
   return null;
 }
 
+/** The deepest message in a cause chain ("bad port" under Node's bare "fetch failed"); null when there is none. */
+function causeMessage(value: unknown, depth = 0): string | null {
+  if (!(value instanceof Error) || depth > 4) return null;
+  const inner = causeMessage((value as Error & { cause?: unknown }).cause, depth + 1);
+  return inner ?? (value.message === "" ? null : value.message);
+}
+
 /**
  * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
- * or the message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
+ * or the deepest message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
  */
 export function networkReason(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
     const cause = (error as Error & { cause?: unknown }).cause;
-    return codeOf(cause) ?? codeOf(error) ?? error.message;
+    return codeOf(cause) ?? codeOf(error) ?? causeMessage(cause) ?? error.message;
   }
   return String(error);
 }

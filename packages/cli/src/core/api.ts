@@ -40,7 +40,7 @@ export interface Api {
   getKey(): Promise<KeyInfo>;
   revokeKey(): Promise<void>;
   createPost(post: PostCreate, idempotencyKey: string): Promise<Written<PostWriteResult>>;
-  resolvePost(postId: string, idempotencyKey: string): Promise<Written<Post>>;
+  resolvePost(postId: string): Promise<Written<Post>>;
   listChannels(cursor: string | null): Promise<ChannelPage>;
   createAsk(ask: AskCreate, idempotencyKey: string): Promise<Written<Ask>>;
   /** Held by the server while the ask is young; `signal` ends it early (the wait's deadline, Ctrl-C). */
@@ -75,7 +75,7 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
     getKey: () => beepy.key.get(),
     revokeKey: () => beepy.key.revoke(),
     createPost: (post, idempotencyKey) => beepy.posts.create(post, { idempotencyKey }),
-    resolvePost: (postId, idempotencyKey) => beepy.posts.resolve(postId, { idempotencyKey }),
+    resolvePost: (postId) => beepy.posts.resolve(postId),
     listChannels: (cursor) => beepy.channels.list(cursor),
     createAsk: (ask, idempotencyKey) => beepy.asks.create(ask, { idempotencyKey }),
     waitForAsk: (askId, signal) => beepy.asks.wait(askId, { signal }),

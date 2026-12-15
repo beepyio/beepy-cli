@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "../src/index.js";
 
@@ -61,9 +62,30 @@ describe("networkReason", () => {
     expect(networkReason(new TypeError("fetch failed", { cause: { message: "x" } }))).toBe(
       "fetch failed",
     );
+    const blocked = new TypeError("fetch failed", { cause: new Error("bad port") });
+    expect(networkReason(blocked)).toBe("bad port");
     const error = new BeepyNetworkError("https://api.beepy.io", "ENOTFOUND");
     expect(error.name).toBe("BeepyNetworkError");
     expect(error.url).toBe("https://api.beepy.io");
     expect(error.reason).toBe("ENOTFOUND");
+  });
+});
+
+describe("networkReason on a real unreachable address", () => {
+  it("names the system code under Node's bare fetch failed", async () => {
+    const server = createServer();
+    await new Promise<void>((done) => {
+      server.listen(0, "127.0.0.1", done);
+    });
+    const { port } = server.address() as AddressInfo;
+    await new Promise<void>((done) => {
+      server.close(() => {
+        done();
+      });
+    });
+    const failure: unknown = await fetch(`http://127.0.0.1:${String(port)}/v1/key`).catch(
+      (error: unknown) => error,
+    );
+    expect(networkReason(failure)).toBe("ECONNREFUSED");
   });
 });

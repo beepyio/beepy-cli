@@ -50,6 +50,7 @@ function post(channelId: string): PostWriteResult {
     expires_at: "2026-12-10T00:00:00Z",
     created_at: "2026-12-09T00:00:00Z",
     updated_at: "2026-12-09T00:00:00Z",
+    links: [],
     tags: [],
     tone: "neutral",
     outcome: "created",

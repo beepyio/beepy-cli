@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import type { Post } from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";
 import { ExitCode } from "../core/exit-codes.js";
-import { checkPostId, idempotencyKey } from "../core/post-input.js";
+import { checkPostId } from "../core/post-input.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
@@ -31,23 +31,17 @@ async function resolve(
   o: { readonly dryRun?: boolean },
 ): Promise<ExitCode> {
   const postId = checkPostId(postArg);
-  const key = idempotencyKey(undefined);
   if (o.dryRun === true) {
     return printDryRun(rt, out, scope, {
       method: "POST",
       path: `/v1/posts/${postId}/resolve`,
-      idempotencyKey: key,
     });
   }
   const api = await signedInApi(rt, scope, {
     not_found: messages.errors.hints.resolve_not_found,
     insufficient_scope: messages.errors.hints.insufficient_scope,
   });
-  const { data: post } = await withRetries(
-    rt,
-    () => api.resolvePost(postId, key),
-    retryNotice(out),
-  );
+  const { data: post } = await withRetries(rt, () => api.resolvePost(postId), retryNotice(out));
   if (out.json) {
     out.data(post);
     return ExitCode.Ok;
