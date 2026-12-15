@@ -78,7 +78,7 @@ describe("the wait loop", () => {
       },
     });
     const api = createApi(rt, "https://api.beepy.io", LIVE_KEY);
-    const result = await waitForAnswer(rt, api, ask(), {
+    const result = await waitForAnswer(api, ask(), {
       waitMs: 600_000,
       stop: new AbortController().signal,
     });
@@ -104,7 +104,7 @@ describe("the wait loop", () => {
       now: () => 0,
     });
     const api = createApi(rt, "https://api.beepy.io", LIVE_KEY);
-    const result = await waitForAnswer(rt, api, ask(), {
+    const result = await waitForAnswer(api, ask(), {
       waitMs: 300,
       stop: new AbortController().signal,
     });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import type { OAuthError, Problem } from "@beepyio/sdk";
+import type { OAuthError } from "@beepyio/sdk";
 
 export type CliErrorCode =
   | "not_signed_in"
@@ -128,41 +128,8 @@ export class CliError extends Error {
   }
 }
 
-/** The API answered with a problem (RFC 9457). */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly problem: Problem | null;
-  readonly requestId: string | null;
-  /** Seconds the API asked to wait (`Retry-After`, or `retry_after_s` in the problem); null when it did not say. */
-  readonly retryAfterS: number | null;
-
-  constructor(
-    status: number,
-    problem: Problem | null,
-    requestId: string | null,
-    retryAfterS: number | null = null,
-  ) {
-    super(problem?.code ?? `http_${String(status)}`);
-    this.name = "ApiError";
-    this.status = status;
-    this.problem = problem;
-    this.requestId = requestId;
-    this.retryAfterS = retryAfterS;
-  }
-}
-
-/** The Beepy API could not be reached (DNS, refused, TLS, timeout). */
-export class NetworkError extends Error {
-  readonly url: string;
-  readonly reason: string;
-
-  constructor(url: string, reason: string) {
-    super(reason);
-    this.name = "NetworkError";
-    this.url = url;
-    this.reason = reason;
-  }
-}
+/** The API answered with a problem (RFC 9457), and the API could not be reached: the SDK's error classes. */
+export { BeepyApiError as ApiError, BeepyNetworkError as NetworkError } from "@beepyio/sdk";
 
 /** `/oauth/*` answered with an OAuth error, or the browser came back with one. */
 export class SignInError extends Error {

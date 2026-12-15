@@ -241,7 +241,7 @@ async function waitWithProgress(
     controller.abort();
   });
   try {
-    return await waitForAnswer(rt, run.api, run.ask, {
+    return await waitForAnswer(run.api, run.ask, {
       waitMs: run.waitS * 1000,
       stop: controller.signal,
       ...(moving
