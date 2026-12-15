@@ -8,6 +8,7 @@ import {
   applyRemovals,
   detectAgents,
   inspectAgent,
+  planFolderRemoval,
   planRemove,
   planSetup,
   type Action,
@@ -88,7 +89,7 @@ async function setup(rt: Runtime, out: Output, opts: SetupFlags): Promise<ExitCo
   for (const agent of agents) {
     changes.push(...(await planSetup(rt, agent, opts.scope, { mcp, force: opts.force === true })));
   }
-  if (!dryRun) await applyChanges(changes);
+  if (!dryRun) await applyChanges(rt, changes);
   const failed = changes.some((c) => c.action === "not_managed" || c.action === "unreadable");
   const code = failed ? ExitCode.Failure : ExitCode.Ok;
   if (out.json) {
@@ -194,7 +195,8 @@ async function remove(rt: Runtime, out: Output, opts: RemoveFlags): Promise<Exit
   const dryRun = opts.dryRun === true;
   const removals: Removal[] = [];
   for (const agent of agents) removals.push(...(await planRemove(rt, agent, opts.scope)));
-  if (!dryRun) await applyRemovals(removals);
+  const folders = await planFolderRemoval(rt, removals);
+  if (!dryRun) await applyRemovals(rt, removals, folders);
   const failed = removals.some((r) => r.action === "unreadable");
   const code = failed ? ExitCode.Failure : ExitCode.Ok;
   if (out.json) {
@@ -210,6 +212,7 @@ async function remove(rt: Runtime, out: Output, opts: RemoveFlags): Promise<Exit
         file_deleted: r.action === "remove" && r.after === null,
         installed_version: r.installed,
       })),
+      folders_deleted: folders,
     });
     return code;
   }
@@ -226,6 +229,11 @@ async function remove(rt: Runtime, out: Output, opts: RemoveFlags): Promise<Exit
     const where = r.action === "unsupported" ? "" : shown(rt, r.path);
     out.line(
       `${s.paint(REMOVE_ROLE[r.action], mark)} ${s.bold(t.names[r.agent])} ${t.kinds[r.kind]}: ${s.paint(REMOVE_ROLE[r.action], word)}  ${s.paint("subtle", where)}`,
+    );
+  }
+  for (const folder of folders) {
+    out.line(
+      `${s.paint("success", s.sym("ok"))} ${s.bold(t.folder)}: ${s.paint("success", words.folder)}  ${s.paint("subtle", shown(rt, folder))}`,
     );
   }
   out.line();

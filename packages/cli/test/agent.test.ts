@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compareVersions } from "../src/core/agent-setup.js";
 import { SKILL_SHA256, SKILL_TEXT } from "../src/core/agent-skill.js";
@@ -491,6 +498,81 @@ describe("beepy agent remove", () => {
     expect(existsSync(join(m.project, ".codex/config.toml"))).toBe(false);
     expect(r.out).toContain("removed (file deleted)");
     expect(r.err).toContain("beepy mcp --disconnect");
+  });
+});
+
+describe("beepy agent remove: folders setup made", () => {
+  const tree = (root: string): string[] =>
+    readdirSync(root, { recursive: true, encoding: "utf8" })
+      .map((p) => p.split(sep).join("/"))
+      .sort();
+
+  it("in an empty project: every folder setup made goes, listed in --dry-run and --json first", async () => {
+    const m = machine();
+    expect((await m.json("agent", "setup", "--agent", "all", "--mcp")).code).toBe(0);
+
+    const dry = await m.json("agent", "remove", "--agent", "all", "--dry-run");
+    const listed = (dry.data.folders_deleted as string[]).map((p) => relative(m.project, p));
+    expect(listed).toEqual([
+      join(".claude", "skills", "beepy"),
+      join(".claude", "skills"),
+      join(".cursor", "rules"),
+      ".claude",
+      ".codex",
+      ".cursor",
+    ]);
+    expect(tree(m.project)).not.toEqual([]);
+    const text = await m.beepy("agent", "remove", "--agent", "all", "--dry-run");
+    expect(text.out).toContain(`would remove (nothing else is in it)  ${join(".cursor", "rules")}`);
+
+    const done = await m.beepy("agent", "remove", "--agent", "all");
+    expect(done.code).toBe(0);
+    expect(done.out).toContain(`removed (nothing else was in it)  .codex`);
+    expect(tree(m.project)).toEqual([]);
+
+    const again = await m.json("agent", "remove", "--agent", "all");
+    expect(again.data.folders_deleted).toEqual([]);
+  });
+
+  it("a folder that holds the project's own files stays; only the empty ones setup made go", async () => {
+    const m = machine();
+    m.put(join(m.project, ".claude", "settings.json"), "{}\n");
+    expect((await m.json("agent", "setup", "--agent", "claude-code", "--mcp")).code).toBe(0);
+    m.put(join(m.project, ".cursor", "rules", "mine.mdc"), "my rule\n");
+    expect((await m.json("agent", "setup", "--agent", "cursor")).code).toBe(0);
+
+    const done = await m.json("agent", "remove", "--agent", "all");
+    expect((done.data.folders_deleted as string[]).map((p) => relative(m.project, p))).toEqual([
+      join(".claude", "skills", "beepy"),
+      join(".claude", "skills"),
+    ]);
+    expect(tree(m.project)).toEqual([
+      ".claude",
+      ".claude/settings.json",
+      ".cursor",
+      ".cursor/rules",
+      ".cursor/rules/mine.mdc",
+    ]);
+  });
+
+  it("an empty folder that was there before setup stays", async () => {
+    const m = machine();
+    mkdirSync(join(m.project, ".cursor", "rules"), { recursive: true });
+    mkdirSync(join(m.project, ".codex"));
+    expect((await m.json("agent", "setup", "--agent", "all", "--mcp")).code).toBe(0);
+    await m.json("agent", "remove", "--agent", "all");
+    expect(tree(m.project)).toEqual([".codex", ".cursor", ".cursor/rules"]);
+  });
+
+  it("in the home folder: ~/.claude stays, the skills folder setup made goes", async () => {
+    const m = machine();
+    mkdirSync(join(m.home, ".claude"));
+    expect((await m.json("agent", "setup", "--agent", "claude-code", "--scope", "user")).code).toBe(
+      0,
+    );
+    await m.json("agent", "remove", "--agent", "claude-code", "--scope", "user");
+    expect(existsSync(join(m.home, ".claude"))).toBe(true);
+    expect(existsSync(join(m.home, ".claude", "skills"))).toBe(false);
   });
 });
 

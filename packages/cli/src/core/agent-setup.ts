@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import { mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import {
+  foldersToRemove,
+  missingFolders,
+  rememberFolders,
+  removeFolders,
+} from "./agent-folders.js";
 import { SKILL_TEXT } from "./agent-skill.js";
 import { removeNested, setNested } from "./json-edit.js";
 import type { Runtime } from "./runtime.js";
@@ -334,8 +340,17 @@ function mcpEntry(agent: AgentId): Json {
     : { command: MCP_COMMAND, args: MCP_ARGS };
 }
 
-/** Writes the files of `create` / `update` changes (folders made as needed). */
-export async function applyChanges(changes: readonly Change[]): Promise<void> {
+/** Writes the files of `create` / `update` changes (folders made as needed, and noted so remove can take them out). */
+export async function applyChanges(rt: Runtime, changes: readonly Change[]): Promise<void> {
+  const made: string[] = [];
+  try {
+    await writeChanges(changes, made);
+  } finally {
+    await rememberFolders(rt, made);
+  }
+}
+
+async function writeChanges(changes: readonly Change[], made: string[]): Promise<void> {
   for (const change of changes) {
     if (
       (change.action !== "create" && change.action !== "update") ||
@@ -344,7 +359,9 @@ export async function applyChanges(changes: readonly Change[]): Promise<void> {
     ) {
       continue;
     }
+    const missing = await missingFolders(dirname(change.path));
     await mkdir(dirname(change.path), { recursive: true });
+    made.push(...missing);
     await writeFile(change.path, change.after);
   }
 }
@@ -452,27 +469,43 @@ export async function planRemove(
   return removals;
 }
 
-/** Deletes a folder setup made when nothing is left in it. */
-async function dropIfEmpty(dir: string): Promise<void> {
-  try {
-    if ((await readdir(dir)).length === 0) await rmdir(dir);
-  } catch {
-    // Gone already, or not ours to judge: left as it is.
-  }
+/** The file is deleted (not rewritten) by this removal. */
+const deletes = (r: Removal): r is Removal & { readonly path: string } =>
+  r.action === "remove" && r.after === null && r.path !== null;
+
+/**
+ * The folders remove takes out with these removals: those setup made that are empty once beepy's files are gone, and
+ * the Claude Code skill's own `beepy` folder. A folder that was there before setup, or holds anything else, stays.
+ */
+export async function planFolderRemoval(
+  rt: Runtime,
+  removals: readonly Removal[],
+): Promise<string[]> {
+  const paths = removals.flatMap((r) => (r.path === null ? [] : [r.path]));
+  const deleted = removals.filter(deletes);
+  const own = deleted
+    .filter((r) => r.kind === "skill" && r.agent === "claude-code")
+    .map((r) => dirname(r.path));
+  return foldersToRemove(
+    rt,
+    paths,
+    deleted.map((r) => r.path),
+    own,
+  );
 }
 
-/** Applies `remove` removals: rewrites the file, or deletes it (and the skill's own `beepy` folder when empty). */
-export async function applyRemovals(removals: readonly Removal[]): Promise<void> {
+/** Applies `remove` removals: rewrites the file or deletes it, then deletes the folders `planFolderRemoval` chose. */
+export async function applyRemovals(
+  rt: Runtime,
+  removals: readonly Removal[],
+  folders: readonly string[],
+): Promise<void> {
   for (const removal of removals) {
     if (removal.action !== "remove" || removal.path === null) continue;
-    if (removal.after !== null) {
-      await writeFile(removal.path, removal.after);
-      continue;
-    }
-    await rm(removal.path, { force: true });
-    if (removal.kind === "skill" && removal.agent === "claude-code")
-      await dropIfEmpty(dirname(removal.path));
+    if (removal.after !== null) await writeFile(removal.path, removal.after);
+    else await rm(removal.path, { force: true });
   }
+  await removeFolders(rt, folders);
 }
 
 // ---- status ------------------------------------------------------------------------------------------------------------

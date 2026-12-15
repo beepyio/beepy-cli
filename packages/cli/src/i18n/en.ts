@@ -175,8 +175,8 @@ Examples:
 The first time an agent connects, your browser opens a consent page: approve
 the connection there (no key needed). The connection is kept on this computer
 (keychain) and reused; beepy mcp --disconnect removes it here, and the web
-dashboard revokes it. A tool that cannot open
-a browser uses an API key with beepy ask instead.
+dashboard revokes it. A tool that cannot open a browser uses an API key with
+beepy ask instead.
 `,
     page: {
       doneTitle: "Connected to Beepy",
@@ -195,6 +195,7 @@ a browser uses an API key with beepy ask instead.
     },
     names: { "claude-code": "Claude Code", cursor: "Cursor", codex: "Codex" } as const,
     kinds: { skill: "skill", mcp: "MCP" } as const,
+    folder: "Folder setup made",
     actions: {
       create: "added",
       update: "updated",
@@ -224,6 +225,7 @@ a browser uses an API key with beepy ask instead.
     removeActions: {
       remove: "removed",
       deleted: "removed (file deleted)",
+      folder: "removed (nothing else was in it)",
       absent: "not there",
       not_managed: "left alone: not written by beepy",
       unreadable: "left alone: could not read it",
@@ -232,6 +234,7 @@ a browser uses an API key with beepy ask instead.
     dryRemoveActions: {
       remove: "would remove",
       deleted: "would remove (file deleted)",
+      folder: "would remove (nothing else is in it)",
       absent: "not there",
       not_managed: "would leave alone: not written by beepy",
       unreadable: "would leave alone: could not read it",
@@ -647,7 +650,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     /** A network reason (system code) in words, with the code: `address not found in DNS: ENOTFOUND`. */
     network: (reason: string) => {
       const words = networkWords(reason);
-      return words === null ? reason : `${words}: ${reason}`;
+      // A system code is added after the words; a library's own sentence is not (--json keeps it).
+      if (words === null) return reason;
+      return /^[A-Z][A-Z0-9_]*$/.test(reason) ? `${words}: ${reason}` : words;
     },
     unreachableHint: "Check your connection, then run",
     statusCommand: "beepy status",
@@ -779,7 +784,11 @@ function networkWords(reason: string): string | null {
     return "the connection was cut";
   if (reason === "ENETUNREACH" || reason === "EHOSTUNREACH" || reason === "ENETDOWN")
     return "no network route to the address";
-  if (reason.startsWith("UND_ERR_PRX")) return "the proxy could not open the connection";
+  const proxied = /^Proxy (?:response \(|answered )(\d{3})/.exec(reason)?.[1];
+  if (proxied === "407") return "the proxy asks for a sign-in (HTTP 407)";
+  if (proxied !== undefined) return `the proxy could not open the connection (HTTP ${proxied})`;
+  if (reason.startsWith("UND_ERR_PRX") || /proxy/i.test(reason))
+    return "the proxy could not open the connection";
   if (/^(CERT_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO|ERR_TLS_|ERR_SSL_|ERR_CERT)/.test(reason))
     return "the TLS certificate was not accepted";
   return null;

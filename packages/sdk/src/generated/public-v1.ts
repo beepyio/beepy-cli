@@ -19,7 +19,23 @@ export interface paths {
         put?: never;
         /**
          * Send a post
-         * @description With a `collapse_key`, an open post with the same key in the channel is updated in place (`outcome: updated`, `revision` + 1; sound only when the priority rose); an identical update changes nothing (`outcome: unchanged`). The same content from the same key within 60 s returns the first post (`outcome: duplicate`). `text/plain` (one-line sending): the first line is the title, the rest is the text; `channel_id`, `priority`, `event` and `collapse_key` may be given as query parameters (no content and no link in a URL). A key whose list is exactly one channel implies it; any other key must send `channel_id`. **Connect server key** (scope `connect:send`): `connection_id` is required and `channel_id` is not allowed. Caps: `title` ≤ 120, `body` ≤ 16 KB, `url` only on the app’s verified domains, `urgent` is delivered as `normal` unless the person allowed urgent posts (`priority_applied`). When the receiving side cannot take the post the response is `409 receiver_unavailable` with no numbers. The app’s own rate cap (a per-app override can be set by Beepy staff): 60 posts an hour per connection, then `429 limit_exceeded` with `limit_key: connect_posts_connection_hour`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused` with `surface: connect_sends`, `scope` and `Retry-After`. An API key whose workspace goes past its limit with overage while Beepy has overage switched off: `503 feature_paused` (`surface: overage`); retry with the same `Idempotency-Key`. **Test key:** the same checks and response with `dry_run: true`; nothing is delivered and no quota is used (`test_requests_day` instead).
+         * @description Door A of the ingest pipeline. With a `collapse_key`, an open post with the same key in the channel is
+         *     updated in place (`outcome: updated`, `revision` + 1; sound only when the priority rose); an identical update
+         *     changes nothing (`outcome: unchanged`). The same content from the same key within 60 s returns the first post
+         *     (`outcome: duplicate`).
+         *     `text/plain` (one-line sending): the first line is the title, the rest is the text; `channel_id`, `priority`,
+         *     `event` and `collapse_key` may be given as query parameters (no content and no link in a URL). A key whose list is exactly one channel implies it; any other key must send `channel_id`.
+         *     **Connect server key** (scope `connect:send`): `connection_id` is required and `channel_id` is not
+         *     allowed. Caps: `title` ≤ 120, `body` ≤ 16 KB, `url` only on the app’s verified domains, `urgent` is delivered as
+         *     `normal` unless the person allowed urgent posts (`priority_applied`). When the receiving side cannot take the
+         *     post the response is `409 receiver_unavailable` with no numbers. The app’s own rate cap (a per-app
+         *     override can be set by Beepy staff): 60 posts an hour per connection, then `429 limit_exceeded` with `limit_key:
+         *     connect_posts_connection_hour`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503
+         *     feature_paused` with `surface: connect_sends`, `scope` and `Retry-After`. An API key whose
+         *     workspace goes past its limit with overage while Beepy has overage switched off: `503 feature_paused`
+         *     (`surface: overage`); retry with the same `Idempotency-Key`.
+         *     **Test key:** the same checks and response with `dry_run: true`; nothing is delivered and no
+         *     quota is used (`test_requests_day` instead).
          */
         post: operations["createPost"];
         delete?: never;
@@ -103,7 +119,11 @@ export interface paths {
         };
         /**
          * Delivery report
-         * @description Counts for every caller that may read the post. The per-recipient rows need `posts:read`; with `own:read` alone `recipients` is empty (a CI key learns no member names — counts only). The words are `sent` and `confirmed`, never "delivered". A dry-run post (test key): `counts.recipients` and `counts.skipped` = the people it would have reached at send time, every other count `0`, `recipients` empty.
+         * @description Counts for every caller that may read the post. The per-recipient rows need `posts:read`; with `own:read`
+         *     alone `recipients` is empty (a CI key learns no member names — counts only).
+         *     The words are `sent` and `confirmed`, never "delivered".
+         *     A dry-run post (test key): `counts.recipients` and `counts.skipped` = the people it would have
+         *     reached at send time, every other count `0`, `recipients` empty.
          */
         get: operations["getPostDelivery"];
         put?: never;
@@ -129,7 +149,28 @@ export interface paths {
         put?: never;
         /**
          * Ask a question
-         * @description Creates a post plus an ask. 1–4 questions; a question has 2–4 options, or `allow_text` alone for a free-text question. The question cannot be changed afterwards (`collapse_key` is refused). Any recipient of the channel answers; the first answer wins. Not on Free (`plan_required`). The answer comes back three ways: `GET /v1/asks/{ask_id}/wait`, `GET /v1/asks/{ask_id}`, or the `ask.answered` webhook — to `callback_endpoint_id` when given (an endpoint registered in the web dashboard, never a free URL). **Connect server key:** `connection_id` required; needs the `ask` capability on the connection (`403 capability_off`). A person on Free can be asked by Connect apps (20 asks a day from all apps together). The answer carries no `answered_by`; the event goes to the app’s own endpoints. The app’s own caps (each with a per-app override set by Beepy staff): at most 5 open asks per connection (`403 limit_exceeded`, `limit_key: open_asks_per_connection`), 10 asks an hour per connection (`connect_asks_connection_hour`) and, while the app is in development, 50 asks a day (`connect_asks_dev_app_day`) — both `429 limit_exceeded` with `limit_key`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused` (`surface: connect_sends`, `scope`, `Retry-After`); overage switched off at the limit: `surface: overage`. **Test key:** the same checks and response with `dry_run: true`; nobody is asked — without `test_outcome` nobody answers and the ask expires at `expires_at`; with it Beepy answers as it says; no `ask.*` webhook. **`?wait=<seconds>` (1–20, API keys and test keys):** after the ask is created the call is held, like `GET /v1/asks/{ask_id}/wait`, until the ask is answered, canceled or expired, or `wait` seconds pass — one command asks and prints the answer. The status stays `201` (`200` on a replay, which waits again). Still pending → `status: pending`, `retry_after_s` and `Retry-After`; continue with `/wait`. Only a few calls are held at once: when none is free the response comes at once as `pending` with `retry_after_s` (never an error). Outside 1–20 whole seconds → `422 validation_failed` (`wait`, `invalid`); a Connect server key → `422` (`wait`, `not_allowed`: its answers come by webhook). Checked before the ask is created.
+         * @description Creates a post plus an ask. 1–4 questions; a question has 2–4 options, or `allow_text` alone for a
+         *     free-text question. The question cannot be changed afterwards (`collapse_key` is refused). Any recipient of the
+         *     channel answers; the first answer wins. Not on Free (`plan_required`).
+         *     The answer comes back three ways: `GET /v1/asks/{ask_id}/wait`, `GET /v1/asks/{ask_id}`, or the `ask.answered`
+         *     webhook — to `callback_endpoint_id` when given (an endpoint registered in the web dashboard, never a free URL).
+         *     **Connect server key:** `connection_id` required; needs the `ask` capability on the connection (`403
+         *     capability_off`). A person on Free can be asked by Connect apps (20 asks a day from all apps together). The answer carries no
+         *     `answered_by`; the event goes to the app’s own endpoints. The app’s own caps (each
+         *     with a per-app override set by Beepy staff): at most 5 open asks per connection (`403 limit_exceeded`,
+         *     `limit_key: open_asks_per_connection`), 10 asks an hour per connection (`connect_asks_connection_hour`) and, while
+         *     the app is in development, 50 asks a day (`connect_asks_dev_app_day`) — both `429 limit_exceeded` with
+         *     `limit_key`, `limit` and `Retry-After`. While Beepy has Connect sends switched off: `503 feature_paused`
+         *     (`surface: connect_sends`, `scope`, `Retry-After`); overage switched off at the limit: `surface: overage`.
+         *     **Test key:** the same checks and response with `dry_run: true`; nobody is asked — without `test_outcome`
+         *     nobody answers and the ask expires at `expires_at`; with it Beepy answers as it says; no `ask.*` webhook.
+         *     **`?wait=<seconds>` (1–20, API keys and test keys):** after the ask is created the call is held, like
+         *     `GET /v1/asks/{ask_id}/wait`, until the ask is answered, canceled or expired, or `wait` seconds pass — one
+         *     command asks and prints the answer. The status stays `201` (`200` on a replay, which waits again). Still
+         *     pending → `status: pending`, `retry_after_s` and `Retry-After`; continue with `/wait`. Only a few calls are
+         *     held at once: when none is free the response comes at once as `pending` with `retry_after_s` (never an error).
+         *     Outside 1–20 whole seconds → `422 validation_failed` (`wait`, `invalid`); a Connect server key →
+         *     `422` (`wait`, `not_allowed`: its answers come by webhook). Checked before the ask is created.
          */
         post: operations["createAsk"];
         delete?: never;
@@ -175,7 +216,11 @@ export interface paths {
         };
         /**
          * Wait for the answer (server-directed)
-         * @description While the ask is younger than the hold window (2 minutes; the plan may shorten it) the call is held up to 20 s and returns as soon as the ask is answered, expired or canceled. After the window every call returns at once with `status: pending` and `retry_after_s`. The numbers are configuration: a client only loops — call, and if `pending`, sleep `retry_after_s` and call again. When the wait capacity is full the gateway may return `429`/`503`; treat it as `pending` with a 5 s pause.
+         * @description Served by the `wait` function. While the ask is younger than the hold window (2 minutes; the plan may
+         *     shorten it) the call is held up to 20 s and returns as soon as the ask is answered, expired or canceled.
+         *     After the window every call returns at once with `status: pending` and `retry_after_s`. The numbers are
+         *     configuration: a client only loops — call, and if `pending`, sleep `retry_after_s` and call again.
+         *     When the wait capacity is full the gateway may return `429`/`503`; treat it as `pending` with a 5 s pause.
          */
         get: operations["waitForAsk"];
         put?: never;
@@ -306,7 +351,11 @@ export interface paths {
         put?: never;
         /**
          * Create a Connect link
-         * @description A one-time link for one person to approve. Device-grant shape. Show `url` as a button on a phone or as a QR code on a computer (draw the QR yourself from `url`), or e-mail it (`lifetime: long`). Show **`match_code`** next to it: Beepy shows the same code on the consent screen. Then poll `GET /v1/connect/links/{link_id}` (not faster than `retry_after_s`) or wait for the `connection.created` event. The same app + person + workspace + `external_ref` reuses the old connection. With a test key the link creates a test connection (≤ 25 per app).
+         * @description A one-time link for one person to approve. Device-grant shape. Show `url` as a button on a phone or as a QR code on a computer (draw the QR
+         *     yourself from `url`), or e-mail it (`lifetime: long`). Show **`match_code`** next to it: Beepy shows the same code
+         *     on the consent screen. Then poll `GET /v1/connect/links/{link_id}` (not faster than `retry_after_s`) or wait for
+         *     the `connection.created` event. The same app + person + workspace + `external_ref` reuses the old connection.
+         *     With a test key the link creates a test connection (≤ 25 per app).
          */
         post: operations["createConnectLink"];
         delete?: never;
@@ -434,7 +483,15 @@ export interface paths {
         put?: never;
         /**
          * Finish `beepy login`
-         * @description Trades the code of `beepy login` for an API key. The CLI’s listener received `code` (and the `state` it sent) — steps in the tag "Sign-in". It posts the code with its PKCE verifier and gets an ordinary **API key** (`origin: beepy_login`, a `custom` channel list of the consented channel — today the new channel the consent created) as `access_token` — shown once, stored by Beepy only as a hash. The key is listed and editable in the web dashboard like any key and ends when its maker leaves the workspace. Store it in the OS keychain, then call `getKey`. No `expires_in`, no `refresh_token`: the key lives until it is revoked (`beepy logout` → `revokeKey`, the key page in the web dashboard). A code works once and for 120 s; **a second use revokes the key it created** — if the response was lost, run `beepy login` again. Only the client "Beepy CLI" gets a key here; the MCP grants of this endpoint are described by the server metadata, not in this file. `Cache-Control: no-store`. Limit per client address (`oauth_token`).
+         * @description Trades the code of `beepy login` for an API key. The CLI’s listener received `code` (and the `state` it sent) — steps in the tag "Sign-in". It posts the code with its PKCE verifier and gets an
+         *     ordinary **API key** (`origin: beepy_login`, a `custom` channel list of the consented channel — today the new channel the consent created) as
+         *     `access_token` — shown once, stored by Beepy only as a hash. The key is listed and editable in the web dashboard like any key and ends when its
+         *     maker leaves the workspace. Store it in the
+         *     OS keychain, then call `getKey`. No `expires_in`, no `refresh_token`: the key lives until it is revoked
+         *     (`beepy logout` → `revokeKey`, the key page in the web dashboard). A code works once and for 120 s; **a
+         *     second use revokes the key it created** — if the response was lost, run `beepy login` again. Only the client "Beepy
+         *     CLI" gets a key here; the MCP grants of this endpoint are described by the server metadata, not in this file.
+         *     `Cache-Control: no-store`. Limit per client address (`oauth_token`).
          */
         post: operations["exchangeCliCode"];
         delete?: never;
@@ -456,7 +513,7 @@ export interface webhooks {
         put?: never;
         /**
          * The first device confirmed a post
-         * @description Sent once per post, at the first confirmation by any recipient device (later ones only change the delivery report).
+         * @description Sent once per post, at the first confirmation by any recipient device (later ones only change the delivery report). `post.delivered` of the delivery plan is this event: the words are `sent` / `confirmed`.
          */
         post: operations["onPostConfirmed"];
         delete?: never;
@@ -791,7 +848,12 @@ export interface components {
             file_name: string | null;
         };
         PostLinks: components["schemas"]["PostLink"][];
-        /** @description Optional: up to 5 labels, each 1–32 characters of `a-z 0-9. _ -` starting with a letter or digit. Trimmed, lower-cased and de-duplicated (order kept). **A tag that does not fit is dropped, never a reason to refuse the post**: it comes back in `ignored_tags` (`invalid`, `too_many`, or `channel_tag_cap` — a channel takes at most 200 distinct tags in 30 days). Only the first 20 elements are read. A single string is read as a list of one. */
+        /**
+         * @description Optional: up to 5 labels, each 1–32 characters of `a-z 0-9 . _ -` starting with a letter or digit. Trimmed,
+         *     lower-cased and de-duplicated (order kept). **A tag that does not fit is dropped, never a reason to refuse the post**: it
+         *     comes back in `ignored_tags` (`invalid`, `too_many`, or `channel_tag_cap` — a channel takes at most 200 distinct tags in
+         *     30 days). Only the first 20 elements are read. A single string is read as a list of one.
+         */
         PostTagsInput: string[];
         /** @description A tag that was dropped from the request. */
         IgnoredTag: {
@@ -1223,7 +1285,7 @@ export interface components {
              * @description `test` = answered by Beepy for a test key’s ask (`test_outcome`).
              * @enum {string}
              */
-            source?: "app" | "notification" | "panel" | "live_activity" | "test";
+            source?: "app" | "notification" | "panel" | "test";
         };
         /** @description Read-only, set by Beepy: where the ask’s escalation stands. A sender cannot ask for, shorten or force it; the channel’s owner setting is the only switch. */
         AskEscalation: {
