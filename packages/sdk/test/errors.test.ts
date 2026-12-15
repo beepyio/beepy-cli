@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "../src/index.js";
+
+const problem = (code: string, extra: Record<string, unknown> = {}) => ({
+  type: `https://docs.beepy.io/errors/${code}`,
+  title: "Something went wrong",
+  status: 429,
+  code,
+  ...extra,
+});
+
+describe("BeepyApiError", () => {
+  it("carries the problem code, the request ID and Retry-After", () => {
+    const response = new Response(null, {
+      status: 429,
+      headers: { "X-Request-Id": "req-1", "Retry-After": "4" },
+    });
+    const error = toBeepyApiError(response, problem("rate_limited"));
+    expect(error).toBeInstanceOf(BeepyApiError);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("BeepyApiError");
+    expect(error.status).toBe(429);
+    expect(error.code).toBe("rate_limited");
+    expect(error.message).toBe("rate_limited");
+    expect(error.requestId).toBe("req-1");
+    expect(error.retryAfterS).toBe(4);
+  });
+
+  it("falls back to the problem's own fields without headers", () => {
+    const error = toBeepyApiError(
+      new Response(null, { status: 503 }),
+      problem("service_unavailable", { request_id: "req-2", retry_after_s: 3 }),
+    );
+    expect(error.requestId).toBe("req-2");
+    expect(error.retryAfterS).toBe(3);
+  });
+
+  it("names a bare HTTP status when the body is not a problem", () => {
+    const error = toBeepyApiError(new Response(null, { status: 502 }), "Bad gateway");
+    expect(error.problem).toBeNull();
+    expect(error.code).toBe("http_502");
+    expect(error.requestId).toBeNull();
+    expect(error.retryAfterS).toBeNull();
+  });
+});
+
+describe("networkReason", () => {
+  it("prefers the system error code, then timeout, then the message", () => {
+    const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    expect(networkReason(refused)).toBe("ECONNREFUSED");
+    expect(networkReason(new DOMException("late", "TimeoutError"))).toBe("timeout");
+    expect(networkReason(new Error("socket hang up"))).toBe("socket hang up");
+    expect(networkReason("odd")).toBe("odd");
+    const error = new BeepyNetworkError("https://api.beepy.io", "ENOTFOUND");
+    expect(error.name).toBe("BeepyNetworkError");
+    expect(error.url).toBe("https://api.beepy.io");
+    expect(error.reason).toBe("ENOTFOUND");
+  });
+});

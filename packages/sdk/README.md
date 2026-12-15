@@ -1,8 +1,8 @@
 # @beepyio/sdk
 
-Typed TypeScript client for the [Beepy](https://beepy.io) public API: send posts, ask questions and report runs. Posts and asks
-reach you and your team in the Beepy mobile app. It is generated from the published OpenAPI document, so every path, request and
-response is typed.
+TypeScript SDK for the [Beepy](https://beepy.io) public API: send posts, ask questions and report runs. Posts and asks
+reach you and your team in the Beepy mobile app. Resource methods with idempotency keys, retries and
+waiting for a response, on a client generated from the published OpenAPI document, so every path, request and response is typed.
 
 - **Runs on the server:** Node.js 22.12+, Bun, Deno and edge runtimes (anything with `fetch`). Never use it in a browser: the API
   allows no cross-origin calls, and an API key in a web page is a leaked key.
@@ -21,25 +21,29 @@ npm install @beepyio/sdk
 ## Send a post
 
 ```ts
-import { createBeepyClient } from "@beepyio/sdk";
+import { createBeepy } from "@beepyio/sdk";
 
-const beepy = createBeepyClient({ apiKey: process.env.BEEPY_API_KEY ?? "" });
+const beepy = createBeepy({ apiKey: process.env.BEEPY_API_KEY ?? "" });
 
-const { data, error } = await beepy.POST("/v1/posts", {
-  body: { title: "Deploy finished", text: "api v2.4.1 is live" },
-  params: { header: { "Idempotency-Key": crypto.randomUUID() } },
+const { data: post } = await beepy.posts.create({
+  title: "Deploy finished",
+  text: "api v2.4.1 is live",
 });
-if (error) throw new Error(`${error.title} (${error.code})`);
-console.log(data.id);
+console.log(post.id);
 ```
 
-Leave out `channel_id` when the key reaches one channel only; otherwise pass the channel's ID (`GET /v1/channels` lists them).
+Leave out `channel_id` when the key reaches one channel only; otherwise pass the channel's ID (`beepy.channels.list()` lists
+them).
 
-## Ask and wait for the answer
+Every create call sends an `Idempotency-Key`: a new `crypto.randomUUID()`, or your own with
+`beepy.posts.create(post, { idempotencyKey })`. The same key on a second call returns the stored answer of the first, so
+nothing is made twice; `replayed` says when that happened.
+
+## Ask and wait for the response
 
 ```ts
-const { data: ask, error } = await beepy.POST("/v1/asks", {
-  body: {
+const { ask, end } = await beepy.asks.createAndWait(
+  {
     title: "Ship v2.4.1 to production?",
     kind: "deploy",
     expires_in: 600,
@@ -55,45 +59,82 @@ const { data: ask, error } = await beepy.POST("/v1/asks", {
       },
     ],
   },
-  params: { header: { "Idempotency-Key": crypto.randomUUID() } },
-});
-if (error) throw new Error(`${error.title} (${error.code})`);
+  { timeoutMs: 10 * 60_000 },
+);
 
-// The wait call is held open by the server and returns as soon as the ask is answered, expired or canceled.
-// While the ask is still pending, wait `retry_after_s` seconds and call again.
-for (;;) {
-  const { data, error } = await beepy.GET("/v1/asks/{ask_id}/wait", {
-    params: { path: { ask_id: ask.id } },
-  });
-  if (error) throw new Error(`${error.title} (${error.code})`);
-  if (data.status !== "pending") {
-    console.log(data.status, data.answer?.answers["confirm"]?.options); // answered [ 'approve' ]
-    break;
-  }
-  await new Promise((resolve) => setTimeout(resolve, (data.retry_after_s ?? 5) * 1000));
+if (end === "answered" && ask.answer?.answers["confirm"]?.options.includes("approve")) {
+  // deploy
 }
 ```
+
+`end` is `answered`, `expired` or `cancelled` (the ask's own end), `open` (your `timeoutMs` passed and the ask is still open in
+Beepy) or `aborted` (your `signal` fired). The wait is paced by the server: Beepy holds each call while the ask is young, then
+says when to call again. For an ask you already have, call `beepy.asks.waitForAnswer(askOrId, { timeoutMs, signal })`;
+`onProgress(leftMs)` is called once a minute while it waits.
 
 ## Test keys
 
 With a test key (`bpy_test_…`) every request is checked as with a live key, but nothing is delivered and nobody is asked. An ask
-made with a test key is answered by Beepy: by default with each question's recommended option. To test the other way, set
+made with a test key is responded to by Beepy: by default with each question's recommended option. To test the other way, set
 `test_outcome` on the ask, such as `{ status: "answered", answers: { confirm: { options: ["deny"] } } }` or
 `{ status: "expired" }`.
 
-## Errors
+## Errors and retries
 
-Every call returns `{ data, error, response }` and never throws for an HTTP error: exactly one of `data` and `error` is set. An
-`error` is the API's problem response (`code`, `title`, `status`, and more fields per code); `response` is the raw `Response`
-(status, headers such as `Retry-After`). A network failure throws, as `fetch` does.
+A call that fails throws:
 
-On `429` or `503`, wait for `Retry-After` and send the same request again with the same `Idempotency-Key`: Beepy creates the post
-or the ask once.
+- `BeepyApiError`: the API answered with an error. `code` is the stable error code (`validation_failed`, `rate_limited` …),
+  `status` the HTTP status, `problem` the whole problem response, `requestId` the ID to quote to support, `retryAfterS` the
+  wait the API asked for.
+- `BeepyNetworkError`: no answer at all (`reason` is `ECONNREFUSED`, `ENOTFOUND`, `timeout` …).
+
+```ts
+import { BeepyApiError } from "@beepyio/sdk";
+
+try {
+  await beepy.posts.create({ title: "Deploy finished" });
+} catch (error) {
+  if (error instanceof BeepyApiError && error.code === "validation_failed") {
+    console.error(error.problem);
+  } else {
+    throw error;
+  }
+}
+```
+
+Calls are tried up to 3 times, with the same idempotency key on every try, when another try can help: a network error, a
+`5xx` (not `503 feature_paused`), `429 rate_limited` and `409 idempotency_in_progress`. `Retry-After` is honoured; a wait over
+10 seconds is not waited for and the error is thrown. A quota (`limit_exceeded`) and other `4xx` are thrown at once. Set
+`maxTries: 1` to turn retries off, and `onRetry` to hear about each one.
 
 ## Reference
 
+`createBeepy(options)`:
+
+| Option      | Default                |                                                      |
+| ----------- | ---------------------- | ---------------------------------------------------- |
+| `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token |
+| `baseUrl`   | `https://api.beepy.io` |                                                      |
+| `userAgent` | —                      | your product token, put in front of the SDK's        |
+| `timeoutMs` | `15000`                | time limit of one call                               |
+| `maxTries`  | `3`                    | tries of one call in all                             |
+| `onRetry`   | —                      | `(error, waitS, nextTry) => void`                    |
+| `fetch`     | global `fetch`         | your own (tests, proxies)                            |
+
+| Resource         | Methods                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `beepy.key`      | `get()`, `revoke()`                                                                                                                 |
+| `beepy.posts`    | `create(post, { idempotencyKey? })`, `resolve(postId, { idempotencyKey? })`                                                         |
+| `beepy.channels` | `list(cursor?)`                                                                                                                     |
+| `beepy.asks`     | `create(ask, { idempotencyKey? })`, `get(askId)`, `wait(askId)`, `waitForAnswer(askOrId, options?)`, `createAndWait(ask, options?)` |
+| `beepy.runs`     | `start(run, { idempotencyKey? })`, `heartbeat(runId)`, `end(runId, end, { idempotencyKey? })`                                       |
+
+Every method takes a `signal` in its options. Writes return `{ data, replayed }`; reads return the object. For any other
+operation, `beepy.client` is the typed HTTP client underneath (`createBeepyClient` makes one on its own):
+`beepy.client.GET("/v1/posts/{post_id}", { params: { path: { post_id } } })` returns `{ data, error, response }` and does not
+throw for an HTTP error.
+
 - [API reference](https://docs.beepy.io/api): every path, field and error code.
-- `createBeepyClient({ apiKey, baseUrl?, userAgent?, fetch? })`: `fetch` lets you pass your own (tests, proxies).
 - Keep the API key in a secret store or an environment variable, never in code.
 
 ## Help and license

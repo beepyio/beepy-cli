@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery LTD
+import type { Problem } from "./generated/public-v1.js";
+
+/** The API answered with an error: a problem response (RFC 9457) or, rarely, a bare HTTP status. */
+export class BeepyApiError extends Error {
+  /** HTTP status of the answer. */
+  readonly status: number;
+  /** The problem body when the API sent one; its fields depend on `code`. */
+  readonly problem: Problem | null;
+  /** `X-Request-Id` of the answer (or `request_id` of the problem): quote it when you contact support. */
+  readonly requestId: string | null;
+  /** Seconds the API asked to wait (`Retry-After`, or `retry_after_s` in the problem); null when it did not say. */
+  readonly retryAfterS: number | null;
+
+  constructor(
+    status: number,
+    problem: Problem | null,
+    requestId: string | null,
+    retryAfterS: number | null = null,
+  ) {
+    super(problem?.code ?? `http_${String(status)}`);
+    this.name = "BeepyApiError";
+    this.status = status;
+    this.problem = problem;
+    this.requestId = requestId;
+    this.retryAfterS = retryAfterS;
+  }
+
+  /** The stable error code of the API (`validation_failed`, `rate_limited` …), or `http_<status>` without a problem body. */
+  get code(): string {
+    return this.problem?.code ?? `http_${String(this.status)}`;
+  }
+}
+
+/** The request never got an HTTP answer: DNS, refused connection, TLS, timeout. */
+export class BeepyNetworkError extends Error {
+  /** The address called (its origin). */
+  readonly url: string;
+  /** A short reason: a system error code (`ECONNREFUSED`, `ENOTFOUND` …), `timeout`, or the message. */
+  readonly reason: string;
+
+  constructor(url: string, reason: string) {
+    super(reason);
+    this.name = "BeepyNetworkError";
+    this.url = url;
+    this.reason = reason;
+  }
+}
+
+function isProblem(body: unknown): body is Problem {
+  if (typeof body !== "object" || body === null) return false;
+  const p = body as Record<string, unknown>;
+  return typeof p.code === "string" && typeof p.title === "string";
+}
+
+/** Turns a non-2xx answer into a {@link BeepyApiError}; `body` is the parsed JSON (or text) of the answer. */
+export function toBeepyApiError(response: Response, body: unknown): BeepyApiError {
+  const problem = isProblem(body) ? body : null;
+  const requestId = response.headers.get("X-Request-Id") ?? problem?.request_id ?? null;
+  const header = Number(response.headers.get("Retry-After") ?? "");
+  const retryAfterS =
+    response.headers.has("Retry-After") && Number.isInteger(header) && header >= 0
+      ? header
+      : (problem?.retry_after_s ?? null);
+  return new BeepyApiError(response.status, problem, requestId, retryAfterS);
+}
+
+/** A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND …), `timeout`, or the message. */
+export function networkReason(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
+    const cause = (error as Error & { cause?: unknown }).cause;
+    if (typeof cause === "object" && cause !== null && "code" in cause) return String(cause.code);
+    return error.message;
+  }
+  return String(error);
+}
