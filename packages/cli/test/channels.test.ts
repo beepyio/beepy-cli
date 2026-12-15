@@ -208,7 +208,7 @@ describe("which channel send uses", () => {
     await setLocalChannel(rt, API, "acme", { id: gone, name: "Old" });
     const io = recordingIo();
     expect(await run(["send", "Hi"], io, rt)).toBe(1);
-    expect(io.stderr()).toContain("#Old is not reached by this key any more.");
+    expect(io.stderr()).toContain("#Old is not reached by this key anymore.");
     expect(io.stderr()).toContain("Pick another: beepy channels default <name>, or --clear it.");
     expect(sent).toEqual([]);
 
@@ -219,12 +219,12 @@ describe("which channel send uses", () => {
     expect(sent).toEqual([{ title: "Hi", channel_id: gone }]);
   });
 
-  it("refuses a key that reaches no channel any more", async () => {
+  it("refuses a key that reaches no channel anymore", async () => {
     const empty = keyInfo({ reached_channels: [], reached_count: 0 });
     const { rt } = await signedIn(empty);
     const io = recordingIo();
     expect(await run(["send", "Hi"], io, rt)).toBe(1);
-    expect(io.stderr()).toContain("This key reaches no channel any more.");
+    expect(io.stderr()).toContain("This key reaches no channel anymore.");
     expect(io.stderr()).toContain(
       "Choose channels in the web dashboard, or run beepy login again.",
     );
