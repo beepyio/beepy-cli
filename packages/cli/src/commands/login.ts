@@ -377,8 +377,8 @@ async function loginInBrowser(
         selectAccount: hasProfiles,
       }),
     pages: {
-      done: browserPage(t.page.doneTitle, t.page.doneText),
-      failed: browserPage(t.page.failedTitle, t.page.failedText),
+      done: browserPage("done", t.page.doneTitle, t.page.doneText),
+      failed: browserPage("failed", t.page.failedTitle, t.page.failedText),
     },
   });
   try {

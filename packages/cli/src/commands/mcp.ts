@@ -89,8 +89,8 @@ async function mcp(rt: Runtime, out: Output, scope: Scope, opts: McpOptions): Pr
     profile,
     browser: opts.browser,
     pages: {
-      done: browserPage(t.page.doneTitle, t.page.doneText),
-      failed: browserPage(t.page.failedTitle, t.page.failedText),
+      done: browserPage("done", t.page.doneTitle, t.page.doneText),
+      failed: browserPage("failed", t.page.failedTitle, t.page.failedText),
     },
     write: (line) => {
       out.io.out(line);
