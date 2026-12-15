@@ -12,3 +12,4 @@ coverage/
 packages/*/LICENSE
 /release/
 /test-build/
+packages/cli/README.md

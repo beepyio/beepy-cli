@@ -16,8 +16,10 @@ Beepy sends posts and asks to you and your team in the Beepy mobile app. It is n
 - [Dry run](#dry-run)
 - [JSON output](#json-output)
 - [Environment](#environment)
-- [Colours](#colours)
+- [Colors](#colors)
 - [Exit codes](#exit-codes)
+- [Update](#update)
+- [Uninstall](#uninstall)
 - [Privacy](#privacy)
 
 ## Words used here
@@ -36,7 +38,7 @@ Beepy sends posts and asks to you and your team in the Beepy mobile app. It is n
 
 ## Install
 
-Install methods become available with the first release.
+The package is `@beepyio/cli`. The npm package named `beepy` belongs to someone else: do not install it.
 
 | Method                             | Command                                        | Needs          |
 | ---------------------------------- | ---------------------------------------------- | -------------- |
@@ -55,7 +57,7 @@ To read the script first: download it, read it, then run it.
 
 Programs are built for macOS (Apple silicon, Intel) and Linux (x64, arm64, glibc). On Alpine and other musl systems, and on Windows, use npm.
 
-Every release ships SHA-256 checksums. The npm packages are published from GitHub Actions with [provenance](https://docs.npmjs.com/generating-provenance-statements).
+Every release ships SHA-256 checksums (`SHA256SUMS` on the GitHub release).
 
 ## Signing in
 
@@ -144,18 +146,18 @@ Every other profile keeps its key.
 ## Channels
 
 - `beepy channels` lists the channels the key in use reaches.
-- `beepy channels default <name or id>` keeps a default channel for the profile, on this computer only. The key itself does not change.
+- `beepy channels default <channel>` keeps a default channel for the profile, on this computer only. The key itself does not change.
 - `beepy channels default` shows the default in use; `beepy channels default --clear` forgets it.
 
 Which channel `send`, `ask` and `run` use, first match wins:
 
-1. `--channel <name or id>`
+1. `--channel <channel>`
 2. `BEEPY_CHANNEL`
 3. the profile's default on this computer
 4. the key's own default channel (set in the web dashboard or at sign-in)
 5. the key's only channel, when it reaches exactly one
 
-If none applies, the command stops with exit code 64 and asks for `--channel`. Two channels with the same name: pass the id. With `BEEPY_API_KEY` there is no profile, so use `BEEPY_CHANNEL` instead of `beepy channels default`.
+If none applies, the command stops with exit code 64 and asks for `--channel`. Two channels with the same name: pass the ID. With `BEEPY_API_KEY` there is no profile, so use `BEEPY_CHANNEL` instead of `beepy channels default`.
 
 ## Sending a post
 
@@ -175,11 +177,11 @@ beepy send "Build failed" --body @build.log --body-type log
 
 | Option                    | Use                                                                                                              |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--channel <name or id>`  | The channel (see [Channels](#channels))                                                                          |
+| `--channel <channel>`     | The channel (see [Channels](#channels))                                                                          |
 | `--priority <level>`      | How the push arrives: `low` (silent), `normal`, `urgent`                                                         |
-| `--tone <tone>`           | What the post means, shown as an icon and a colour: `neutral`, `info`, `success`, `warning`, `error`             |
+| `--tone <tone>`           | What the post means, shown as an icon and a color: `neutral`, `info`, `success`, `warning`, `error`              |
 | `--tag <tag>`             | A label; repeat for more, up to 5 (more exits 64 before anything is sent)                                        |
-| `--url <https url>`       | The link the post opens (https only)                                                                             |
+| `--url <url>`             | The link the post opens (https only)                                                                             |
 | `--event <label>`         | A free label for the kind of event, such as `deploy.finished`                                                    |
 | `--collapse-key <key>`    | Update the open post with this key instead of sending a new one                                                  |
 | `--expires-in <duration>` | How long the push may still be delivered: `90s`, `30m`, `4h`, `7d`                                               |
@@ -188,7 +190,7 @@ beepy send "Build failed" --body @build.log --body-type log
 | `--idempotency-key <key>` | Your own key, so a repeated run does not send twice (kept 24 hours)                                              |
 | `--dry-run`               | See [Dry run](#dry-run)                                                                                          |
 
-**Result.** `beepy send` prints where the post went and its id. `beepy resolve <post id>` marks that post as resolved. With `--json`, both print the API's answer as it is.
+**Result.** `beepy send` prints where the post went and its ID. `beepy resolve <post-id>` marks that post as resolved. With `--json`, both print the API's response as it is.
 
 **No double sends.**
 
@@ -207,7 +209,7 @@ beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
 git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait
 ```
 
-`beepy ask` sends one question to the Beepy mobile app. The question is always the first argument; text under it is the second. `--body` adds more text (`-` for stdin, `@file`, or the value). stdin is read only for `--body -`, never to find a missing question.
+`beepy ask` sends one question to the Beepy mobile app. The question is always the first argument; text under it is the second. `--body` adds more text (`-` for stdin, `@file`, or the value); it counts toward the 1,000 characters of the text. stdin is read only for `--body -`, never to find a missing question.
 
 ### Kinds of answer
 
@@ -221,7 +223,7 @@ An ask takes exactly one of these:
 
 ### Waiting
 
-- **Without `--wait`:** the CLI prints the ask id and exits. It does not return the answer.
+- **Without `--wait`:** the CLI prints the ask ID and exits. It does not return the answer.
 - **With `--wait`:** the CLI waits for the answer, 10 minutes by default. Set another time with `--wait=30m` (1 second to 7 days). Write the value with `=`, or put `--wait` after the question.
 - In a terminal the CLI shows the time left. In CI it prints one line at the start and one line a minute, so a quiet job is not stopped for silence.
 - Ctrl-C stops waiting (exit code 130). The ask stays open in Beepy.
@@ -229,17 +231,17 @@ An ask takes exactly one of these:
 
 ### Reading the answer
 
-| Ask                                | stdout with `--wait`                         | Exit code                                          |
-| ---------------------------------- | -------------------------------------------- | -------------------------------------------------- |
-| `--confirm`                        | a result line                                | 0 on Approve, 5 on Deny                            |
-| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                    |
-| any                                |                                              | 2 expired · 3 cancelled · 4 wait ended, still open |
+| Ask                                | stdout with `--wait`                         | Exit code                                         |
+| ---------------------------------- | -------------------------------------------- | ------------------------------------------------- |
+| `--confirm`                        | a result line                                | 0 on Approve, 5 on Deny                           |
+| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                   |
+| any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
 
 All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the answer. With `--json`, stdout holds the ask as the API sent it last, answer included.
 
 ### Other options
 
-`--kind` (what the ask is about: `deploy`, `delete`, `spend`, `access`, `other`), `--ref <id>` (your own id, sent back with the ask), `--channel`, `--priority`, `--tone`, `--tag`, `--url`, `--idempotency-key` and `--dry-run` work as in [Sending a post](#sending-a-post). Running again with the same `--idempotency-key` does not send a second ask.
+`--kind` (what the ask is about: one short word of `a-z 0-9 _`, up to 32, such as `deploy`, `delete`, `spend` or `access`; default `other`), `--ref <id>` (your own ID, sent back with the ask), `--channel`, `--priority`, `--tone`, `--tag`, `--url`, `--idempotency-key` and `--dry-run` work as in [Sending a post](#sending-a-post). Running again with the same `--idempotency-key` does not send a second ask.
 
 ### Test keys and plans
 
@@ -254,22 +256,22 @@ beepy run --title "Nightly backup" --tail 20 -- ./backup.sh
 beepy run --channel Deploys -- terraform apply -auto-approve
 ```
 
-`beepy run -- <command> [args…]` posts a card when the command starts, runs the command, and ends the card with **succeeded**, **failed** or **cancelled**.
+`beepy run -- <command> [args…]` posts a card when the command starts, runs the command, and ends the card with **succeeded**, **failed** or **canceled**.
 
 **Exit code.** `beepy run` always exits with the command's own exit code. If the command cannot start, the code is 127 (not found) or 126 (not runnable), as in a shell.
 
 **A Beepy problem never breaks your command.** Not signed in, API not reachable, key refused: the CLI prints one warning and runs the command anyway. `--strict` makes a command that succeeded exit 1 in that case.
 
-**Output.** The command's input and output are left untouched. beepy's own lines go to stderr and start with `beepy`.
+**Output.** The command's input and output are left untouched. beepy's own lines go to stderr and start with a symbol: `›` when the command starts, `✓` when it succeeded, `✗` when it failed, `!` for a warning (`>`, `+`, `x`, `!` where the terminal cannot show them).
 
 **What is sent.**
 
-- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without colour codes and with the key in use masked. Logs can hold secrets: use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colours.
+- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes and with the key in use masked. Logs can hold secrets: use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
 - The card's title: the program and up to two plain subcommand words (`npm run deploy`, `terraform apply`). Options and values are never used, because they often hold tokens. `--title` sets your own title.
 
-**Signals.** Ctrl-C and `SIGTERM` reach the command. A command stopped that way ends the card as cancelled, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale after a while without news. During a long command the CLI updates the card every 5 minutes to keep it alive.
+**Signals.** Ctrl-C and `SIGTERM` reach the command. A command stopped that way ends the card as canceled, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale after a while without news. During a long command the CLI updates the card every 5 minutes to keep it alive.
 
-**Options.** `--channel`, `--priority` and `--url` work as in `send`. `--run-key <key>` names the run: a run that is still running with the same key is continued instead of starting a second card. By default every call gets its own key.
+**Options.** `--channel`, `--priority` and `--url` work as in `send`. `--run-key <key>` names the run (1 to 128 of `A-Z a-z 0-9 . _ : / -`, not shaped like a UUID): a run that is still running with the same key is continued instead of starting a second card. By default every call gets its own key.
 
 **JSON.** With `--json`, beepy prints one JSON object per event on stderr (`started`, then `finished`, `failed` or `cancelled`) and leaves stdout to the command.
 
@@ -332,8 +334,8 @@ A dry run cannot check what only the server knows: which channels the key reache
 
 `--json` works on every command.
 
-- stdout holds exactly one JSON object, without colour or progress lines.
-- For `send`, `ask` and `resolve` it is the API's answer as it is.
+- stdout holds exactly one JSON object, without color or progress lines.
+- For `send`, `ask` and `resolve` it is the API's response as it is.
 - An error is also one JSON object on stdout, with at least `code` and `title`, for example `{"code":"not_signed_in","title":"Not signed in."}`. The exit code tells success from failure.
 - `beepy run --json` is the exception: its events go to stderr, one JSON object per line, and stdout belongs to the wrapped command.
 - A usage error is a JSON object too, with exit code 64 and no help: an unknown command (`unknown_command`), an unknown option (`unknown_option`), an option without its value (`option_value_missing`), a value the option does not take (`option_value_invalid`), a missing argument (`argument_missing`), too many arguments (`too_many_arguments`). For example `{"code":"unknown_option","title":"Unknown option: --bogus. See beepy <command> --help."}`. Without `--json`, the error and the command's help go to stderr.
@@ -346,26 +348,26 @@ A dry run cannot check what only the server knows: which channels the key reache
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `BEEPY_API_KEY`         | API key to use; wins over a stored key and every profile                                                              |
 | `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                      |
-| `BEEPY_CHANNEL`         | Channel (name or id) for `send`, `ask` and `run`; `--channel` wins                                                    |
+| `BEEPY_CHANNEL`         | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins                                                    |
 | `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                      |
 | `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                      |
 | `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows) |
-| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colours read badly                                                |
+| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                 |
 | `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                 |
-| `NO_COLOR`              | No colour at all ([no-color.org](https://no-color.org))                                                               |
-| `FORCE_COLOR`           | Colour even when the output is not a terminal                                                                         |
+| `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                |
+| `FORCE_COLOR`           | Color even when the output is not a terminal                                                                          |
 | `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                |
 
-## Colours
+## Colors
 
-Colours follow your terminal's background, so they stay readable on dark and light themes. The CLI finds the background in this order:
+Colors follow your terminal's background, so they stay readable on dark and light themes. The CLI finds the background in this order:
 
 1. `BEEPY_THEME` (`dark` or `light`).
-2. It asks the terminal for its background colour. Only in an interactive terminal on this computer: not over SSH, not in CI, not on Windows. An answer within 45 ms counts; nothing shows on screen.
+2. It asks the terminal for its background color. Only in an interactive terminal on this computer: not over SSH, not in CI, not on Windows. An answer within 45 ms counts; nothing shows on screen.
 3. `COLORFGBG`.
-4. None of these: colours that read on both backgrounds.
+4. None of these: colors that read on both backgrounds.
 
-No colour at all: `--json`, `--no-color`, `NO_COLOR`, and output that is not a terminal (unless `FORCE_COLOR` is set).
+No color at all: `--json`, `--no-color`, `NO_COLOR`, and output that is not a terminal (unless `FORCE_COLOR` is set).
 
 ## Exit codes
 
@@ -376,7 +378,7 @@ Exit codes are stable: a code never changes its meaning.
 | 0    | Done. For `ask --confirm --wait`: approved                              |
 | 1    | Error: not signed in, key refused, API not reachable, post not found …  |
 | 2    | `ask --wait`: the ask expired without an answer                         |
-| 3    | `ask --wait`: the ask was cancelled                                     |
+| 3    | `ask --wait`: the ask was canceled                                      |
 | 4    | `ask --wait`: the wait ended and the ask is still open                  |
 | 5    | `ask --confirm --wait`: denied                                          |
 | 64   | Usage error: unknown option, invalid value, no title, no channel chosen |
@@ -385,9 +387,28 @@ Exit codes are stable: a code never changes its meaning.
 
 `beepy run` is the exception: it exits with the wrapped command's own code. It exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
 
+## Update
+
+| Installed with      | Update                                        |
+| ------------------- | --------------------------------------------- |
+| npm                 | `npm install -g @beepyio/cli@latest`          |
+| Homebrew            | `brew upgrade beepy`                          |
+| Single-file program | run the install script again (`curl … \| sh`) |
+
+At most once a day, in an interactive terminal, the CLI says when a newer version is out, with the command for the way you installed it (see [Privacy](#privacy)).
+
+## Uninstall
+
+1. `beepy logout --all` revokes the keys `beepy login` made and removes them. Do this first: removing the program leaves the keys working.
+2. Remove the program: `npm uninstall -g @beepyio/cli`, `brew uninstall beepy`, or delete the `beepy` file the install script put in `~/.local/bin` (or `BEEPY_INSTALL_DIR`).
+3. What stays behind, to remove by hand if you want:
+   - the settings folder: `~/.config/beepy` (`$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows; or `BEEPY_CONFIG_DIR`);
+   - entries named `beepy-cli` in the OS keychain (macOS Keychain, Secret Service, Windows Credential Manager), including the connections of `beepy mcp`; revoke those in the web dashboard;
+   - the files `beepy agent setup` wrote: `beepy agent status` lists them.
+
 ## Privacy
 
 - The CLI sends no telemetry.
-- It talks only to the Beepy API.
+- It talks only to the Beepy API, to the Beepy MCP server (`mcp.beepy.io`) when you run `beepy mcp`, and to the web dashboard in your browser when you sign in with `beepy login`.
 - At most once a day, in an interactive terminal, it checks for a newer version by reading this repository's public release list on GitHub. Beepy does not see that request. When there is a newer version, the CLI prints one line with the update command for the way you installed it.
 - Turn the check off with `BEEPY_NO_UPDATE_CHECK=1`. It is always off in CI and with `--json`.

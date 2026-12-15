@@ -5,12 +5,20 @@
   "keywords": [
     "beepy",
     "notifications",
-    "push",
     "sdk",
-    "openapi"
+    "typescript",
+    "api-client",
+    "openapi",
+    "approval",
+    "human-in-the-loop",
+    "mcp",
+    "ai-agents",
+    "devops",
+    "notify"
   ],
   "license": "MIT",
   "author": "Joystery LTD",
+  "homepage": "https://docs.beepy.io/api",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/beepyio/beepy-cli.git",

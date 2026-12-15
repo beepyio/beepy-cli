@@ -261,8 +261,7 @@ describe("beepy login", () => {
     ).toBe(64);
     const old = recordingIo();
     expect(await run(["login", "--channel", "ops"], old, fakeRuntime().rt)).toBe(64);
-    expect(old.stderr()).toContain("error: unknown option '--channel'");
-    expect(old.stderr()).toContain("--new-channel <name>");
+    expect(old.stderr()).toBe("✗ Unknown option: --channel.\n  See beepy login --help.\n");
   });
 });
 

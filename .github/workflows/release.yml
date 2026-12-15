@@ -244,7 +244,10 @@ jobs:
         env:
           VERSION: ${{ needs.npm.outputs.version }}
         run: |
-          case "$VERSION" in *-*) tag=next ;; *) tag=latest ;; esac
+          case "$VERSION" in
+            *-*) echo "::error::v$VERSION is a pre-release version; releases are plain X.Y.Z on latest" >&2; exit 1 ;;
+          esac
+          tag=latest
           npm publish packed/beepyio-sdk-*.tgz --dry-run --tag "$tag" --access public
           npm publish packed/beepyio-cli-*.tgz --dry-run --tag "$tag" --access public
           {

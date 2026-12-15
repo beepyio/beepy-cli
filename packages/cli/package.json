@@ -8,10 +8,17 @@
     "notifications",
     "push",
     "ci",
-    "approval"
+    "approval",
+    "mcp",
+    "ai-agents",
+    "human-in-the-loop",
+    "devops",
+    "terminal",
+    "notify"
   ],
   "license": "MIT",
   "author": "Joystery LTD",
+  "homepage": "https://docs.beepy.io/cli",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/beepyio/beepy-cli.git",
@@ -36,8 +43,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "prepack": "node ../../scripts/pack-license.ts add",
-    "postpack": "node ../../scripts/pack-license.ts remove"
+    "prepack": "node ../../scripts/pack-license.ts add readme",
+    "postpack": "node ../../scripts/pack-license.ts remove readme"
   },
   "dependencies": {
     "@beepyio/sdk": "0.0.0",

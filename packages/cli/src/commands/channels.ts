@@ -223,7 +223,7 @@ export const registerChannels: RegisterCommand = (program, ctx) => {
   channels
     .command("default")
     .description(t.defaultCommand)
-    .argument("[name or id]", t.defaultArg)
+    .argument("[channel]", t.defaultArg)
     .option("--clear", t.clear)
     .action(async (value: string | undefined, opts: { clear?: boolean }, cmd: Command) => {
       await runAction(ctx, cmd, (out, scope) =>

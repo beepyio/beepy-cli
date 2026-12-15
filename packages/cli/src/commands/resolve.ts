@@ -66,7 +66,7 @@ export const registerResolve: RegisterCommand = (program, ctx) => {
   program
     .command("resolve")
     .description(messages.commands.resolve)
-    .argument("<post id>", t.args.post)
+    .argument("<post-id>", t.args.post)
     .option("--dry-run", messages.dryRun.option)
     .action(async (postId: string, _opts: unknown, cmd: Command) => {
       await runAction(ctx, cmd, (out, scope) =>

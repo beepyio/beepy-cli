@@ -1,15 +1,15 @@
 # Contributing
 
 Thanks for helping to improve the Beepy CLI and the TypeScript client for the Beepy API (`@beepyio/sdk`). It is not a push SDK
-for your own app. The project is in development: the first release is not out yet, and larger changes are easier to agree on in
-an issue before a pull request.
+for your own app. Larger changes are easier to agree on in an issue before a pull request.
 
 By contributing you agree that your contribution is licensed under the [MIT License](LICENSE) of this repository, and that you
 follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems go through the [security policy](SECURITY.md), never an issue.
 
 ## Setup
 
-You need Node.js 22.18 or later (24 recommended) and npm.
+You need Node.js 22.18 or later (24 recommended) and npm. Users need 22.12; contributors need 22.18 because the `.ts` scripts
+run in Node without a build step.
 
 ```sh
 git clone https://github.com/beepyio/beepy-cli.git
@@ -47,7 +47,7 @@ packages/
     src/program.ts        the command-line program and its global options
     src/commands/         one file per command
     src/core/             configuration, credentials, API access, exit codes (no terminal output, no text)
-    src/ui/               terminal output: colours, symbols, JSON
+    src/ui/               terminal output: colors, symbols, JSON
     src/i18n/             every text the user sees, by key
 install/install.sh        the curl installer (macOS, Linux): downloads a release program and checks its SHA-256
 scripts/                  release tooling: single-file programs, Homebrew formula, npm and program smoke tests
@@ -61,7 +61,7 @@ Imports go one way, and ESLint enforces it: `bin → program → commands → co
 - Only `core/` creates the API client; other folders import SDK types with `import type`.
 - The SDK uses web APIs only (`fetch`, `URL`, `Request`): no Node.js built-ins, so it runs in Node.js, Bun, Deno and edge runtimes.
 
-New source files start with the licence header `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 Joystery LTD` (under the shebang, if any); `npm run lint` checks it and `npx eslint --fix` adds it.
+New source files start with the license header `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 Joystery LTD` (under the shebang, if any); `npm run lint` checks it and `npx eslint --fix` adds it.
 
 ## Testing a build
 
@@ -114,13 +114,13 @@ The argument wins over `BEEPY_OPENAPI_FILE`; an `https://` address works too. Th
 ## Code
 
 - TypeScript `strict`, no `any`; small functions with one job; comments say why, not what.
-- Every behaviour change has a test (Vitest, next to the package in `test/`).
+- Every behavior change has a test (Vitest, next to the package in `test/`).
 - Every text the user sees comes from `packages/cli/src/i18n/`; dates and numbers are formatted for the user's locale.
 - Exit codes and `--json` output are a public contract: never renumber a code or rename a field.
 - No telemetry. The CLI talks only to the Beepy API address it is configured for (and, at most once a day in an interactive
   terminal, checks for a newer version).
 - API keys are never printed in full, logged or written into tests and fixtures. Use made-up keys such as `bpy_test_example`.
-- A new dependency needs a reason in the pull request: what it does, its licence and its size. Fewer is better.
+- A new dependency needs a reason in the pull request: what it does, its license and its size. Fewer is better.
 
 ## Commits and pull requests
 

@@ -212,12 +212,15 @@ describe("send --dry-run", () => {
     [["send", "Hi", "y".repeat(1001)], "The text has 1001 characters; it takes up to 1000."],
     [["send", "Hi", "--event", "e".repeat(65)], "--event takes up to 64 characters."],
     [["send", "Hi", "--collapse-key", "k".repeat(129)], "--collapse-key takes up to 128"],
-    [["send", "Hi", "--channel", " "], "--channel takes a channel id, or a name of 1 to 60"],
-    [["send", "Hi", "--channel", "n".repeat(61)], "--channel takes a channel id, or a name"],
+    [["send", "Hi", "--channel", " "], "--channel takes a channel ID, or a name of 1 to 60"],
+    [["send", "Hi", "--channel", "n".repeat(61)], "--channel takes a channel ID, or a name"],
     [["send", "Hi", "--url", "http://x.example"], "--url needs an https address"],
     [["send", "Hi", "--expires-in", "9d"], "--expires-in takes 1m to 7d"],
-    [["send", "Hi", "--tone", "loud"], "argument 'loud' is invalid"],
-    [["send", "Hi", "--priority", "now"], "argument 'now' is invalid"],
+    [
+      ["send", "Hi", "--tone", "loud"],
+      '--tone takes neutral, info, success, warning, error, not "loud".',
+    ],
+    [["send", "Hi", "--priority", "now"], '--priority takes low, normal, urgent, not "now".'],
   ])("exits 64 on a usage error, before anything: %j", async (argv, text) => {
     const m = offline({ BEEPY_API_KEY: LIVE_KEY });
     const io = recordingIo();
@@ -271,7 +274,7 @@ describe("resolve --dry-run", () => {
     const m = offline();
     const io = recordingIo();
     expect(await run(["resolve", "nope", "--dry-run"], io, m.rt)).toBe(64);
-    expect(io.stderr()).toContain('"nope" is not a post id');
+    expect(io.stderr()).toContain('"nope" is not a post ID');
     expect(m.requests).toHaveLength(0);
   });
 });
@@ -343,7 +346,7 @@ describe("ask --dry-run", () => {
     [["ask", "Go?", "--confirm", "--kind", "Deploy!"], "--kind takes a-z 0-9 _ only"],
     [["ask", "Go?", "--confirm", "--test-answer", "maybe"], '--test-answer "maybe"'],
     [["ask", "x".repeat(201), "--confirm"], "The title has 201 characters"],
-    [["ask", "Go?", "--confirm", "--channel", ""], "--channel takes a channel id"],
+    [["ask", "Go?", "--confirm", "--channel", ""], "--channel takes a channel ID"],
   ])("exits 64 on a usage error: %j", async (argv, text) => {
     const m = offline({ BEEPY_API_KEY: LIVE_KEY });
     const io = recordingIo();
@@ -410,7 +413,7 @@ describe("run --dry-run", () => {
     [["run", "--tail", "0", "--", "make"], "--tail takes a number of lines"],
     [["run", "--run-key", CHANNEL, "--", "make"], "--run-key takes"],
     [["run", "--title", "", "--", "make"], "--title takes 1 to 200 characters."],
-    [["run", "--channel", "n".repeat(61), "--", "make"], "--channel takes a channel id"],
+    [["run", "--channel", "n".repeat(61), "--", "make"], "--channel takes a channel ID"],
     [["run", "--url", "ftp://x", "--", "make"], "--url needs an https address"],
   ])("exits 64 on a usage error and runs nothing: %j", async (argv, text) => {
     const m = offline({ BEEPY_API_KEY: LIVE_KEY });

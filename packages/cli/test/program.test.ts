@@ -38,12 +38,42 @@ describe("beepy", () => {
     expect(await run(["whoami", "--bogus"], recordingIo(), fakeRuntime().rt)).toBe(64);
   });
 
-  it("keeps the help after a usage error when --json is not given", async () => {
+  it("prints a usage error as its own line and one hint, not the whole help, without --json", async () => {
     const io = recordingIo();
     expect(await run(["send", "--bogus"], io, fakeRuntime().rt)).toBe(ExitCode.Usage);
     expect(io.stdout()).toBe("");
-    expect(io.stderr()).toContain("error: unknown option '--bogus'");
-    expect(io.stderr()).toContain("Usage: beepy send");
+    expect(io.stderr()).toBe("✗ Unknown option: --bogus.\n  See beepy send --help.\n");
+  });
+
+  it("suggests a near command only when it is at most 2 edits away", async () => {
+    const near = recordingIo();
+    expect(await run(["sned"], near, fakeRuntime().rt)).toBe(ExitCode.Usage);
+    expect(near.stderr()).toBe(
+      "✗ Unknown command: sned.\n  Did you mean send?\n  See beepy --help.\n",
+    );
+    const far = recordingIo();
+    expect(await run(["bogus"], far, fakeRuntime().rt)).toBe(ExitCode.Usage);
+    expect(far.stderr()).toBe("✗ Unknown command: bogus.\n  See beepy --help.\n");
+  });
+
+  it("takes -V as well as -v and --version", async () => {
+    const io = recordingIo();
+    expect(await run(["-V"], io, fakeRuntime().rt)).toBe(ExitCode.Ok);
+    expect(io.stdout()).toBe(`${CLI_VERSION}\n`);
+  });
+
+  it("ends every help with the docs and issues links, and keeps --version out of a command's options", async () => {
+    const io = recordingIo();
+    expect(await run(["send", "--help"], io, fakeRuntime().rt)).toBe(ExitCode.Ok);
+    expect(io.stdout()).toContain("Docs:      https://docs.beepy.io/cli");
+    expect(io.stdout()).toContain("Problems:  https://github.com/beepyio/beepy-cli/issues");
+    expect(io.stdout()).toContain("--no-color");
+    expect(io.stdout()).not.toContain("--version");
+    const top = recordingIo();
+    expect(await run(["--help"], top, fakeRuntime().rt)).toBe(ExitCode.Ok);
+    expect(top.stdout()).toContain("ask [options] <question> [text]");
+    expect(top.stdout()).toContain("resolve [options] <post-id>");
+    expect(top.stdout()).toContain("BEEPY_NO_UPDATE_CHECK");
   });
 
   describe("prints a usage error as one JSON object with --json, and no help", () => {
@@ -51,22 +81,25 @@ describe("beepy", () => {
       [
         "an unknown option",
         ["--json", "send", "--bogus"],
-        { code: "unknown_option", title: "Unknown option: --bogus. See beepy <command> --help." },
+        { code: "unknown_option", title: "Unknown option: --bogus. See beepy send --help." },
       ],
       [
         "an unknown option before --json",
         ["whoami", "--bogus", "--json"],
-        { code: "unknown_option", title: "Unknown option: --bogus. See beepy <command> --help." },
+        { code: "unknown_option", title: "Unknown option: --bogus. See beepy whoami --help." },
       ],
       [
         "a missing option value",
         ["send", "Deploy", "--json", "--channel"],
-        { code: "option_value_missing", title: "--channel needs a value." },
+        { code: "option_value_missing", title: "--channel needs a value. See beepy send --help." },
       ],
       [
         "a missing argument",
         ["--json", "resolve"],
-        { code: "argument_missing", title: "Missing argument: <post id>." },
+        {
+          code: "argument_missing",
+          title: "Missing argument: <post-id>. See beepy resolve --help.",
+        },
       ],
       [
         "an unknown command",
@@ -76,12 +109,18 @@ describe("beepy", () => {
       [
         "too many arguments",
         ["--json", "whoami", "extra"],
-        { code: "too_many_arguments", title: "Too many arguments for beepy whoami." },
+        {
+          code: "too_many_arguments",
+          title: "Too many arguments for beepy whoami. See beepy whoami --help.",
+        },
       ],
       [
         "too many arguments for a command under another",
         ["--json", "profiles", "use", "a", "b"],
-        { code: "too_many_arguments", title: "Too many arguments for beepy profiles use." },
+        {
+          code: "too_many_arguments",
+          title: "Too many arguments for beepy profiles use. See beepy profiles use --help.",
+        },
       ],
       [
         "an ask without its question",
@@ -101,7 +140,8 @@ describe("beepy", () => {
         ["--json", "send", "x", "--tone", "loud"],
         {
           code: "option_value_invalid",
-          title: '--tone takes neutral, info, success, warning, error, not "loud".',
+          title:
+            '--tone takes neutral, info, success, warning, error, not "loud". See beepy send --help.',
         },
       ],
       [
@@ -125,7 +165,9 @@ describe("beepy", () => {
       );
       const body = JSON.parse(io.stdout()) as { code: string; title: string };
       expect(body.code).toBe("option_value_invalid");
-      expect(body.title).toBe('--priority takes low, normal, urgent, not "loud".');
+      expect(body.title).toBe(
+        '--priority takes low, normal, urgent, not "loud". See beepy send --help.',
+      );
       expect(io.stderr()).toBe("");
     });
 
