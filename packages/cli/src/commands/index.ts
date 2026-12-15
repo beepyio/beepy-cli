@@ -3,6 +3,7 @@
 import { registerAgent } from "./agent.js";
 import { registerAsk } from "./ask.js";
 import { registerChannels } from "./channels.js";
+import { registerCompletion } from "./completion.js";
 import type { RegisterCommand } from "./context.js";
 import { registerLogin } from "./login.js";
 import { registerLogout } from "./logout.js";
@@ -30,4 +31,5 @@ export const commands: readonly RegisterCommand[] = [
   registerStatus,
   registerMcp,
   registerAgent,
+  registerCompletion,
 ];

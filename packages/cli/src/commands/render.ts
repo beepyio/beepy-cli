@@ -3,6 +3,7 @@
 import type { KeyInfo, Problem } from "@beepyio/sdk";
 import { ExitCode } from "../core/exit-codes.js";
 import { ApiError, CliError, NetworkError, SignInError } from "../core/errors.js";
+import { proxyIgnored } from "../core/proxy.js";
 import { apiHost } from "../core/api-url.js";
 import { keyHint } from "../core/key-mask.js";
 import { configDir, type KeySource } from "../core/key-store.js";
@@ -218,10 +219,11 @@ export function renderError(
   }
   if (error instanceof NetworkError) {
     lead(t.errors.unreachable(apiHost(error.url)));
-    more(s.paint("subtle", `(${error.reason})`));
+    more(s.paint("subtle", `(${t.errors.network(error.reason)})`));
     more(
       `${s.paint("muted", t.errors.unreachableHint)} ${s.paint("highlight", t.errors.statusCommand)}`,
     );
+    if (proxyIgnored()) more(s.paint("muted", t.errors.proxyIgnored));
     return exit;
   }
   if (error instanceof SignInError) {

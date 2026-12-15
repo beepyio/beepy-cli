@@ -78,7 +78,12 @@ function printHuman(
   const host = apiHost(apiUrl);
   if (c.reach.reachable)
     row(ok, t.api, `${host}${dot}${t.latency(String(c.reach.latencyMs ?? 0))}`);
-  else row(bad, t.api, `${host}${dot}${t.unreachable(c.reach.reason ?? "?")}`);
+  else
+    row(
+      bad,
+      t.api,
+      `${host}${dot}${t.unreachable(messages.errors.network(c.reach.reason ?? "?"))}`,
+    );
 
   if (c.info !== null && shown !== null) {
     const where = `${c.info.workspace?.name ?? "—"} ${s.sym("arr")} ${reachText(c.info.channel_access, c.info.channels)}`;

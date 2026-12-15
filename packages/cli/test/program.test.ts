@@ -199,3 +199,38 @@ describe("beepy", () => {
     });
   });
 });
+
+describe("beepy completion", () => {
+  const script = async (shell: string) => {
+    const io = recordingIo();
+    const code = await run(["completion", shell], io, fakeRuntime().rt);
+    return { code, out: io.stdout(), err: io.stderr() };
+  };
+
+  it("bash: every command, sub-command, option and option value comes from the command tree", async () => {
+    const r = await script("bash");
+    expect(r.code).toBe(ExitCode.Ok);
+    expect(r.out).toContain("complete -o default -F _beepy beepy");
+    expect(r.out).toContain('"beepy agent") case "$w" in setup|status|remove)');
+    expect(r.out).toMatch(
+      /--agent\) COMPREPLY=\(\$\(compgen -W "auto claude-code cursor codex all"/,
+    );
+    expect(r.out).toMatch(/"beepy ask"\)[\s\S]*--confirm[\s\S]*--quiet/);
+    expect(r.err).toBe("");
+  });
+
+  it("zsh loads the bash script through bashcompinit; fish gets complete lines", async () => {
+    const zsh = await script("zsh");
+    expect(zsh.out.startsWith("#compdef beepy\n")).toBe(true);
+    expect(zsh.out).toContain("bashcompinit");
+    const fish = await script("fish");
+    expect(fish.out).toContain(
+      "complete -c beepy -n '__fish_seen_subcommand_from agent; and not __fish_seen_subcommand_from setup status remove' -a 'remove'",
+    );
+    expect(fish.out).toContain("-l tone -r -a 'neutral info success warning error'");
+  });
+
+  it("an unknown shell is a usage error", async () => {
+    expect((await script("tcsh")).code).toBe(ExitCode.Usage);
+  });
+});

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
 import type { Command } from "commander";
-import { apiHost, resolveApiUrl } from "../core/api-url.js";
+import { apiHost, resolveApiUrl, resolveMcpUrl } from "../core/api-url.js";
+import { hasConnection } from "../core/mcp-store.js";
 import { createApi } from "../core/api.js";
 import { ApiError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
@@ -104,12 +105,14 @@ async function logout(
   const apiUrl = resolveApiUrl(rt.env);
   const envSet = (rt.env.BEEPY_API_KEY?.trim() ?? "") !== "";
   const host = await hostProfiles(rt, apiUrl);
+  const signedOutNames: string[] = [];
   if (o.all === true) {
     const done: SignedOut[] = [];
     for (const name of profileNames(host)) {
       const profile = host.profiles[name];
       if (profile !== undefined) done.push(await signOut(rt, scope, apiUrl, name, profile));
     }
+    signedOutNames.push(...done.map((d) => d.name));
     if (out.json)
       out.data({
         status: done.length === 0 ? "not_signed_in" : "signed_out",
@@ -125,10 +128,18 @@ async function logout(
       else out.line(t.nothing(apiHost(apiUrl)));
     } else {
       const done = await signOut(rt, scope, apiUrl, selected.name, selected.profile);
+      signedOutNames.push(done.name);
       const left = Object.keys(host.profiles).length - 1;
       if (out.json) out.data({ status: "signed_out", ...asJson(done), active: done.active });
       else printSignedOut(out, rt, done, left > 0);
       printNextActive(out, host.active, done.active, left);
+    }
+  }
+  if (!out.json) {
+    const mcpUrl = resolveMcpUrl(rt.env);
+    for (const name of signedOutNames) {
+      if (await hasConnection(rt, mcpUrl, name))
+        out.hint(out.err.paint("muted", messages.mcp.disconnect.stillConnected(name)));
     }
   }
   if (envSet && !out.json)

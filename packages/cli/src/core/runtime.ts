@@ -6,6 +6,7 @@ import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
+import { followEnvProxy } from "./proxy.js";
 import { queryBackground } from "./terminal-query.js";
 
 export interface ExecResult {
@@ -360,6 +361,7 @@ function isCompiled(): boolean {
 
 export function processRuntime(): Runtime {
   const compiled = isCompiled();
+  followEnvProxy(process.env, compiled);
   return {
     env: process.env,
     platform: process.platform,

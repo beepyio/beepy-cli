@@ -14,14 +14,16 @@ function updateCommand(notice: UpdateNotice): string {
   return t[notice.method];
 }
 
-/** Off unless a person is watching: no terminal on stderr, CI, `--json`, or BEEPY_NO_UPDATE_CHECK set. */
+/** Off unless a person is watching: no terminal on stderr, CI, `--json`, `--quiet`, or BEEPY_NO_UPDATE_CHECK set. */
 function wanted(ctx: Context, argv: readonly string[]): boolean {
   const off = ctx.rt.env.BEEPY_NO_UPDATE_CHECK ?? "";
   return (
     ctx.io.errIsTTY === true &&
     !isCi(ctx.rt.env) &&
     (off === "" || off === "0" || off === "false") &&
-    !argv.includes("--json")
+    !argv.includes("--json") &&
+    !argv.includes("--quiet") &&
+    !argv.includes("-q")
   );
 }
 

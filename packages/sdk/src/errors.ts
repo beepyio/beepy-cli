@@ -66,13 +66,29 @@ export function toBeepyApiError(response: Response, body: unknown): BeepyApiErro
   return new BeepyApiError(response.status, problem, requestId, retryAfterS);
 }
 
-/** A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND …), `timeout`, or the message. */
+/** The system error code an error carries (`code` of Node's cause, Bun's own `code`, or the first of an AggregateError). */
+function codeOf(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as { code?: unknown; errors?: unknown };
+  if (typeof v.code === "string" && v.code !== "") return v.code;
+  if (Array.isArray(v.errors)) {
+    for (const inner of v.errors) {
+      const code = codeOf(inner);
+      if (code !== null) return code;
+    }
+  }
+  return null;
+}
+
+/**
+ * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
+ * or the message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
+ */
 export function networkReason(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
     const cause = (error as Error & { cause?: unknown }).cause;
-    if (typeof cause === "object" && cause !== null && "code" in cause) return String(cause.code);
-    return error.message;
+    return codeOf(cause) ?? codeOf(error) ?? error.message;
   }
   return String(error);
 }

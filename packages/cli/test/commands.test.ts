@@ -295,7 +295,7 @@ describe("beepy logout", () => {
     const io = recordingIo();
     expect(await run(["logout"], io, offline.rt)).toBe(1);
     expect(io.stderr()).toContain(
-      "✗ Could not reach the Beepy API at api.beepy.io.\n  (ENOTFOUND)\n  Check your connection, then run beepy status\n",
+      "✗ Could not reach the Beepy API at api.beepy.io.\n  (address not found in DNS: ENOTFOUND)\n  Check your connection, then run beepy status\n",
     );
     expect([...offline.keychain.values()]).toEqual([LIVE_KEY]);
     const gone = fakeRuntime({ api: fakeApi({}) });
@@ -482,7 +482,9 @@ describe("beepy status", () => {
     });
     const human = recordingIo();
     await run(["status"], human, offline.rt);
-    expect(human.stdout()).toContain("✗ API        api.beepy.io · not reachable (ECONNREFUSED)");
+    expect(human.stdout()).toContain(
+      "✗ API        api.beepy.io · not reachable (connection refused, nothing answers at that address and port: ECONNREFUSED)",
+    );
     expect(human.stdout()).toContain("! Signed in  not checked: the API is not reachable");
   });
 });

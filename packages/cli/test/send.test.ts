@@ -88,6 +88,64 @@ function setup(
 const paths = (requests: Request[]) =>
   requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
 
+describe("global --quiet and --debug", () => {
+  it("--quiet prints nothing on success; an error still shows on stderr", async () => {
+    const api = postsApi();
+    const { rt } = setup(api.handler);
+    const io = recordingIo();
+    expect(await run(["send", "Backup done", "-q"], io, rt)).toBe(0);
+    expect(io.stdout() + io.stderr()).toBe("");
+    const bad = fakeRuntime({
+      api: api.handler,
+      env: { BEEPY_API_KEY: `${LIVE_KEY}0` },
+    });
+    const io2 = recordingIo();
+    expect(await run(["--quiet", "send", "Backup done"], io2, bad.rt)).not.toBe(0);
+    expect(io2.stderr()).not.toBe("");
+  });
+
+  it("--quiet keeps the --json object", async () => {
+    const api = postsApi();
+    const { rt } = setup(api.handler);
+    const io = recordingIo();
+    expect(await run(["send", "Backup done", "--quiet", "--json"], io, rt)).toBe(0);
+    expect(JSON.parse(io.stdout())).toMatchObject({ id: POST_ID });
+  });
+
+  it("--debug (or BEEPY_DEBUG=1) prints one line per request: no key, no query", async () => {
+    const api = postsApi();
+    for (const [args, env] of [
+      [["send", "Backup done", "--debug"], {}],
+      [["send", "Backup done"], { BEEPY_DEBUG: "1", HTTPS_PROXY: "http://user:pw@proxy:8080" }],
+    ] as const) {
+      const { rt } = setup(api.handler, {}, env);
+      const io = recordingIo();
+      expect(await run(args, io, rt)).toBe(0);
+      const lines = io
+        .stderr()
+        .split("\n")
+        .filter((l) => l.startsWith("debug: "));
+      expect(lines[0]).toMatch(/^debug: beepy-cli .*; proxy variable: (none|HTTPS_PROXY)$/);
+      expect(lines.slice(1)).toEqual([
+        expect.stringMatching(/^debug: GET https:\/\/[^ ?]+\/v1\/key → 200 in \d+ ms$/),
+        expect.stringMatching(/^debug: POST https:\/\/[^ ?]+\/v1\/posts → 201 in \d+ ms$/),
+      ]);
+      expect(io.stderr()).not.toContain(LIVE_KEY);
+      expect(io.stderr()).not.toContain("pw@");
+    }
+  });
+
+  it("--debug names a failed request with its reason; the error says it in words", async () => {
+    const { rt } = setup(() =>
+      Promise.reject(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } })),
+    );
+    const io = recordingIo();
+    expect(await run(["send", "Backup done", "--debug"], io, rt)).not.toBe(0);
+    expect(io.stderr()).toMatch(/debug: GET \S+\/v1\/key → no answer after \d+ ms \(ENOTFOUND\)/);
+    expect(io.stderr()).toContain("address not found in DNS: ENOTFOUND");
+  });
+});
+
 describe("beepy send", () => {
   it("sends the title and text with an idempotency key and says where the post went", async () => {
     const api = postsApi();

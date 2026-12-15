@@ -21,10 +21,12 @@ Environment:
   BEEPY_MCP_URL          Another MCP address (beepy mcp)
   BEEPY_CONFIG_DIR       Another folder for profiles and settings
   BEEPY_NO_UPDATE_CHECK  1: no daily check for a newer version
+  BEEPY_DEBUG            1: same as --debug
   BEEPY_THEME            dark or light: your terminal's background, when colors read badly
   NO_COLOR               No color at all
   FORCE_COLOR            Color even when the output is not a terminal
   CI                     Set on a CI runner: no browser, no update check, no moving output
+  HTTPS_PROXY, NO_PROXY  A proxy for API calls; on an older Node also set NODE_USE_ENV_PROXY=1
 `,
     links: `Docs:      https://docs.beepy.io/cli
 Problems:  https://github.com/beepyio/beepy-cli/issues
@@ -36,6 +38,9 @@ Problems:  https://github.com/beepyio/beepy-cli/issues
     json: "Print one JSON object on stdout; no color, no spinner",
     noColor: "No color (same as NO_COLOR=1)",
     profile: "Use this profile (see beepy profiles)",
+    quiet: "Print nothing when the command works; errors still go to stderr (--json still prints)",
+    debug:
+      "Print each request on stderr: address, status, time, request ID (never a key or a body)",
   },
   commands: {
     help: "Show help for a command",
@@ -54,6 +59,9 @@ Problems:  https://github.com/beepyio/beepy-cli/issues
     agentSetup:
       "Install the Beepy skill where your coding agent reads it; --mcp adds beepy mcp too",
     agentStatus: "Show what beepy agent setup installed and whether it is up to date",
+    completion: "Print a shell completion script for bash, zsh or fish",
+    agentRemove:
+      "Take out what beepy agent setup installed (the skill and the MCP entry); nothing else is touched",
   },
   login: {
     options: {
@@ -111,9 +119,29 @@ Every other profile keeps its key.
       failedText: "Go back to the terminal to see what happened.",
     },
   },
+  completion: {
+    shell: "bash, zsh or fish",
+    examples: `
+Examples:
+  source <(beepy completion bash)       this shell; add the line to ~/.bashrc to keep it
+  source <(beepy completion zsh)        this shell; add the line to ~/.zshrc to keep it
+  beepy completion fish > ~/.config/fish/completions/beepy.fish
+`,
+  },
   mcp: {
     options: {
       noBrowser: "Do not open the browser for the consent; print the address only",
+      disconnect: "Remove this profile's MCP connection from this computer, then stop",
+    },
+    disconnect: {
+      done: (profile: string, host: string) =>
+        `Disconnected beepy mcp (profile ${profile}, ${host}): its sign-in is gone from this computer.`,
+      nothing: (profile: string, host: string) =>
+        `beepy mcp is not connected for profile ${profile} on ${host}; nothing to remove.`,
+      revoke:
+        "The grant stays on your account until you revoke it in the web dashboard. The next beepy mcp asks for a fresh consent.",
+      stillConnected: (profile: string) =>
+        `beepy mcp is still connected for profile ${profile}; beepy mcp --disconnect --profile ${profile} removes it.`,
     },
     serving: (host: string, profile: string) =>
       `beepy mcp: MCP server for ${host} on stdin and stdout (profile ${profile}).`,
@@ -142,10 +170,12 @@ Every other profile keeps its key.
 Examples:
   beepy mcp                      add this command as a stdio MCP server in your agent
   beepy mcp --profile work       a separate connection, kept for the profile named work
+  beepy mcp --disconnect         remove the kept connection from this computer
 
 The first time an agent connects, your browser opens a consent page: approve
 the connection there (no key needed). The connection is kept on this computer
-(keychain) and reused; revoke it in the web dashboard. A tool that cannot open
+(keychain) and reused; beepy mcp --disconnect removes it here, and the web
+dashboard revokes it. A tool that cannot open
 a browser uses an API key with beepy ask instead.
 `,
     page: {
@@ -191,6 +221,24 @@ a browser uses an API key with beepy ask instead.
       unreadable: "could not read it",
       unsupported: "not supported here",
     } as const,
+    removeActions: {
+      remove: "removed",
+      deleted: "removed (file deleted)",
+      absent: "not there",
+      not_managed: "left alone: not written by beepy",
+      unreadable: "left alone: could not read it",
+      unsupported: "not supported here",
+    } as const,
+    dryRemoveActions: {
+      remove: "would remove",
+      deleted: "would remove (file deleted)",
+      absent: "not there",
+      not_managed: "would leave alone: not written by beepy",
+      unreadable: "would leave alone: could not read it",
+      unsupported: "not supported here",
+    } as const,
+    removeMcpNext:
+      "Restart the agent so it stops starting beepy mcp. Its sign-in stays on this computer until beepy mcp --disconnect.",
     unsupportedCursorUser: "Cursor keeps user rules in its settings; use --scope project.",
     dryRun: "Dry run: nothing was written.",
     addMcp:
@@ -206,6 +254,7 @@ Examples:
   beepy agent setup --scope user        every project on this computer
   beepy agent setup --dry-run           show the changes first
   beepy agent status                    what is installed, and if it is up to date
+  beepy agent remove                    take it out again (--dry-run shows what goes)
 `,
   },
   logout: {
@@ -389,6 +438,12 @@ Examples:
     resolvedBy: (name: string) => `resolved by ${name}`,
   },
   ask: {
+    groups: {
+      answer: "How to answer:",
+      waiting: "Waiting:",
+      post: "Post options:",
+      testing: "Testing:",
+    },
     args: {
       title: "The question",
       text: "Text under the question",
@@ -588,6 +643,12 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ],
     loginCommand: "beepy login",
     unreachable: (host: string) => `Could not reach the Beepy API at ${host}.`,
+    proxyIgnored: "This Node ignores the proxy variable: set NODE_USE_ENV_PROXY=1 (Node 22.21+).",
+    /** A network reason (system code) in words, with the code: `address not found in DNS: ENOTFOUND`. */
+    network: (reason: string) => {
+      const words = networkWords(reason);
+      return words === null ? reason : `${words}: ${reason}`;
+    },
     unreachableHint: "Check your connection, then run",
     statusCommand: "beepy status",
     apiFailed: "The Beepy API answered with an error.",
@@ -706,3 +767,20 @@ command runs anyway (--strict makes a successful command exit 1 then).
 };
 
 export type Messages = typeof en;
+
+/** Plain words for the usual reasons a request got no answer; null for one without words (it is shown as it is). */
+function networkWords(reason: string): string | null {
+  if (reason === "ECONNREFUSED")
+    return "connection refused, nothing answers at that address and port";
+  if (reason === "ENOTFOUND" || reason === "EAI_AGAIN") return "address not found in DNS";
+  if (reason === "timeout" || reason === "ETIMEDOUT" || reason === "UND_ERR_CONNECT_TIMEOUT")
+    return "no answer in time";
+  if (reason === "ECONNRESET" || reason === "EPIPE" || reason === "UND_ERR_SOCKET")
+    return "the connection was cut";
+  if (reason === "ENETUNREACH" || reason === "EHOSTUNREACH" || reason === "ENETDOWN")
+    return "no network route to the address";
+  if (reason.startsWith("UND_ERR_PRX")) return "the proxy could not open the connection";
+  if (/^(CERT_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO|ERR_TLS_|ERR_SSL_|ERR_CERT)/.test(reason))
+    return "the TLS certificate was not accepted";
+  return null;
+}

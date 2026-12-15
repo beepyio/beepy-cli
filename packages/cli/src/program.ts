@@ -5,6 +5,7 @@ import { commands, type Context } from "./commands/index.js";
 import { problemJson } from "./commands/render.js";
 import { startUpdateNotice } from "./commands/update-notice.js";
 import { isCi } from "./core/ci.js";
+import { debugFromEnv, withDebug } from "./core/debug.js";
 import { CliError, type CliErrorCode } from "./core/errors.js";
 import { ExitCode } from "./core/exit-codes.js";
 import { processRuntime, type Runtime } from "./core/runtime.js";
@@ -28,6 +29,8 @@ export function createProgram(ctx: Context, jsonErrors = false): Command {
     .option("--json", messages.options.json)
     .option("--no-color", messages.options.noColor)
     .option("--profile <name>", messages.options.profile)
+    .option("-q, --quiet", messages.options.quiet)
+    .option("--debug", messages.options.debug)
     .configureHelp({
       showGlobalOptions: true,
       // `ask` parses its question as optional (for its own hints) but lists it as required, as its usage line does.
@@ -80,11 +83,17 @@ interface Listening {
 export async function run(
   argv: readonly string[],
   io: Io,
-  rt: Runtime = processRuntime(),
+  base: Runtime = processRuntime(),
 ): Promise<number> {
-  const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
   const args = argv.length === 0 ? ["--help"] : [...argv];
-  const jsonErrors = wantsJson(args);
+  const debug = hasFlag(args, "--debug") || debugFromEnv(base.env);
+  const rt = debug
+    ? withDebug(base, (line) => {
+        io.err(`${line}\n`);
+      })
+    : base;
+  const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
+  const jsonErrors = hasFlag(args, "--json");
   const program = createProgram(ctx, jsonErrors);
   const updateNotice = startUpdateNotice(ctx, args);
   let code: number;
@@ -182,10 +191,11 @@ function pathOf(command: Command | undefined): string {
   return names.length === 0 ? "beepy" : names.join(" ");
 }
 
-/** `--json` among the arguments, before a `--` that hands the rest to another program (as the parser reads it). */
-function wantsJson(args: readonly string[]): boolean {
+/** A global flag among the arguments, before a `--` that hands the rest to another program (as the parser reads it). */
+export function hasFlag(args: readonly string[], ...flags: readonly string[]): boolean {
   const end = args.indexOf("--");
-  return (end === -1 ? args : args.slice(0, end)).includes("--json");
+  const ours = end === -1 ? args : args.slice(0, end);
+  return flags.some((flag) => ours.includes(flag));
 }
 
 /** The first quoted name in a parser message: `unknown option '--bogus'` → `--bogus`. */

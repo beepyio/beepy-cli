@@ -24,15 +24,18 @@
     "generate": "npm run generate -w @beepyio/sdk",
     "audit": "npm audit --audit-level=high",
     "secrets": "gitleaks git --no-banner --redact .",
-    "check": "npm run lint && npm run format:check && npm run typecheck && npm run coverage && npm run build && npm run audit"
+    "check:package": "publint packages/sdk --pack npm --strict && publint packages/cli --pack npm --strict && attw --pack packages/sdk --profile esm-only",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm run coverage && npm run build && npm run check:package && npm run audit"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.6",
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.7",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
     "openapi-typescript": "7.13.0",
     "prettier": "3.10.2",
+    "publint": "0.3.25",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vitest": "5.1.2",
