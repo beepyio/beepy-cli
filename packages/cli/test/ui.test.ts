@@ -5,6 +5,7 @@ import { processRuntime } from "../src/core/runtime.js";
 import { renderError } from "../src/commands/render.js";
 import { messages } from "../src/i18n/index.js";
 import { createOutput } from "../src/ui/output.js";
+import { browserPage } from "../src/ui/page.js";
 import { FRAME_MS, FRAMES, pulseFrame, startSpinner } from "../src/ui/spinner.js";
 import {
   colorLevel,
@@ -429,5 +430,62 @@ describe("process runtime", () => {
     expect(failed.code).toBe(3);
     await expect(rt.exec("beepy-no-such-program", [])).rejects.toMatchObject({ code: "ENOENT" });
     expect(rt.now()).toBeGreaterThan(0);
+  });
+});
+
+describe("browser return page", () => {
+  const done = browserPage("done", "Signed in to Beepy", "Go back to the terminal.", 2026);
+  const failed = browserPage("failed", "Sign-in not finished", "See the terminal.", 2026);
+
+  it("shows the wordmark, a status mark, the title, one line and the footer", () => {
+    expect(done).toContain('aria-label="beepy."');
+    expect(done).toContain('<body class="done">');
+    expect(done).toContain("<title>Signed in to Beepy</title>");
+    expect(done).toContain("<h1>Signed in to Beepy</h1><p>Go back to the terminal.</p>");
+    expect(done).toContain('<path d="M20 6 9 17l-5-5"/>');
+    expect(done).toContain("<span>&#169; 2026 Beepy</span></footer>");
+  });
+
+  it("links the public Terms, Privacy and Help pages in the footer", () => {
+    for (const html of [done, failed]) {
+      expect(html).toContain(
+        '<footer><nav><a href="https://beepy.io/terms" rel="noreferrer">Terms</a>' +
+          '<a href="https://beepy.io/privacy" rel="noreferrer">Privacy</a>' +
+          '<a href="https://beepy.io/support" rel="noreferrer">Help</a></nav>',
+      );
+    }
+  });
+
+  it("marks a failed step differently", () => {
+    expect(failed).toContain('<body class="failed">');
+    expect(failed).toContain("<h1>Sign-in not finished</h1><p>See the terminal.</p>");
+    expect(failed).not.toContain('<path d="M20 6 9 17l-5-5"/>');
+    expect(failed).toContain('<circle cx="12" cy="12" r="9.5"/>');
+  });
+
+  it("follows the browser colour scheme", () => {
+    expect(done).toContain("color-scheme:light dark");
+    expect(done).toContain("@media (prefers-color-scheme:dark)");
+  });
+
+  it("escapes the texts it is given", () => {
+    const html = browserPage("failed", `<script>x</script>`, `a & "b" 'c' <i>`, 2026);
+    expect(html).not.toContain("<script>x");
+    expect(html).toContain("<h1>&#60;script&#62;x&#60;/script&#62;</h1>");
+    expect(html).toContain("<p>a &#38; &#34;b&#34; &#39;c&#39; &#60;i&#62;</p>");
+  });
+
+  it("stays self-contained and small", () => {
+    for (const html of [done, failed]) {
+      expect(html).not.toMatch(/<script|<link|<img|<iframe|<form|@import|url\(|src=|action=/i);
+      expect(html.match(/https?:\/\/[^"]*/g) ?? []).toEqual([
+        "http://www.w3.org/2000/svg",
+        "http://www.w3.org/2000/svg",
+        "https://beepy.io/terms",
+        "https://beepy.io/privacy",
+        "https://beepy.io/support",
+      ]);
+      expect(Buffer.byteLength(html)).toBeLessThan(12_000);
+    }
   });
 });
