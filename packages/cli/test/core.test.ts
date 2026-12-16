@@ -1,4 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveApiUrl } from "../src/core/api-url.js";
@@ -226,6 +228,66 @@ describe("proxy failures read as network reasons", () => {
       expect(status.stdout()).toContain(`not reachable (${words})`);
     }
   });
+});
+
+describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
+  // Node throws before the CLI sees the 407 (UND_ERR_INVALID_ARG "Proxy Authentication Required (407)"); this drives a real
+  // local proxy through http.setGlobalProxyFromEnv, which Node 22.12 does not have.
+  const hooks = http as { setGlobalProxyFromEnv?: (env: NodeJS.ProcessEnv) => () => void };
+  it.skipIf(typeof hooks.setGlobalProxyFromEnv !== "function")(
+    "whoami, send and status say the proxy asks for a sign-in; --json and --debug keep the raw cause",
+    async () => {
+      const { proxyAwareFetch } = await import("../src/core/proxy.js");
+      const { run } = await import("../src/program.js");
+      const { recordingIo } = await import("./helpers.js");
+      for (const challenge of [true, false]) {
+        const proxy = http.createServer((_req, res) => {
+          res.writeHead(407, {
+            "Content-Type": "text/html",
+            ...(challenge ? { "Proxy-Authenticate": 'Basic realm="corp"' } : {}),
+          });
+          res.end("<h1>407</h1>");
+        });
+        await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
+        const { port } = proxy.address() as AddressInfo;
+        const env = {
+          HTTP_PROXY: `http://127.0.0.1:${String(port)}`,
+          BEEPY_API_URL: "http://127.0.0.1:19444",
+          BEEPY_API_KEY: LIVE_KEY,
+        };
+        const restore = hooks.setGlobalProxyFromEnv?.(env);
+        try {
+          const base = fakeRuntime({ env }).rt;
+          const rt = { ...base, fetch: proxyAwareFetch(env, (r: Request) => fetch(r)) };
+          const words = "(the proxy asks for a sign-in (HTTP 407))";
+          for (const args of [["whoami"], ["send", "Backup done"]]) {
+            const human = recordingIo();
+            expect(await run(args, human, rt)).toBe(1);
+            expect(human.stderr()).toContain("Could not reach the Beepy API at 127.0.0.1:19444.");
+            expect(human.stderr()).toContain(words);
+            expect(human.stderr()).not.toContain("UND_ERR_INVALID_ARG");
+          }
+          const status = recordingIo();
+          await run(["status"], status, rt);
+          expect(status.stdout()).toContain(`not reachable ${words}`);
+          const json = recordingIo();
+          await run(["whoami", "--json"], json, rt);
+          expect(JSON.parse(json.stdout())).toMatchObject({
+            code: "api_unreachable",
+            detail: "Proxy Authentication Required (407)",
+          });
+          const debug = recordingIo();
+          await run(["whoami", "--debug"], debug, rt);
+          expect(debug.stderr()).toMatch(
+            /no answer after \d+ ms \(Proxy Authentication Required \(407\)\)/,
+          );
+        } finally {
+          restore?.();
+          await new Promise((done) => proxy.close(done));
+        }
+      }
+    },
+  );
 });
 
 describe("proxy variables", () => {

@@ -64,6 +64,17 @@ describe("networkReason", () => {
     );
     const blocked = new TypeError("fetch failed", { cause: new Error("bad port") });
     expect(networkReason(blocked)).toBe("bad port");
+    // undici's catch-all code names no reason: the message does (an HTTP proxy's own 407); with no message, the code.
+    const proxy407 = Object.assign(new Error("Proxy Authentication Required (407)"), {
+      code: "UND_ERR_INVALID_ARG",
+    });
+    expect(networkReason(new TypeError("fetch failed", { cause: proxy407 }))).toBe(
+      "Proxy Authentication Required (407)",
+    );
+    const bare = Object.assign(new Error(""), { code: "UND_ERR_INVALID_ARG" });
+    expect(networkReason(new TypeError("fetch failed", { cause: bare }))).toBe(
+      "UND_ERR_INVALID_ARG",
+    );
     const error = new BeepyNetworkError("https://api.beepy.io", "ENOTFOUND");
     expect(error.name).toBe("BeepyNetworkError");
     expect(error.url).toBe("https://api.beepy.io");

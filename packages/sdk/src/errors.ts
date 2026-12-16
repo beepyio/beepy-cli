@@ -88,6 +88,12 @@ function causeMessage(value: unknown, depth = 0): string | null {
 }
 
 /**
+ * Codes that name no reason, only that undici refused: their message says what happened (an HTTP proxy's own 407 is
+ * `UND_ERR_INVALID_ARG` "Proxy Authentication Required (407)"), so the message is the reason.
+ */
+const VAGUE_CODES = new Set(["UND_ERR_INVALID_ARG"]);
+
+/**
  * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
  * or the deepest message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
  */
@@ -95,7 +101,9 @@ export function networkReason(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
     const cause = (error as Error & { cause?: unknown }).cause;
-    return codeOf(cause) ?? codeOf(error) ?? causeMessage(cause) ?? error.message;
+    const code = codeOf(cause) ?? codeOf(error);
+    if (code !== null && !VAGUE_CODES.has(code)) return code;
+    return causeMessage(cause) ?? code ?? error.message;
   }
   return String(error);
 }
