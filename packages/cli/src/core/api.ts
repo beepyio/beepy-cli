@@ -112,6 +112,7 @@ export async function probeApi(rt: Runtime, baseUrl: string): Promise<Reachabili
     const response = await rt.fetch(
       new Request(`${baseUrl}/v1/key`, {
         headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     );

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   foldersToRemove,
   missingFolders,
@@ -35,7 +35,9 @@ export type Action =
   /** The file could not be read as it should be (bad JSON, a beepy block without its end); left alone. */
   | "unreadable"
   /** The agent has no file for this part in this scope (Cursor keeps user rules in its settings). */
-  | "unsupported";
+  | "unsupported"
+  /** The file, or a folder on the way to it inside the project, is a symbolic link; left alone, never read or written. */
+  | "symlink";
 
 export interface Change {
   readonly agent: AgentId;
@@ -192,6 +194,58 @@ function codexBlock(): string {
 
 // ---- reading and planning ----------------------------------------------------------------------------------------------
 
+/**
+ * True when the file, or a folder between `base` and it, is a symbolic link (Node reports a Windows junction as one too).
+ * A cloned repository can commit `AGENTS.md -> ../.bashrc` or `.codex -> ~/.codex`; following it would change a file
+ * outside the project. `base` itself may be a link (a project opened through one).
+ */
+async function throughLink(base: string, path: string): Promise<boolean> {
+  const rel = relative(base, path);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return false;
+  let current = base;
+  for (const part of rel.split(sep)) {
+    current = join(current, part);
+    try {
+      if ((await lstat(current)).isSymbolicLink()) return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return false;
+      throw error;
+    }
+  }
+  return false;
+}
+
+/**
+ * The folder whose files must not be reached through a link: the project for `--scope project` (someone else may
+ * have written it). Null for `--scope user`: the home folder is the person's own, and dotfile managers link
+ * `~/.claude.json` or `~/.codex/AGENTS.md` on purpose.
+ */
+const guardedFolder = (rt: Runtime, scope: AgentScope): string | null =>
+  scope === "project" ? rt.cwd : null;
+
+async function linked(rt: Runtime, scope: AgentScope, path: string): Promise<boolean> {
+  const base = guardedFolder(rt, scope);
+  return base !== null && (await throughLink(base, path));
+}
+
+/** Thrown when a link appears between planning and writing; nothing more is written. */
+export class LinkedPathError extends Error {
+  readonly path: string;
+  constructor(path: string) {
+    super(`A symbolic link appeared on the way to ${path}; nothing more was written.`);
+    this.name = "LinkedPathError";
+    this.path = path;
+  }
+}
+
+const LINKED = {
+  action: "symlink" as const,
+  installed: null,
+  before: null,
+  after: null,
+};
+
 async function readText(path: string): Promise<string | null> {
   try {
     return await readFile(path, "utf8");
@@ -316,6 +370,8 @@ export async function planSetup(
       before: null,
       after: null,
     });
+  } else if (await linked(rt, scope, paths.skill)) {
+    changes.push({ agent, kind: "skill", path: paths.skill, ...LINKED });
   } else {
     const before = await readText(paths.skill);
     const planned =
@@ -324,7 +380,9 @@ export async function planSetup(
         : wholeFile(before, agent === "cursor" ? cursorRule() : claudeSkill(), opts.force);
     changes.push({ agent, kind: "skill", path: paths.skill, before, ...planned });
   }
-  if (opts.mcp) {
+  if (opts.mcp && (await linked(rt, scope, paths.mcp))) {
+    changes.push({ agent, kind: "mcp", path: paths.mcp, ...LINKED });
+  } else if (opts.mcp) {
     const before = await readText(paths.mcp);
     const planned =
       agent === "codex" ? tomlServer(before) : jsonServer(before, mcpEntry(agent), opts.force);
@@ -340,17 +398,29 @@ function mcpEntry(agent: AgentId): Json {
     : { command: MCP_COMMAND, args: MCP_ARGS };
 }
 
-/** Writes the files of `create` / `update` changes (folders made as needed, and noted so remove can take them out). */
-export async function applyChanges(rt: Runtime, changes: readonly Change[]): Promise<void> {
+/**
+ * Writes the files of `create` / `update` changes (folders made as needed, and noted so remove can take them out).
+ * The path is checked for links again just before each write (`scope` as planned).
+ */
+export async function applyChanges(
+  rt: Runtime,
+  changes: readonly Change[],
+  scope: AgentScope,
+): Promise<void> {
   const made: string[] = [];
   try {
-    await writeChanges(changes, made);
+    await writeChanges(rt, scope, changes, made);
   } finally {
     await rememberFolders(rt, made);
   }
 }
 
-async function writeChanges(changes: readonly Change[], made: string[]): Promise<void> {
+async function writeChanges(
+  rt: Runtime,
+  scope: AgentScope,
+  changes: readonly Change[],
+  made: string[],
+): Promise<void> {
   for (const change of changes) {
     if (
       (change.action !== "create" && change.action !== "update") ||
@@ -359,6 +429,7 @@ async function writeChanges(changes: readonly Change[], made: string[]): Promise
     ) {
       continue;
     }
+    if (await linked(rt, scope, change.path)) throw new LinkedPathError(change.path);
     const missing = await missingFolders(dirname(change.path));
     await mkdir(dirname(change.path), { recursive: true });
     made.push(...missing);
@@ -378,7 +449,9 @@ export type RemoveAction =
   | "not_managed"
   /** Could not be read as it should be; left alone. */
   | "unreadable"
-  | "unsupported";
+  | "unsupported"
+  /** The file, or a folder on the way to it inside the project, is a symbolic link; left alone. */
+  | "symlink";
 
 export interface Removal {
   readonly agent: AgentId;
@@ -454,11 +527,17 @@ export async function planRemove(
       before: null,
       after: null,
     });
+  } else if (await linked(rt, scope, paths.skill)) {
+    removals.push({ agent, kind: "skill", path: paths.skill, ...LINKED });
   } else {
     const before = await readText(paths.skill);
     const planned =
       agent === "codex" ? removeBlock(before, BLOCK_START, BLOCK_END) : removeWhole(before);
     removals.push({ agent, kind: "skill", path: paths.skill, before, ...planned });
+  }
+  if (await linked(rt, scope, paths.mcp)) {
+    removals.push({ agent, kind: "mcp", path: paths.mcp, ...LINKED });
+    return removals;
   }
   const before = await readText(paths.mcp);
   const planned =
@@ -494,14 +573,19 @@ export async function planFolderRemoval(
   );
 }
 
-/** Applies `remove` removals: rewrites the file or deletes it, then deletes the folders `planFolderRemoval` chose. */
+/**
+ * Applies `remove` removals: rewrites the file or deletes it, then deletes the folders `planFolderRemoval` chose. The
+ * path is checked for links again just before each change (`scope` as planned).
+ */
 export async function applyRemovals(
   rt: Runtime,
   removals: readonly Removal[],
   folders: readonly string[],
+  scope: AgentScope,
 ): Promise<void> {
   for (const removal of removals) {
     if (removal.action !== "remove" || removal.path === null) continue;
+    if (await linked(rt, scope, removal.path)) throw new LinkedPathError(removal.path);
     if (removal.after !== null) await writeFile(removal.path, removal.after);
     else await rm(removal.path, { force: true });
   }
@@ -518,7 +602,8 @@ export type PartState =
   | "missing"
   | "not_managed"
   | "unreadable"
-  | "unsupported";
+  | "unsupported"
+  | "symlink";
 
 export interface PartStatus {
   readonly agent: AgentId;
@@ -552,6 +637,7 @@ function stateOf(change: Change): PartState {
     case "not_managed":
     case "unreadable":
     case "unsupported":
+    case "symlink":
       return change.action;
     case "update": {
       if (change.installed === null)

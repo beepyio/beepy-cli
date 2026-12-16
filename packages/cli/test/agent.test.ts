@@ -5,12 +5,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compareVersions } from "../src/core/agent-setup.js";
+import { applyChanges, compareVersions, planSetup } from "../src/core/agent-setup.js";
 import { SKILL_SHA256, SKILL_TEXT } from "../src/core/agent-skill.js";
 import { lineDiff } from "../src/core/line-diff.js";
 import { CLI_VERSION } from "../src/core/version.js";
@@ -406,12 +407,20 @@ describe("beepy agent setup: choosing and showing", () => {
     expect(existsSync(join(m.project, ".codex"))).toBe(false);
   });
 
+  it("--dry-run shows the lines of a file in this folder without their escape sequences", async () => {
+    const m = machine();
+    m.put(join(m.project, "AGENTS.md"), "# Rules\n\u001b]52;c;cm0=\u0007\u001b[8mhidden\u202e\n");
+    const r = await m.beepy("agent", "setup", "--agent", "codex", "--dry-run", "--no-color");
+    expect(r.out).toContain("hidden");
+    for (const bad of ["\u001b", "\u0007", "\u202e"]) expect(r.out).not.toContain(bad);
+  });
+
   it("says no key is written and suggests --mcp", async () => {
     const m = machine();
     mkdirSync(join(m.project, ".claude"));
     const r = await m.beepy("agent", "setup", "--no-color");
     expect(r.out).toContain("Claude Code skill: added");
-    expect(r.out).toContain(".claude/skills/beepy/SKILL.md");
+    expect(r.out).toContain(join(".claude", "skills", "beepy", "SKILL.md"));
     expect(r.err).toContain("No key is written");
     expect(r.err).toContain("Add --mcp");
   });
@@ -574,6 +583,90 @@ describe("beepy agent remove: folders setup made", () => {
     expect(existsSync(join(m.home, ".claude"))).toBe(true);
     expect(existsSync(join(m.home, ".claude", "skills"))).toBe(false);
   });
+});
+
+/** File links need admin rights (or developer mode) on Windows; folder links use a junction, which does not. */
+const fileLinks = process.platform !== "win32";
+const linkFolder = (target: string, path: string) => {
+  symlinkSync(target, path, "junction");
+};
+
+describe("symbolic links in the project folder", () => {
+  it.skipIf(!fileLinks)(
+    "setup leaves a linked AGENTS.md alone, writes nothing outside, and --dry-run shows nothing of it",
+    async () => {
+      const m = machine();
+      const outside = join(m.home, "bashrc");
+      m.put(outside, "export SECRET_SHAPE=x\n");
+      symlinkSync(outside, join(m.project, "AGENTS.md"));
+      const dry = await m.beepy("agent", "setup", "--agent", "codex", "--dry-run", "--no-color");
+      expect(dry.code).toBe(1);
+      expect(dry.out).toContain("would leave alone: it is a symbolic link");
+      expect(dry.out).not.toContain("SECRET_SHAPE");
+      const r = await m.json("agent", "setup", "--agent", "codex");
+      expect(r.code).toBe(1);
+      expect(changesOf(r.data).map((c) => [c.part, c.action])).toEqual([["skill", "symlink"]]);
+      expect(m.read(outside)).toBe("export SECRET_SHAPE=x\n");
+      const st = await m.json("agent", "status", "--agent", "codex");
+      expect(partsOf(st.data).map((p) => p.state)).toEqual(["symlink", "missing"]);
+    },
+  );
+
+  it("setup and remove leave a linked folder on the way (.codex, .claude) alone", async () => {
+    const m = machine();
+    const outside = join(m.home, "real-codex");
+    mkdirSync(outside);
+    linkFolder(outside, join(m.project, ".codex"));
+    const r = await m.json("agent", "setup", "--agent", "codex", "--mcp");
+    expect(r.code).toBe(1);
+    expect(changesOf(r.data).map((c) => [c.part, c.action])).toEqual([
+      ["skill", "create"],
+      ["mcp", "symlink"],
+    ]);
+    expect(readdirSync(outside)).toEqual([]);
+    const claude = join(m.home, "real-claude");
+    mkdirSync(join(claude, "skills", "beepy"), { recursive: true });
+    const managed = join(claude, "skills", "beepy", "SKILL.md");
+    m.put(managed, "<!-- Managed by beepy agent setup (beepy-cli 0.0.1) -->\n");
+    linkFolder(claude, join(m.project, ".claude"));
+    const removed = await m.json("agent", "remove", "--agent", "claude-code");
+    expect(removed.code).toBe(1);
+    expect(changesOf(removed.data).map((c) => [c.part, c.action])).toEqual([
+      ["skill", "symlink"],
+      ["mcp", "absent"],
+    ]);
+    expect(existsSync(managed)).toBe(true);
+  });
+
+  it.skipIf(!fileLinks)(
+    "--scope user follows links in the home folder (dotfile managers link them on purpose)",
+    async () => {
+      const m = machine();
+      const real = join(m.home, "dotfiles", "AGENTS.md");
+      m.put(real, "# Mine\n");
+      mkdirSync(join(m.home, ".codex"));
+      symlinkSync(real, join(m.home, ".codex", "AGENTS.md"));
+      const r = await m.json("agent", "setup", "--agent", "codex", "--scope", "user");
+      expect(r.code).toBe(0);
+      expect(m.read(real)).toContain("<!-- beepy:end -->");
+    },
+  );
+
+  it.skipIf(!fileLinks)(
+    "a link that appears between planning and writing stops the write",
+    async () => {
+      const m = machine();
+      const changes = await planSetup(m.rt, "codex", "project", { mcp: false, force: false });
+      expect(changes.map((c) => c.action)).toEqual(["create"]);
+      const outside = join(m.home, "target.md");
+      m.put(outside, "keep\n");
+      symlinkSync(outside, join(m.project, "AGENTS.md"));
+      await expect(applyChanges(m.rt, changes, "project")).rejects.toThrow("symbolic link");
+      expect(m.read(outside)).toBe("keep\n");
+      const again = await planSetup(m.rt, "codex", "project", { mcp: false, force: false });
+      expect(again.map((c) => c.action)).toEqual(["symlink"]);
+    },
+  );
 });
 
 describe("helpers", () => {

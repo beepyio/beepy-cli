@@ -11,6 +11,7 @@ import {
   planFolderRemoval,
   planRemove,
   planSetup,
+  LinkedPathError,
   type Action,
   type AgentId,
   type AgentScope,
@@ -25,6 +26,7 @@ import { lineDiff } from "../core/line-diff.js";
 import type { Runtime } from "../core/runtime.js";
 import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
+import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Role } from "../ui/style.js";
 import { runAction, type RegisterCommand } from "./context.js";
@@ -69,15 +71,31 @@ const ACTION_ROLE: Record<Action, Role> = {
   not_managed: "warning",
   unreadable: "error",
   unsupported: "muted",
+  symlink: "warning",
 };
+
+/** Runs a write step; a link that appeared since planning stops it with a plain error (exit 1). */
+async function guarded(rt: Runtime, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (error instanceof LinkedPathError)
+      throw new CliError("agent_path_linked", shown(rt, error.path));
+    throw error;
+  }
+}
 
 function printDiff(out: Output, change: Change): void {
   if (change.after === null || (change.action !== "create" && change.action !== "update")) return;
   const s = out.out;
   for (const line of lineDiff(change.before ?? "", change.after)) {
     if (line.mark === "gap") out.line(s.paint("subtle", `    … ${String(line.count)}`));
-    else if (line.mark === " ") out.line(s.paint("muted", `    ${line.text}`));
-    else out.line(s.paint(line.mark === "+" ? "success" : "error", `  ${line.mark} ${line.text}`));
+    // Lines of a file in this folder (someone else may have written it): no escape sequence reaches the terminal.
+    else if (line.mark === " ") out.line(s.paint("muted", `    ${clean(line.text)}`));
+    else
+      out.line(
+        s.paint(line.mark === "+" ? "success" : "error", `  ${line.mark} ${clean(line.text)}`),
+      );
   }
 }
 
@@ -89,8 +107,10 @@ async function setup(rt: Runtime, out: Output, opts: SetupFlags): Promise<ExitCo
   for (const agent of agents) {
     changes.push(...(await planSetup(rt, agent, opts.scope, { mcp, force: opts.force === true })));
   }
-  if (!dryRun) await applyChanges(rt, changes);
-  const failed = changes.some((c) => c.action === "not_managed" || c.action === "unreadable");
+  if (!dryRun) await guarded(rt, () => applyChanges(rt, changes, opts.scope));
+  const failed = changes.some(
+    (c) => c.action === "not_managed" || c.action === "unreadable" || c.action === "symlink",
+  );
   const code = failed ? ExitCode.Failure : ExitCode.Ok;
   if (out.json) {
     out.data({
@@ -148,6 +168,7 @@ const STATE_ROLE: Record<PartStatus["state"], Role> = {
   not_managed: "warning",
   unreadable: "error",
   unsupported: "muted",
+  symlink: "warning",
 };
 
 async function status(rt: Runtime, out: Output, opts: TargetOptions): Promise<ExitCode> {
@@ -187,6 +208,7 @@ const REMOVE_ROLE: Record<RemoveAction, Role> = {
   not_managed: "warning",
   unreadable: "error",
   unsupported: "muted",
+  symlink: "warning",
 };
 
 /** `beepy agent remove`: the undo of setup. Only what beepy wrote goes; everything else in a file stays. */
@@ -196,8 +218,8 @@ async function remove(rt: Runtime, out: Output, opts: RemoveFlags): Promise<Exit
   const removals: Removal[] = [];
   for (const agent of agents) removals.push(...(await planRemove(rt, agent, opts.scope)));
   const folders = await planFolderRemoval(rt, removals);
-  if (!dryRun) await applyRemovals(rt, removals, folders);
-  const failed = removals.some((r) => r.action === "unreadable");
+  if (!dryRun) await guarded(rt, () => applyRemovals(rt, removals, folders, opts.scope));
+  const failed = removals.some((r) => r.action === "unreadable" || r.action === "symlink");
   const code = failed ? ExitCode.Failure : ExitCode.Ok;
   if (out.json) {
     out.data({

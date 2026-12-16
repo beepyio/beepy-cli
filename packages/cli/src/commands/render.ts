@@ -62,7 +62,7 @@ export function reachText(
   channels: readonly { readonly name: string }[] | null | undefined,
 ): string {
   if (access === "all") return t.reach.all;
-  const names = (channels ?? []).map((c) => c.name);
+  const names = (channels ?? []).map((c) => clean(c.name));
   if (names.length === 0) return t.whoami.none;
   return names.length <= 3 ? names.join(", ") : t.reach.many(String(names.length));
 }
@@ -190,16 +190,20 @@ export function renderError(
   };
   if (error instanceof ApiError) {
     const p: Problem | null = error.problem;
-    const code = s.paint("subtle", `(${String(error.status)} ${p?.code ?? error.message})`);
+    const code = s.paint("subtle", `(${String(error.status)} ${clean(p?.code ?? error.message)})`);
     if (paused) {
-      lead(p?.detail ?? p?.title ?? t.errors.apiFailed, "", s.paint("accent", s.sym("pause")));
+      lead(
+        clean(p?.detail ?? p?.title ?? t.errors.apiFailed),
+        "",
+        s.paint("accent", s.sym("pause")),
+      );
     } else if (error.status === 401 && key !== null && key.profile !== null) {
       lead(t.errors.invalidProfileKey(key.profile), code);
       more(s.paint("muted", t.errors.invalidProfileWhy));
       more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));
       for (const line of t.errors.profileAdvice(key.profile)) more(s.paint("muted", line));
     } else if (error.status === 401) {
-      lead(p?.title ?? t.errors.invalidKeyTitle, code);
+      lead(clean(p?.title ?? t.errors.invalidKeyTitle), code);
       if (key !== null) {
         more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));
         const advice =
@@ -215,7 +219,8 @@ export function renderError(
       const hint = hints[p?.code ?? ""] ?? API_HINTS[p?.code ?? ""];
       if (hint !== undefined) more(s.paint("muted", hint));
     }
-    if (error.requestId !== null) more(s.paint("subtle", t.errors.requestId(error.requestId)));
+    if (error.requestId !== null)
+      more(s.paint("subtle", t.errors.requestId(clean(error.requestId))));
     return exit;
   }
   if (error instanceof NetworkError) {

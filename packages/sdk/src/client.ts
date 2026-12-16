@@ -7,10 +7,37 @@ import { SDK_VERSION } from "./version.js";
 /** Address of the Beepy public API. */
 export const DEFAULT_BASE_URL = "https://api.beepy.io";
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * The API address without a trailing slash. It must use https (plain http only for 127.0.0.1, ::1 or localhost, as
+ * the key would travel in clear) and hold no user name, password, query or fragment; anything else throws a
+ * `TypeError`, before a key is ever sent.
+ */
+export function checkedBaseUrl(raw: string = DEFAULT_BASE_URL): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new TypeError(`baseUrl is not a URL: ${raw}`);
+  }
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+    throw new TypeError("baseUrl must not hold a user name, password, query or fragment");
+  }
+  const loopbackHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  if (url.protocol !== "https:" && !loopbackHttp) {
+    throw new TypeError("baseUrl must use https (http only for 127.0.0.1, ::1 or localhost)");
+  }
+  return raw.replace(/\/+$/, "");
+}
+
 export interface BeepyClientOptions {
   /** An API key (`bpy_live_…` or `bpy_test_…`). Sent as a Bearer token, never in a URL. */
   readonly apiKey: string;
-  /** API address; {@link DEFAULT_BASE_URL} when left out. */
+  /**
+   * API address; {@link DEFAULT_BASE_URL} when left out. https only (http for 127.0.0.1, ::1 or localhost); see
+   * {@link checkedBaseUrl}.
+   */
   readonly baseUrl?: string;
   /** Product token put in front of the SDK's own, for example `beepy-cli/1.2.3`. */
   readonly userAgent?: string;
@@ -29,7 +56,10 @@ export function createBeepyClient(options: BeepyClientOptions): BeepyClient {
   }
   const sdkToken = `beepy-sdk-ts/${SDK_VERSION}`;
   const clientOptions: ClientOptions = {
-    baseUrl: (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ""),
+    baseUrl: checkedBaseUrl(options.baseUrl),
+    // The API never redirects: a redirect means something in between answered, so the call fails instead of
+    // following it with the key.
+    redirect: "error",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "User-Agent": options.userAgent === undefined ? sdkToken : `${options.userAgent} ${sdkToken}`,

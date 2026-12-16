@@ -278,6 +278,7 @@ export async function postOAuthForm(
           "User-Agent": USER_AGENT,
         },
         body: form.toString(),
+        redirect: "error",
         signal: AbortSignal.timeout(30_000),
       }),
     );

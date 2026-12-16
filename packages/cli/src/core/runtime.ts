@@ -118,10 +118,18 @@ function exec(
   });
 }
 
-/** The opener per platform. The URL is the CLI's own short local address, so it never holds `&` or quotes. */
-function opener(platform: NodeJS.Platform, url: string): [string, string[]] {
+/**
+ * The opener per platform. The URL is the CLI's own short local address, so it never holds `&` or quotes. On Windows
+ * cmd.exe starts from Windows' own folder by its full path: a bare `cmd` may be found in the current folder first.
+ */
+export function opener(
+  platform: NodeJS.Platform,
+  url: string,
+  env: NodeJS.ProcessEnv = process.env,
+): [string, string[]] {
   if (platform === "darwin") return ["open", [url]];
-  if (platform === "win32") return ["cmd", ["/c", "start", '""', url]];
+  if (platform === "win32")
+    return [win32.join(windowsSystemDir(env), "cmd.exe"), ["/c", "start", '""', url]];
   return ["xdg-open", [url]];
 }
 
@@ -206,7 +214,7 @@ const CMD_BUILTINS: ReadonlySet<string> = new Set(
 );
 const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC";
 
-/** Where Windows looks for a program: the place the command names, else the current folder and then every `PATH` folder. */
+/** Where Windows looks for a program: the place the command names (from the current folder), else every `PATH` folder. */
 export interface WindowsLookup {
   readonly cwd: string;
   readonly path: string | undefined;
@@ -221,10 +229,13 @@ export type WindowsProgram =
   | { readonly kind: "file"; readonly path: string };
 
 /**
- * Finds `file` as cmd.exe does: a built-in command, or a file in the place it names (else the current folder, then every
- * `PATH` folder). A name with an ending of its own (`job.ps1`) is tried as typed first; one without (`npm`) only with a
- * `PATHEXT` ending, so `npm` finds `npm.cmd` and never the `npm` shell script beside it. Null when nothing is found:
- * cmd.exe ends with exit code 1 then, so `beepy run` checks first to report "not found" (127).
+ * Finds `file` as cmd.exe does, except for the current folder: a built-in command, a file in the place it names
+ * (`.\deploy`, `bin\job.ps1`, from the current folder), or for a bare name a file in a `PATH` folder only. cmd.exe
+ * would look in the current folder first, so `beepy run -- npm test` in a cloned repository could start that
+ * repository's `npm.cmd` (CWE-427); PowerShell and macOS / Linux shells do not, and neither does beepy (as with
+ * `NoDefaultCurrentDirectoryInExePath` set). A name with an ending of its own (`job.ps1`) is tried as typed first; one
+ * without (`npm`) only with a `PATHEXT` ending, so `npm` finds `npm.cmd` and never the `npm` shell script beside it.
+ * Null when nothing is found: cmd.exe ends with exit code 1 then, so `beepy run` checks first to report "not found" (127).
  */
 export function findWindowsProgram(file: string, lookup: WindowsLookup): WindowsProgram | null {
   if (CMD_BUILTINS.has(file.toLowerCase())) return { kind: "builtin", name: file.toLowerCase() };
@@ -237,9 +248,11 @@ export function findWindowsProgram(file: string, lookup: WindowsLookup): Windows
     endings.map((ending) => `${base}${ending}`).find((path) => lookup.isFile(path));
   const folders = /[\\/:]/.test(file)
     ? [lookup.cwd]
-    : [lookup.cwd, ...(lookup.path ?? "").split(";")]
+    : (lookup.path ?? "")
+        .split(";")
         .map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
-        .filter((folder) => folder !== "");
+        // A relative PATH entry (".", "bin") would bring the current folder back in.
+        .filter((folder) => folder !== "" && win32.isAbsolute(folder));
   for (const folder of folders) {
     const path = named(win32.resolve(folder, file));
     if (path !== undefined) return { kind: "file", path };

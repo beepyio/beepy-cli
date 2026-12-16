@@ -370,6 +370,7 @@ export class McpBridge {
           method: "POST",
           headers,
           body,
+          redirect: "error",
           signal: AbortSignal.timeout(120_000),
         }),
       );

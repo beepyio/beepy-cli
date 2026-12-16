@@ -101,7 +101,7 @@ describe("key store on Windows", () => {
     const icacls = win.calls.filter((c) => c.file === ICACLS);
     expect(icacls).toHaveLength(1);
     expect(icacls[0]?.args.slice(1)).toEqual(["/inheritance:r", "/grant:r", "HUGSY\\dana:F"]);
-    expect(icacls[0]?.args[0]).toMatch(/credentials\.json\.\d+\.tmp$/);
+    expect(icacls[0]?.args[0]).toMatch(/credentials\.json\.[0-9a-f]{12}\.tmp$/);
     expect(icacls[0]?.fileText).toBe("");
     expect(JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"))).toEqual({
       [REF]: LIVE_KEY,

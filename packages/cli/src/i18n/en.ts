@@ -207,6 +207,7 @@ beepy ask instead.
       not_managed: "left alone: not written by beepy (--force replaces it)",
       unreadable: "left alone: could not read it",
       unsupported: "not supported here",
+      symlink: "left alone: it is a symbolic link (beepy writes no file through a link)",
     } as const,
     dryActions: {
       create: "would add",
@@ -215,6 +216,7 @@ beepy ask instead.
       not_managed: "would leave alone: not written by beepy (--force replaces it)",
       unreadable: "would leave alone: could not read it",
       unsupported: "not supported here",
+      symlink: "would leave alone: it is a symbolic link (beepy writes no file through a link)",
     } as const,
     states: {
       current: "up to date",
@@ -225,6 +227,7 @@ beepy ask instead.
       not_managed: "there, but not written by beepy",
       unreadable: "could not read it",
       unsupported: "not supported here",
+      symlink: "a symbolic link: beepy leaves it alone",
     } as const,
     removeActions: {
       remove: "removed",
@@ -234,6 +237,7 @@ beepy ask instead.
       not_managed: "left alone: not written by beepy",
       unreadable: "left alone: could not read it",
       unsupported: "not supported here",
+      symlink: "left alone: it is a symbolic link",
     } as const,
     dryRemoveActions: {
       remove: "would remove",
@@ -243,6 +247,7 @@ beepy ask instead.
       not_managed: "would leave alone: not written by beepy",
       unreadable: "would leave alone: could not read it",
       unsupported: "not supported here",
+      symlink: "would leave alone: it is a symbolic link",
     } as const,
     removeMcpNext:
       "Restart the agent so it stops starting beepy mcp. Its sign-in stays on this computer until beepy mcp --disconnect.",
@@ -735,6 +740,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     collapse_key_invalid: "--collapse-key takes up to 128 characters.",
     channel_name_invalid: "--channel takes a channel ID, or a name of 1 to 60 characters.",
     config_too_new: "The beepy settings on this computer were made by a newer beepy; update it.",
+    config_dir_unsafe: (dir: string) =>
+      `Other users of this computer can change the beepy settings folder ${dir}. Use a folder only you can write (BEEPY_CONFIG_DIR).`,
     profile_name_invalid: (name: string) =>
       `A profile name takes a-z 0-9 _ - (up to 32), not "${name}".`,
     profile_not_found: (what: string) => `No profile named ${what}.`,
@@ -758,6 +765,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     mcp_url_insecure: "BEEPY_MCP_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
     agent_not_found: (scope: string) =>
       `No coding agent found ${scope === "user" ? "in your home folder" : "in this folder"}. Name one: --agent claude-code, cursor, codex or all.`,
+    agent_path_linked: (path: string) =>
+      `${path} became a symbolic link while beepy was writing, so it stopped there. Check the folder, then run the command again.`,
     mismatch: (name: string, has: string, got: string) =>
       `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
     mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",

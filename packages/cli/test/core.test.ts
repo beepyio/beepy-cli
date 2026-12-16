@@ -1,6 +1,6 @@
-import { readFileSync, statSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, statSync } from "node:fs";
 import * as http from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveApiUrl } from "../src/core/api-url.js";
@@ -84,6 +84,35 @@ describe("key store", () => {
     await forgetProfile(rt, URL_, "default");
     expect(() => statSync(join(dir, "credentials.json"))).toThrow();
   });
+
+  const posix = process.platform !== "win32";
+  it.skipIf(!posix)(
+    "makes an existing config folder 0700 and a readable key file 0600 before using them",
+    async () => {
+      const { rt, dir } = fakeRuntime({ platform: "linux" });
+      chmodSync(dir, 0o775);
+      await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false });
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+      const keyFile = join(dir, "credentials.json");
+      chmodSync(keyFile, 0o644);
+      expect((await resolveKey(rt, URL_))?.key).toBe(LIVE_KEY);
+      expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    },
+  );
+
+  it.skipIf(!posix || process.getuid?.() === 0)(
+    "refuses a config folder others may write (BEEPY_CONFIG_DIR=/tmp) and changes nothing there",
+    async () => {
+      const before = statSync("/tmp").mode;
+      const base = fakeRuntime({ platform: "linux" }).rt;
+      const rt = { ...base, env: { ...base.env, BEEPY_CONFIG_DIR: "/tmp" } };
+      await expect(
+        storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false }),
+      ).rejects.toMatchObject({ code: "config_dir_unsafe" });
+      expect(statSync("/tmp").mode).toBe(before);
+    },
+  );
 
   it("uses secret-tool on Linux when it works", async () => {
     const store = new Map<string, string>();
@@ -231,8 +260,11 @@ describe("proxy failures read as network reasons", () => {
 });
 
 describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
-  // Node throws before the CLI sees the 407 (UND_ERR_INVALID_ARG "Proxy Authentication Required (407)"); this drives a real
-  // local proxy through http.setGlobalProxyFromEnv, which Node 22.12 does not have.
+  // Node throws before the CLI sees the 407; this drives a real local proxy through http.setGlobalProxyFromEnv, which
+  // Node 22.12 does not have. Node's bundled undici differs by version: Node 26 forwards a plain-http request
+  // ("GET http://…", UND_ERR_INVALID_ARG "Proxy Authentication Required (407)"), Node 24 opens a CONNECT tunnel even
+  // for http:// ("Proxy response (407) !== 200 when HTTP Tunneling"). A real proxy answers both, so this one does too;
+  // without the CONNECT answer Node 24 waits on a tunnel that never opens.
   const hooks = http as { setGlobalProxyFromEnv?: (env: NodeJS.ProcessEnv) => () => void };
   it.skipIf(typeof hooks.setGlobalProxyFromEnv !== "function")(
     "whoami, send and status say the proxy asks for a sign-in; --json and --debug keep the raw cause",
@@ -241,12 +273,18 @@ describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
       const { run } = await import("../src/program.js");
       const { recordingIo } = await import("./helpers.js");
       for (const challenge of [true, false]) {
+        const challengeHeader = challenge ? 'Proxy-Authenticate: Basic realm="corp"\r\n' : "";
         const proxy = http.createServer((_req, res) => {
           res.writeHead(407, {
             "Content-Type": "text/html",
             ...(challenge ? { "Proxy-Authenticate": 'Basic realm="corp"' } : {}),
           });
           res.end("<h1>407</h1>");
+        });
+        proxy.on("connect", (_req: http.IncomingMessage, socket: Socket) => {
+          socket.end(
+            `HTTP/1.1 407 Proxy Authentication Required\r\n${challengeHeader}Content-Length: 0\r\n\r\n`,
+          );
         });
         await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
         const { port } = proxy.address() as AddressInfo;
@@ -260,27 +298,26 @@ describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
           const base = fakeRuntime({ env }).rt;
           const rt = { ...base, fetch: proxyAwareFetch(env, (r: Request) => fetch(r)) };
           const words = "(the proxy asks for a sign-in (HTTP 407))";
+          const raw =
+            /Proxy (?:Authentication Required \(407\)|response \(407\) !== 200 when HTTP Tunneling)/;
           for (const args of [["whoami"], ["send", "Backup done"]]) {
             const human = recordingIo();
             expect(await run(args, human, rt)).toBe(1);
             expect(human.stderr()).toContain("Could not reach the Beepy API at 127.0.0.1:19444.");
             expect(human.stderr()).toContain(words);
-            expect(human.stderr()).not.toContain("UND_ERR_INVALID_ARG");
+            expect(human.stderr()).not.toMatch(/UND_ERR_|Tunneling/);
           }
           const status = recordingIo();
           await run(["status"], status, rt);
           expect(status.stdout()).toContain(`not reachable ${words}`);
           const json = recordingIo();
           await run(["whoami", "--json"], json, rt);
-          expect(JSON.parse(json.stdout())).toMatchObject({
-            code: "api_unreachable",
-            detail: "Proxy Authentication Required (407)",
-          });
+          const problem = JSON.parse(json.stdout()) as { code: string; detail: string };
+          expect(problem.code).toBe("api_unreachable");
+          expect(problem.detail).toMatch(raw);
           const debug = recordingIo();
           await run(["whoami", "--debug"], debug, rt);
-          expect(debug.stderr()).toMatch(
-            /no answer after \d+ ms \(Proxy Authentication Required \(407\)\)/,
-          );
+          expect(debug.stderr()).toMatch(new RegExp(`no answer after \\d+ ms \\(${raw.source}\\)`));
         } finally {
           restore?.();
           await new Promise((done) => proxy.close(done));

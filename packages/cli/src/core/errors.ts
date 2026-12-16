@@ -63,7 +63,9 @@ export type CliErrorCode =
   | "usage_invalid"
   | "mcp_url_invalid"
   | "mcp_url_insecure"
-  | "agent_not_found";
+  | "agent_not_found"
+  | "agent_path_linked"
+  | "config_dir_unsafe";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([

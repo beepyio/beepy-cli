@@ -8,6 +8,8 @@ import {
   deleteSecret,
   getSecret,
   putSecret,
+  checkConfigDir,
+  storeFailed,
   writePrivate,
   type Storage,
 } from "./key-store.js";
@@ -65,6 +67,7 @@ function readOne(value: unknown): McpConnection | null {
 }
 
 async function readAll(rt: Runtime): Promise<Connections> {
+  await checkConfigDir(rt);
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(join(configDir(rt), FILE), "utf8")) as unknown;
@@ -90,7 +93,7 @@ async function writeAll(rt: Runtime, all: Connections): Promise<void> {
   try {
     await writePrivate(rt, FILE, { version: VERSION, connections: all });
   } catch (error) {
-    throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
+    throw storeFailed(error);
   }
 }
 

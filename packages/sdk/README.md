@@ -119,15 +119,17 @@ Calls are tried up to 3 times, with the same idempotency key on every try, when 
 
 `createBeepy(options)`:
 
-| Option      | Default                |                                                      |
-| ----------- | ---------------------- | ---------------------------------------------------- |
-| `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token |
-| `baseUrl`   | `https://api.beepy.io` |                                                      |
-| `userAgent` | —                      | your product token, put in front of the SDK's        |
-| `timeoutMs` | `15000`                | time limit of one call                               |
-| `maxTries`  | `3`                    | tries of one call in all                             |
-| `onRetry`   | —                      | `(error, waitS, nextTry) => void`                    |
-| `fetch`     | global `fetch`         | your own (tests, proxies)                            |
+| Option      | Default                |                                                                                     |
+| ----------- | ---------------------- | ----------------------------------------------------------------------------------- |
+| `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token                                |
+| `baseUrl`   | `https://api.beepy.io` | https only (http for 127.0.0.1, ::1 or localhost); anything else throws `TypeError` |
+| `userAgent` | —                      | your product token, put in front of the SDK's                                       |
+| `timeoutMs` | `15000`                | time limit of one call                                                              |
+| `maxTries`  | `3`                    | tries of one call in all                                                            |
+| `onRetry`   | —                      | `(error, waitS, nextTry) => void`                                                   |
+| `fetch`     | global `fetch`         | your own (tests, proxies)                                                           |
+
+Every request is sent with `redirect: "error"`: the API never redirects, so a redirect fails the call (`BeepyNetworkError`) instead of carrying the key to another address.
 
 | Resource         | Methods                                                                                                                             |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

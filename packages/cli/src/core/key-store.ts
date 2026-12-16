@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CliError } from "./errors.js";
 import type { Runtime } from "./runtime.js";
@@ -89,10 +90,46 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
+/** A failed write of the settings or a key as the CLI error it shows; a CLI error of its own (an unsafe folder) stays. */
+export function storeFailed(error: unknown): CliError {
+  if (error instanceof CliError) return error;
+  return new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
+}
+
+/** The user ID of this process on POSIX systems; null on Windows, where modes and owners do not apply. */
+function ownUid(rt: Runtime): number | null {
+  return rt.platform === "win32" || typeof process.getuid !== "function" ? null : process.getuid();
+}
+
 /**
- * Writes a file readable only by its owner (0600 in a 0700 folder), replacing it in one step. Windows ignores those
- * modes, so a file that holds a `secret` is made owner-only there with `icacls` while it is still empty; when that
- * fails, nothing is written.
+ * The config folder is the person's own (POSIX). One that every user may write (a shared folder such as `/tmp` set as
+ * `BEEPY_CONFIG_DIR`), or one of another user that a group may write, is refused, never changed: whoever can write
+ * there can swap the settings or the stored key, and the folder is probably shared on purpose. One this user owns is
+ * made 0700 (also when its group may write, as `umask 002` leaves it), so `mkdir`'s mode holds for a folder that was
+ * already there. A missing folder passes.
+ */
+export async function checkConfigDir(rt: Runtime): Promise<void> {
+  const uid = ownUid(rt);
+  if (uid === null) return;
+  const dir = configDir(rt);
+  let info;
+  try {
+    info = await stat(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const worldWritable = (info.mode & 0o002) !== 0;
+  const othersGroupWritable = info.uid !== uid && (info.mode & 0o020) !== 0;
+  if (worldWritable || othersGroupWritable) throw new CliError("config_dir_unsafe", dir);
+  if ((info.mode & 0o077) !== 0 && info.uid === uid) await chmod(dir, 0o700);
+}
+
+/**
+ * Writes a file readable only by its owner (0600 in a 0700 folder), replacing it in one step. The temporary file has
+ * a random name and is created new (never through an existing file or link). Windows ignores those modes, so a file
+ * that holds a `secret` is made owner-only there with `icacls` while it is still empty; when that fails, nothing is
+ * written.
  */
 export async function writePrivate(
   rt: Runtime,
@@ -102,18 +139,27 @@ export async function writePrivate(
 ): Promise<void> {
   const dir = configDir(rt);
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  await checkConfigDir(rt);
   const path = join(dir, name);
-  const temp = `${path}.${String(process.pid)}.tmp`;
+  const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   if (o.secret === true && rt.platform === "win32") {
-    await writeFile(temp, "", { mode: 0o600 });
+    await writeFile(temp, "", { mode: 0o600, flag: "wx" });
     if (!(await restrictToOwner(rt, temp))) {
       await rm(temp, { force: true });
       throw new Error(`could not make ${path} readable only by you (icacls)`);
     }
   }
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await chmod(temp, 0o600);
-  await rename(temp, path);
+  try {
+    await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, {
+      mode: 0o600,
+      flag: o.secret === true && rt.platform === "win32" ? "w" : "wx",
+    });
+    await chmod(temp, 0o600);
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
 }
 
 type Json = Record<string, unknown>;
@@ -234,13 +280,28 @@ export async function updateHost(
   try {
     await writePrivate(rt, CONFIG, { version: CONFIG_VERSION, hosts });
   } catch (error) {
-    throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
+    throw storeFailed(error);
   }
   return next;
 }
 
+/**
+ * The key file. A copy that others may read (POSIX, a file this user owns, made by hand or copied in) is made 0600
+ * before it is used, as `ssh` insists on for its keys.
+ */
 async function readKeyFile(rt: Runtime): Promise<Record<string, string>> {
-  const raw = await readJson(join(configDir(rt), KEY_FILE));
+  await checkConfigDir(rt);
+  const path = join(configDir(rt), KEY_FILE);
+  const uid = ownUid(rt);
+  if (uid !== null) {
+    try {
+      const info = await stat(path);
+      if ((info.mode & 0o077) !== 0 && info.uid === uid) await chmod(path, 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  const raw = await readJson(path);
   const keys: Record<string, string> = {};
   if (isObject(raw)) {
     for (const [ref, key] of Object.entries(raw)) {
@@ -394,7 +455,7 @@ export async function putSecret(rt: Runtime, ref: string, key: string): Promise<
     await writeKeyFile(rt, ref, key);
     return { storage: "file", fellBackFrom: secure?.kind ?? null };
   } catch (error) {
-    throw new CliError("key_store_failed", error instanceof Error ? error.message : String(error));
+    throw storeFailed(error);
   }
 }
 

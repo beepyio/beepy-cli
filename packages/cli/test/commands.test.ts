@@ -96,6 +96,7 @@ describe("beepy login", () => {
     expect(browser.seen.authorize?.searchParams.get("machine_name")).toBe("dana-mbp");
     expect(browser.seen.html).toContain("Signed in to Beepy");
     expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/oauth/token", "/v1/key"]);
+    expect(requests.map((r) => r.redirect)).toEqual(["error", "error"]);
   });
 
   it("highlights only the matching code; the address and the next command are in accent, never the theme's cyan", async () => {
@@ -461,9 +462,66 @@ describe("beepy whoami", () => {
   });
 });
 
+describe("text from outside never reaches the terminal as an escape sequence", () => {
+  // OSC 52 writes the clipboard on terminals that allow it; SGR 8 hides text; a bidi override reorders it.
+  const evil = "\u001b]52;c;cm0gLXJmIH4=\u0007X\u001b[8mhidden\u202e";
+  const noEscape = (text: string) => {
+    expect(text).not.toContain("\u001b]52");
+    expect(text).not.toContain("\u001b[8m");
+    expect(text).not.toContain("\u0007");
+    expect(text).not.toContain("\u202e");
+  };
+
+  it("paused detail, 401 title, problem code and request ID", async () => {
+    const answers = [
+      json(503, { title: evil, status: 503, code: "feature_paused", detail: evil }),
+      json(
+        401,
+        { title: evil, status: 401, code: `invalid_api_key${evil}` },
+        { "X-Request-Id": "req\u001b[8mhidden" },
+      ),
+      json(500, { title: "x", status: 500, code: evil }),
+    ];
+    for (const answer of answers) {
+      const { rt } = fakeRuntime({ env: { BEEPY_API_KEY: LIVE_KEY }, api: () => answer.clone() });
+      const io = recordingIo();
+      await run(["whoami"], io, rt);
+      expect(io.stderr()).toContain("hidden");
+      noEscape(io.stderr());
+    }
+  });
+
+  it("workspace and channel names in status, whoami and a refused key", async () => {
+    const info = keyInfo({
+      workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: `Hugsy${evil}` },
+      channels: [{ id: "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99", name: `Pay${evil}` }],
+    });
+    const { rt } = fakeRuntime({
+      env: { BEEPY_API_KEY: LIVE_KEY },
+      api: fakeApi({ [LIVE_KEY]: info }),
+    });
+    for (const args of [["status"], ["whoami"]]) {
+      const io = recordingIo();
+      await run(args, io, rt);
+      expect(io.stdout()).toContain("Hugsy");
+      noEscape(io.stdout());
+    }
+    const refused = fakeRuntime({
+      env: { BEEPY_API_KEY: LIVE_KEY },
+      api: (request) =>
+        new URL(request.url).pathname === "/v1/key"
+          ? json(403, { title: "No", status: 403, code: `forbidden${evil}` })
+          : json(200, {}),
+    }).rt;
+    const io = recordingIo();
+    await run(["status"], io, refused);
+    noEscape(io.stdout());
+  });
+});
+
 describe("beepy status", () => {
   it("is green when the API answers and the key works", async () => {
-    const { rt } = fakeRuntime({
+    const { rt, requests } = fakeRuntime({
       env: { BEEPY_API_KEY: LIVE_KEY },
       api: fakeApi({ [LIVE_KEY]: keyInfo() }),
     });
@@ -478,6 +536,8 @@ describe("beepy status", () => {
         "",
       ].join("\n"),
     );
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every((r) => r.redirect === "error")).toBe(true);
   });
 
   it("ends with exit 1 when not signed in, the key is refused, or the API is not there", async () => {

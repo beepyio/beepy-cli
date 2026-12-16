@@ -14,6 +14,7 @@ import {
 import {
   batchArgument,
   findWindowsProgram,
+  opener,
   LINE_BREAK_REFUSED,
   processRuntime,
   windowsSpawn,
@@ -282,7 +283,7 @@ describe("windows: beepy run never lets cmd.exe read the arguments as commands",
     expect(windowsSpawn(["node", "a\nb"], exe, "S").args).toEqual(["a\nb"]);
   });
 
-  it("finds a program on Windows as cmd.exe does, so a missing one is reported as not found", () => {
+  it("finds a program on Windows as cmd.exe does, but never a bare name in the current folder", () => {
     const files = new Set([
       "c:\\work\\deploy.cmd",
       "c:\\tools\\terraform.exe",
@@ -300,7 +301,14 @@ describe("windows: beepy run never lets cmd.exe read the arguments as commands",
       findWindowsProgram(file, { ...lookup, ...over });
     expect(find("terraform")).toEqual({ kind: "file", path: "C:\\tools\\terraform.EXE" });
     expect(find("TERRAFORM.EXE")).toEqual({ kind: "file", path: "C:\\tools\\TERRAFORM.EXE" });
-    expect(find("deploy")).toEqual({ kind: "file", path: "C:\\work\\deploy.CMD" });
+    // CWE-427: a bare name never finds the current folder's file (cmd.exe would); a path to it does.
+    expect(find("deploy")).toBeNull();
+    expect(find(".\\deploy")).toEqual({ kind: "file", path: "C:\\work\\deploy.CMD" });
+    expect(find("./deploy")).toEqual({ kind: "file", path: "C:\\work\\deploy.CMD" });
+    files.add("c:\\work\\npm.cmd");
+    expect(find("npm")).toEqual({ kind: "file", path: "C:\\npm\\npm.CMD" });
+    expect(find("deploy", { path: ".;bin;C:\\tools" })).toBeNull();
+    files.delete("c:\\work\\npm.cmd");
     expect(find("npm")).toEqual({ kind: "file", path: "C:\\npm\\npm.CMD" });
     expect(find("bin\\job.ps1")).toEqual({ kind: "file", path: "C:\\work\\bin\\job.ps1" });
     expect(find("C:\\tools\\terraform")).toEqual({
@@ -313,6 +321,14 @@ describe("windows: beepy run never lets cmd.exe read the arguments as commands",
     expect(find("bin\\deploy")).toBeNull();
     expect(find("terraform", { path: undefined })).toBeNull();
     expect(find("job", { cwd: "C:\\work\\bin", pathext: undefined })).toBeNull();
+  });
+
+  it("opens the browser on Windows through cmd.exe by its full path, never a bare cmd", () => {
+    const [file, args] = opener("win32", "http://127.0.0.1:5/s/x", { SystemRoot: "D:\\Win" });
+    expect(file).toBe("D:\\Win\\System32\\cmd.exe");
+    expect(args).toEqual(["/c", "start", '""', "http://127.0.0.1:5/s/x"]);
+    expect(opener("darwin", "u")).toEqual(["open", ["u"]]);
+    expect(opener("linux", "u")).toEqual(["xdg-open", ["u"]]);
   });
 });
 

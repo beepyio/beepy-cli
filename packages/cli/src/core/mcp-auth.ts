@@ -41,6 +41,7 @@ async function getJson(rt: Runtime, url: string): Promise<Json> {
     response = await rt.fetch(
       new Request(url, {
         headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        redirect: "error",
         signal: AbortSignal.timeout(30_000),
       }),
     );
@@ -75,9 +76,29 @@ function address(value: unknown, what: string): string {
   }
 }
 
-/** Reads the MCP address's protected-resource metadata, then its authorisation server's metadata. */
+/** Two resource addresses name the same thing: equal once parsed, a trailing slash aside. */
+function sameResource(a: string, b: string): boolean {
+  const norm = (value: string) => {
+    try {
+      const url = new URL(value);
+      return `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+    } catch {
+      return null;
+    }
+  };
+  const left = norm(a);
+  return left !== null && left === norm(b);
+}
+
+/**
+ * Reads the MCP address's protected-resource metadata, then its authorisation server's metadata. Metadata that names
+ * another resource than the MCP address is refused (RFC 9728 §3.3): tokens would be asked for, and sent to, the wrong one.
+ */
 export async function discover(rt: Runtime, mcpUrl: string): Promise<McpAuthServer> {
   const resource = await getJson(rt, wellKnown(mcpUrl, "oauth-protected-resource"));
+  if (typeof resource.resource === "string" && !sameResource(resource.resource, mcpUrl)) {
+    throw new McpSetupError(`the server's metadata is for another address (${resource.resource})`);
+  }
   const servers = resource.authorization_servers;
   const issuer = address(Array.isArray(servers) ? servers[0] : undefined, "authorization server");
   const meta = await getJson(rt, wellKnown(issuer, "oauth-authorization-server"));
@@ -116,6 +137,7 @@ export async function registerClient(
     response = await rt.fetch(
       new Request(server.registrationEndpoint, {
         method: "POST",
+        redirect: "error",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",

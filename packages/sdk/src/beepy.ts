@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery LTD
 import {
   createBeepyClient,
-  DEFAULT_BASE_URL,
+  checkedBaseUrl,
   type BeepyClient,
   type BeepyClientOptions,
 } from "./client.js";
@@ -167,7 +167,7 @@ function busy(error: unknown): boolean {
 /** Creates the Beepy API client with resource methods. */
 export function createBeepy(options: BeepyOptions): Beepy {
   const client = createBeepyClient(options);
-  const origin = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const origin = checkedBaseUrl(options.baseUrl);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? (() => Date.now());

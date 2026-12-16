@@ -84,7 +84,7 @@ Where the key is kept:
 | Windows              | the Windows Credential Manager (a generic credential named `beepy-cli:…`, kept on this computer only)                                                                            |
 | Other, or no keyring | a file only you can read: `~/.config/beepy/credentials.json`; on Windows `%APPDATA%\beepy\credentials.json`, made owner-only with `icacls` (beepy stores no key when that fails) |
 
-When the macOS Keychain does not take the key within 10 seconds (it is locked, or waits for a person, as over SSH), beepy prints one line and keeps the key in `credentials.json` (file mode 600) instead.
+When the macOS Keychain does not take the key within 10 seconds (it is locked, or waits for a person, as over SSH), beepy prints one line and keeps the key in `credentials.json` (file mode 600) instead. A `credentials.json` that others can read (copied in by hand) is set back to mode 600 before beepy uses it.
 
 On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
@@ -266,6 +266,8 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 **Exit code.** `beepy run` always exits with the command's own exit code. If the command cannot start, the code is 127 (not found) or 126 (not runnable), as in a shell.
 
+**Finding the command.** A bare name (`npm`, `terraform`) is looked up in `PATH`, as a shell does. On Windows the current folder is never searched (cmd.exe would search it first, so a cloned repository could slip in its own `npm.cmd`), as with `NoDefaultCurrentDirectoryInExePath`, and relative `PATH` entries are skipped; write `.\deploy` for a program in the current folder.
+
 **A Beepy problem never breaks your command.** Not signed in, API not reachable, key refused: the CLI prints one warning and runs the command anyway. `--strict` makes a command that succeeded exit 1 in that case.
 
 **Output.** The command's input and output are left untouched. beepy's own lines go to stderr and start with a symbol: `›` when the command starts, `✓` when it succeeded, `✗` when it failed, `!` for a warning (`>`, `+`, `x`, `!` where the terminal cannot show them).
@@ -324,9 +326,10 @@ beepy agent remove                    # take it out again (--dry-run shows what 
 - **Which agent.** `--agent auto` (the default) looks for `.claude/`, `CLAUDE.md` or `.mcp.json` (Claude Code), `.cursor/` (Cursor), `AGENTS.md` or `.codex/` (Codex) in the current folder, or in the home folder with `--scope user`. When none is found, it exits 64 and asks for `--agent`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed.
 - **Only its own part.** The skill file and the Cursor rule carry a "Managed by beepy agent setup" line; `AGENTS.md` and `config.toml` get a block between `beepy:start` and `beepy:end`. A re-run rewrites only that part and keeps everything else; when nothing changed it writes nothing. The MCP entry is the `beepy` server under `mcpServers`; other servers and settings are kept.
 - **Not its own.** A skill file or a `beepy` MCP entry that beepy did not write is left alone and the command exits 1; `--force` replaces it. A `mcp_servers.beepy` table in `config.toml` that beepy did not write is never changed. A file that cannot be read (bad JSON, a `beepy:start` without its end) is left alone and the command exits 1.
+- **No links in the project.** With `--scope project`, a file or a folder on the way to it (`AGENTS.md`, `.codex/`, `.claude/` …) that is a symbolic link is left alone, never read or written (`symlink`), and the command exits 1: a cloned repository cannot point setup at a file outside it. The same holds for `remove`. In your home folder (`--scope user`) links are followed, as dotfile managers use them.
 - **No key.** Nothing secret is written: the skill tells the agent to read `BEEPY_API_KEY`, and `beepy mcp` signs in with a consent in your browser. Restart the agent after `--mcp` so it reads its MCP settings.
 - **Status.** `beepy agent status` shows each part as up to date, older (written by an older beepy-cli; run `beepy agent setup` again), changed by hand, not set up, or not written by beepy. `--json` on both commands prints one object (`changes` or `parts`, each with `agent`, `part`, `path` and `action` or `state`).
-- **Remove.** `beepy agent remove` (same `--agent`, `--scope` and `--dry-run`) takes out only what setup wrote: the marked skill file or Cursor rule, the `beepy:start` … `beepy:end` block, and the `beepy` MCP entry when it is the one setup writes. A file left empty is deleted; everything else stays byte for byte. A file or entry beepy did not write is left alone; a block without its end exits 1. `--json` prints `changes` with `action` (`remove`, `absent`, `not_managed`, `unreadable`, `unsupported`) and `file_deleted`.
+- **Remove.** `beepy agent remove` (same `--agent`, `--scope` and `--dry-run`) takes out only what setup wrote: the marked skill file or Cursor rule, the `beepy:start` … `beepy:end` block, and the `beepy` MCP entry when it is the one setup writes. A file left empty is deleted; everything else stays byte for byte. A file or entry beepy did not write is left alone; a block without its end exits 1. `--json` prints `changes` with `action` (`remove`, `absent`, `not_managed`, `unreadable`, `unsupported`, `symlink`) and `file_deleted`.
 
 ## Shell completion
 
@@ -373,21 +376,21 @@ A dry run cannot check what only the server knows: which channels the key reache
 
 ## Environment
 
-| Variable                | Use                                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `BEEPY_API_KEY`         | API key to use; wins over a stored key and every profile                                                              |
-| `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                      |
-| `BEEPY_CHANNEL`         | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins                                                    |
-| `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                      |
-| `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                      |
-| `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows) |
-| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                 |
-| `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                 |
-| `BEEPY_DEBUG`           | `1`: same as `--debug`                                                                                                |
-| `HTTPS_PROXY`           | A proxy for API calls, with `HTTP_PROXY` and `NO_PROXY` ([Proxy](#proxy))                                             |
-| `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                |
-| `FORCE_COLOR`           | Color even when the output is not a terminal                                                                          |
-| `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                |
+| Variable                | Use                                                                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BEEPY_API_KEY`         | API key to use; wins over a stored key and every profile                                                                                                                                                                         |
+| `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                                                                                                                                 |
+| `BEEPY_CHANNEL`         | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins                                                                                                                                                               |
+| `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                                                                                                                                 |
+| `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                                                                                                                                 |
+| `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows). On macOS and Linux beepy keeps it at mode 700 and refuses a folder other users can write (such as `/tmp`) |
+| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                                                                                                                            |
+| `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                                                                                                                            |
+| `BEEPY_DEBUG`           | `1`: same as `--debug`                                                                                                                                                                                                           |
+| `HTTPS_PROXY`           | A proxy for API calls, with `HTTP_PROXY` and `NO_PROXY` ([Proxy](#proxy))                                                                                                                                                        |
+| `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                                                                                                                           |
+| `FORCE_COLOR`           | Color even when the output is not a terminal                                                                                                                                                                                     |
+| `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                                                                                                                           |
 
 ## Colors
 

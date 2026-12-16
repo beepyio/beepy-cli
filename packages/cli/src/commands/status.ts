@@ -10,6 +10,7 @@ import type { ResolvedKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import { CLI_VERSION } from "../core/version.js";
 import { messages } from "../i18n/index.js";
+import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import { findKey, runAction, type RegisterCommand, type Scope } from "./context.js";
 import { maskedKey, reachText, type KeyInUse } from "./render.js";
@@ -86,11 +87,11 @@ function printHuman(
     );
 
   if (c.info !== null && shown !== null) {
-    const where = `${c.info.workspace?.name ?? "—"} ${s.sym("arr")} ${reachText(c.info.channel_access, c.info.channels)}`;
+    const where = `${clean(c.info.workspace?.name ?? "—")} ${s.sym("arr")} ${reachText(c.info.channel_access, c.info.channels)}`;
     row(ok, t.signedIn, `${where} (${maskedKey(s, shown)}, ${shown.from})`);
   } else if (c.rejected !== null && shown !== null) {
     const p: Problem | null = c.rejected.problem;
-    const why = t.keyRejected(String(c.rejected.status), p?.code ?? c.rejected.message);
+    const why = t.keyRejected(String(c.rejected.status), clean(p?.code ?? c.rejected.message));
     row(bad, t.signedIn, `${why}${dot}${maskedKey(s, shown)} ${shown.from}`);
   } else if (shown !== null) {
     row(warn, t.signedIn, t.notChecked);

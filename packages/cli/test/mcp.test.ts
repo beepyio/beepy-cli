@@ -197,13 +197,16 @@ async function serve(rt: Runtime, lines: readonly string[], args: readonly strin
 describe("beepy mcp: first run", () => {
   it("asks for consent in the browser, then passes messages and answers through unchanged", async () => {
     const state = newState();
-    const { rt, keychain, opened, authorized, dir } = machine(state);
+    const { rt, keychain, opened, authorized, dir, requests } = machine(state);
     const { code, io, answers, byId } = await serve(rt, [initialize, initialized, toolsList]);
 
     expect(code).toBe(0);
     expect(opened).toHaveLength(1);
     expect(answers).toHaveLength(2);
     expect(byId(2)).toBe(TOOLS_ANSWER);
+    // Discovery, registration, token and MCP calls never follow a redirect.
+    expect(requests.length).toBeGreaterThan(4);
+    expect(requests.every((r) => r.redirect === "error")).toBe(true);
     expect(JSON.parse(byId(1) ?? "")).toMatchObject({ result: { protocolVersion: "2025-06-18" } });
 
     // Registration: a public client for this run's loopback address, named after the agent.
@@ -509,6 +512,29 @@ describe("beepy mcp: pieces", () => {
           : json(200, { issuer: "https://evil.test" }),
     });
     await expect(discover(rt, MCP)).rejects.toBeInstanceOf(McpSetupError);
+  });
+
+  it("refuses protected-resource metadata that names another address (RFC 9728 §3.3)", async () => {
+    const asked: string[] = [];
+    const host = (resource: string) =>
+      fakeRuntime({
+        api: (request) => {
+          asked.push(request.url);
+          return request.url.includes("oauth-protected-resource")
+            ? json(200, { resource, authorization_servers: [AUTH] })
+            : json(200, {
+                issuer: AUTH,
+                authorization_endpoint: `${AUTH}/oauth/authorize`,
+                token_endpoint: `${AUTH}/oauth/token`,
+              });
+        },
+      }).rt;
+    await expect(discover(host("https://evil.test/mcp"), MCP)).rejects.toThrow(
+      "another address (https://evil.test/mcp)",
+    );
+    expect(asked).toHaveLength(1);
+    expect((await discover(host(`${MCP}/`), MCP)).resource).toBe(`${MCP}/`);
+    expect((await discover(host(MCP), MCP)).resource).toBe(MCP);
   });
 
   it("says each failure in one line", () => {
