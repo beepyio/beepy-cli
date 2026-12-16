@@ -54,6 +54,37 @@ describe("findInternalMarkers", () => {
 
     expect(findInternalMarkers(source)).toEqual([]);
   });
+
+  it("reads every string under an x-* extension, not only titles and descriptions", () => {
+    const source = [
+      "openapi: 3.1.0",
+      "paths:",
+      "  /v1/things:",
+      "    post:",
+      "      x-rate-limit: 20 calls a minute, then `429 rate_limited` (review S-3).",
+      "      x-audit:",
+      "        note: Logged (decisions 2026-12-15, review 4).",
+      "      x-error-codes: [rate_limited]",
+      '      description: No step-up (decisions "No step-up for customer accounts").',
+      "      responses:",
+      "        '200':",
+      "          description: OK",
+      "          content:",
+      "            application/json:",
+      "              schema:",
+      "                properties:",
+      "                  note:",
+      "                    type: string",
+      "                    default: review 4",
+      "",
+    ].join("\n");
+
+    expect(findInternalMarkers(source)).toEqual([
+      { where: "/paths/~1v1~1things/post/x-rate-limit", text: "review S-3" },
+      { where: "/paths/~1v1~1things/post/x-audit/note", text: "decisions 2026" },
+      { where: "/paths/~1v1~1things/post/description", text: 'decisions "' },
+    ]);
+  });
 });
 
 describe("firstInternalText", () => {
@@ -65,6 +96,10 @@ describe("firstInternalText", () => {
     ["The founder asked for it.", "founder"],
     ["Owned by the pm.", "pm"],
     ["Raised in review 4.", "review 4"],
+    ["Raised in review S-3.", "review S-3"],
+    ["Raised in review S3.", "review S3"],
+    ['As agreed (decisions "Sign-in without an app").', 'decisions "'],
+    ["As agreed (decisions 2026-01-05, 2026-01-06).", "decisions 2026"],
     ["Answer to Q13.", "Q13"],
     ["Rule O9-2 applies.", "O9-2"],
     ["Open point QA1 and DM-3.", "QA1"],
