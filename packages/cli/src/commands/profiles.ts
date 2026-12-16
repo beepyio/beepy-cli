@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
 import { createApi } from "../core/api.js";
 import { apiHost, resolveApiUrl } from "../core/api-url.js";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { approved, type Ask } from "@beepyio/sdk";
 import { MAX_TRIES, type Api } from "./api.js";
 import { APPROVE, CONFIRM_KEY } from "./ask-input.js";

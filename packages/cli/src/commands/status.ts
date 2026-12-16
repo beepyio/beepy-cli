@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
 import type { KeyInfo, Problem } from "@beepyio/sdk";
 import { createApi, probeApi, type Reachability } from "../core/api.js";

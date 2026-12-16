@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
 import { isCi } from "../core/ci.js";
 import { resolveKey, type ResolvedKey } from "../core/profiles.js";

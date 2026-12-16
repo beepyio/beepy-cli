@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { Option, type Command } from "commander";
 import type { BodyType, KeyInfo, PostCreate, PostWriteResult, Priority, Tone } from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";

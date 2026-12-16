@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { Argument, type Command, type Option } from "commander";
 import { ExitCode } from "../core/exit-codes.js";
 import { messages } from "../i18n/index.js";

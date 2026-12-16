@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 
 /** One line of a diff: kept (` `), removed (`-`) or added (`+`); `gap` stands for kept lines left out. */
 export type DiffLine =

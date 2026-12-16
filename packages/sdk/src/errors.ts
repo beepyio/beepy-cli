@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { Problem } from "./generated/public-v1.js";
 
 /** The API answered with an error: a problem response (RFC 9457) or, rarely, a bare HTTP status. */

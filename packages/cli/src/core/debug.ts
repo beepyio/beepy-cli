@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { networkReason } from "./api.js";
 import type { Runtime } from "./runtime.js";
 import { CLI_VERSION } from "./version.js";

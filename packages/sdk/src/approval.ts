@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { WaitResult } from "./beepy.js";
 import type { Ask } from "./generated/public-v1.js";
 

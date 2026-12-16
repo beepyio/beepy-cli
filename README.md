@@ -150,4 +150,4 @@ More (`BEEPY_CONFIG_DIR`, `BEEPY_NO_UPDATE_CHECK`, `BEEPY_THEME`, `BEEPY_DEBUG`,
 - **Security:** report problems privately, as [`SECURITY.md`](SECURITY.md) describes. Never in a public issue.
 - **Getting help:** [docs](https://docs.beepy.io/cli) for how-to; [Beepy support](https://beepy.io/support) for your account, billing or delivery; [issues](https://github.com/beepyio/beepy-cli/issues) for a bug in the CLI or the SDK.
 - **Contributing:** see [`CONTRIBUTING.md`](CONTRIBUTING.md) (setup, testing a build) and the [Code of Conduct](CODE_OF_CONDUCT.md).
-- **License:** [MIT](LICENSE). Copyright (c) 2026 Joystery LTD. The Beepy name and logos are trademarks of Joystery LTD and are not covered by the code license.
+- **License:** [MIT](LICENSE). Copyright (c) 2026 Joystery Ltd. The Beepy name and logos are trademarks of Joystery Ltd and are not covered by the code license.

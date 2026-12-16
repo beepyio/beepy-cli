@@ -153,4 +153,4 @@ throw for an HTTP error.
 · [Security policy](https://github.com/beepyio/beepy-cli/security/policy) · [Privacy Policy](https://beepy.io/privacy) ·
 [Terms of Service](https://beepy.io/terms)
 
-MIT licensed. The Beepy name and logos are trademarks of Joystery LTD and are not covered by the code license.
+MIT licensed. The Beepy name and logos are trademarks of Joystery Ltd and are not covered by the code license.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { Command, CommanderError, Help, Option } from "commander";
 import { commands, type Context } from "./commands/index.js";
 import { problemJson } from "./commands/render.js";

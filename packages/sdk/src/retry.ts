@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { BeepyApiError, BeepyNetworkError } from "./errors.js";
 
 /** Default number of tries of one call, all with the same idempotency key. */

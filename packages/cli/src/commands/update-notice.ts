@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { isCi } from "../core/ci.js";
 import { startUpdateCheck, type UpdateNotice } from "../core/update-check.js";
 import { CLI_VERSION } from "../core/version.js";

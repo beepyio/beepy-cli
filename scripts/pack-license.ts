@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 // Puts the repository LICENSE (and, with `readme`, the repository README) into the package being packed and takes them out
 // again afterwards. npm runs this in the package folder: `prepack` → `add`, `postpack` → `remove`. The copies are git-ignored.
 // The README's relative links and images point into the repository, so they are made absolute for the npm page.

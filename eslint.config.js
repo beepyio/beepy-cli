@@ -106,7 +106,7 @@ const sdkRuntime = {
 };
 
 /** Every hand-written source file starts with the licence header (after a shebang, if any). */
-const LICENCE_HEADER = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Joystery LTD\n";
+const LICENCE_HEADER = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Joystery Ltd\n";
 const licence = {
   rules: {
     header: {

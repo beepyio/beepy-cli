@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { networkReason, USER_AGENT } from "./api.js";
 import { isCi } from "./ci.js";
 import { NetworkError, SignInError } from "./errors.js";

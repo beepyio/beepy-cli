@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { registerAgent } from "./agent.js";
 import { registerAsk } from "./ask.js";
 import { registerChannels } from "./channels.js";

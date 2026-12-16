@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 // Installs the packed npm tarballs into an empty project and runs the `beepy` command npm links for them, as a user would.
 // Usage: node scripts/smoke-npm.ts [folder with beepyio-sdk-*.tgz and beepyio-cli-*.tgz]
 // Without a folder, both workspaces are packed first (build them before). Needs the npm registry for commander / openapi-fetch.

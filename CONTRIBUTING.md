@@ -62,7 +62,7 @@ Imports go one way, and ESLint enforces it: `bin → program → commands → co
 - Only `core/` creates the API client; other folders import SDK types with `import type`.
 - The SDK uses web APIs only (`fetch`, `URL`, `Request`): no Node.js built-ins, so it runs in Node.js, Bun, Deno and edge runtimes.
 
-New source files start with the license header `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 Joystery LTD` (under the shebang, if any); `npm run lint` checks it and `npx eslint --fix` adds it.
+New source files start with the license header `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 Joystery Ltd` (under the shebang, if any); `npm run lint` checks it and `npx eslint --fix` adds it.
 
 ## Testing a build
 

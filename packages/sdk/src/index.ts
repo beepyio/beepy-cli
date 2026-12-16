@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 export { createBeepyClient, DEFAULT_BASE_URL } from "./client.js";
 export type { BeepyClient, BeepyClientOptions } from "./client.js";
 export { approved } from "./approval.js";

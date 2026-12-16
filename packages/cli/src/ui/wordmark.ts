@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
-// The Beepy wordmark is a trademark of Joystery LTD and is not covered by the code licence.
+// Copyright (c) 2026 Joystery Ltd
+// The Beepy wordmark is a trademark of Joystery Ltd and is not covered by the code licence.
 // Copied unchanged from the brand masters (colour on light, colour on dark).
 
 /** Wordmark for light backgrounds. */

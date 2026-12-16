@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
 import { indentUnit, removeNested, setNested } from "../src/core/json-edit.js";
 

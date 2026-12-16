@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 /** Prefix of a Beepy key (`bpy_live_`, `bpy_test_`, `bpy_dev_`), or "" when the key has none. */
 export function keyPrefix(key: string): string {
   return /^bp[a-z]_[a-z]+_/.exec(key)?.[0] ?? "";

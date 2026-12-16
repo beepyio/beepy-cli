@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { DEFAULT_BASE_URL } from "@beepyio/sdk";
 import { CliError, type CliErrorCode } from "./errors.js";
 

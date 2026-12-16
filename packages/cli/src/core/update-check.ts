@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { configDir, writePrivate } from "./key-store.js";

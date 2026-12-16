@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
 import { apiHost, resolveApiUrl, resolveMcpUrl } from "../core/api-url.js";
 import { hasConnection } from "../core/mcp-store.js";

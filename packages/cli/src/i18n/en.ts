@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 /**
  * Every text the user sees, by key. English is the only language shipped; another language is a new file with the same
  * shape (`Messages`), chosen in ./index.ts. Symbols and colors are added by ui/, never written here: a text whose

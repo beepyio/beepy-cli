@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 // Edits one member of a JSON file in place: every other byte of the file (other entries, their order, spacing and line
 // ends) stays as the user wrote it. Only for text that `JSON.parse` already accepted.
 

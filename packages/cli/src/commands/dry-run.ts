@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import type { IgnoredTag } from "@beepyio/sdk";
 import { CLIENT_USER_AGENT } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";

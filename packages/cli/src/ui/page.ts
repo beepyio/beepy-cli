@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { WORDMARK_ON_DARK, WORDMARK_ON_LIGHT } from "./wordmark.js";
 
 /** Which way the browser step ended. */

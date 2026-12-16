@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 /** Release helpers shared by the scripts and their tests: no file or process access here. */
 
 export const REPO_URL = "https://github.com/beepyio/beepy-cli";

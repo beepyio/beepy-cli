@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 import { randomBytes } from "node:crypto";
 import { CliError } from "./errors.js";
 import { keyHint } from "./key-mask.js";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 const UNITS: readonly (readonly [string, number])[] = [
   ["d", 86_400],
   ["h", 3_600],

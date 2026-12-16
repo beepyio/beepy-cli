@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Joystery LTD
+// Copyright (c) 2026 Joystery Ltd
 // Builds the single-file `beepy` programs with Bun, packs each as beepy-<os>-<arch>.tar.gz (program + LICENSE) and writes
 // SHA256SUMS next to them. Usage: node scripts/build-programs.ts [--out <folder>] [<os>-<arch> ...]
 // Needs Bun (the BUN environment variable or `bun` on PATH) and the built SDK (`npm run build`). Bun cross-compiles the Linux
