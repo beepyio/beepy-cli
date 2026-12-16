@@ -17,7 +17,7 @@ import {
   tailLines,
   type Tail,
 } from "../core/run-input.js";
-import type { ChildExit, Runtime } from "../core/runtime.js";
+import { LINE_BREAK_REFUSED, type ChildExit, type Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
 import type { Style } from "../ui/style.js";
@@ -153,7 +153,7 @@ function outcomeOf(exit: ChildExit | null, spawnError: unknown): Outcome {
       result: "failed",
       code: missing ? NOT_FOUND : NOT_RUNNABLE,
       signal: null,
-      notStarted: missing ? t.notFound : t.notRunnable,
+      notStarted: missing ? t.notFound : code === LINE_BREAK_REFUSED ? t.lineBreak : t.notRunnable,
     };
   }
   if (exit.signal !== null) {

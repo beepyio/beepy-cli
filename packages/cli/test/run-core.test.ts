@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CliError } from "../src/core/errors.js";
 import {
@@ -8,7 +11,15 @@ import {
   newRunKey,
   tailLines,
 } from "../src/core/run-input.js";
-import { processRuntime, windowsCommandLine, windowsProgramExists } from "../src/core/runtime.js";
+import {
+  batchArgument,
+  findWindowsProgram,
+  LINE_BREAK_REFUSED,
+  processRuntime,
+  windowsSpawn,
+  type WindowsLookup,
+  type WindowsProgram,
+} from "../src/core/runtime.js";
 
 const code = (fn: () => unknown) => {
   try {
@@ -116,17 +127,159 @@ describe("output tail", () => {
   });
 });
 
-describe("windows command line", () => {
-  it("passes plain arguments through and quotes the ones cmd.exe would split or read", () => {
-    expect(windowsCommandLine(["npm", "run", "deploy"])).toBe("npm run deploy");
-    expect(windowsCommandLine(["node", "-e", "console.log('a b')"])).toBe(
-      `node -e "console.log('a b')"`,
+/**
+ * What cmd.exe does to the text after `/s /c`, by its documented rules: the outer quotes come off, `%VAR%` is expanded
+ * (`%cd:~,%` is an empty slice; an undefined name keeps its `%` and the scan goes on at the next one), then `"` flips the
+ * in-quotes state and, outside quotes, `^` takes the next character as it is. `unquoted` collects the characters that
+ * would end the command or start another (`&`, `|`, `<`, `>`, `(`, `)`) seen outside quotes. With `env` null, no
+ * `%VAR%` is expanded: a batch file's line after `%*` is put in, which cmd.exe does not scan for `%` again.
+ */
+function cmdParse(text: string, env: Readonly<Record<string, string>> | null) {
+  let expanded = env === null ? text : "";
+  for (let i = 0; env !== null && i < text.length;) {
+    const end = text[i] === "%" ? text.indexOf("%", i + 1) : -1;
+    if (end === -1) {
+      expanded += text[i] ?? "";
+      i += 1;
+      continue;
+    }
+    const name = text.slice(i + 1, end);
+    const slice = /^(\w+):~,$/.exec(name);
+    if (slice !== null && env[slice[1] ?? ""] !== undefined) {
+      i = end + 1;
+    } else if (env[name] !== undefined) {
+      expanded += env[name];
+      i = end + 1;
+    } else {
+      expanded += "%";
+      i += 1;
+    }
+  }
+  let out = "";
+  let inQuotes = false;
+  const unquoted: string[] = [];
+  for (let i = 0; i < expanded.length; i += 1) {
+    const c = expanded[i] ?? "";
+    if (c === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && c === "^") {
+      i += 1;
+      out += expanded[i] ?? "";
+      continue;
+    } else if (!inQuotes && /[&|<>()]/.test(c)) unquoted.push(c);
+    out += c;
+  }
+  return { out, unquoted };
+}
+
+/** How a program built on the C runtime splits its command line into arguments (rules since 2008). */
+function crtArgs(line: string): string[] {
+  const args: string[] = [];
+  let i = 0;
+  while (i < line.length) {
+    while (line[i] === " " || line[i] === "\t") i += 1;
+    if (i >= line.length) break;
+    let arg = "";
+    let inQuotes = false;
+    while (i < line.length && (inQuotes || (line[i] !== " " && line[i] !== "\t"))) {
+      let slashes = 0;
+      while (line[i] === "\\") {
+        slashes += 1;
+        i += 1;
+      }
+      if (line[i] === '"') {
+        arg += "\\".repeat(Math.floor(slashes / 2));
+        if (slashes % 2 === 1) {
+          arg += '"';
+          i += 1;
+        } else if (inQuotes && line[i + 1] === '"') {
+          arg += '"';
+          i += 2;
+        } else {
+          inQuotes = !inQuotes;
+          i += 1;
+        }
+      } else {
+        arg += "\\".repeat(slashes);
+        if (i < line.length) arg += line[i] ?? "";
+        i += 1;
+      }
+    }
+    args.push(arg);
+  }
+  return args;
+}
+
+/** Arguments that broke the old cmd.exe quoting, and the other characters cmd.exe reads. */
+const HOSTILE = [
+  'a"&calc&"b',
+  "%PATH%",
+  "100%",
+  "50% and %PATH% and %cd%",
+  "a^b",
+  "!PATH!",
+  "(x)",
+  "a|b",
+  "<in >out",
+  "",
+  "a b",
+  'say "hi"',
+  "C:\\dir with space\\",
+  'a\\"b',
+  '\\\\"&calc',
+  "tab\there",
+  "été",
+  "--flag=value",
+];
+const CMD_ENV = { PATH: "EXPANDED", cd: "C:\\work" };
+
+describe("windows: beepy run never lets cmd.exe read the arguments as commands", () => {
+  const exe: WindowsProgram = { kind: "file", path: "C:\\nodejs\\node.exe" };
+  const shim: WindowsProgram = { kind: "file", path: "C:\\work\\node_modules\\.bin\\notify.cmd" };
+
+  it("starts a program (.exe, .com) directly with the arguments as they are, without cmd.exe", () => {
+    expect(windowsSpawn(["node", "notify.js", 'a"&calc&"b'], exe, "C:\\Windows\\System32")).toEqual(
+      { file: "C:\\nodejs\\node.exe", args: ["notify.js", 'a"&calc&"b'], verbatim: false },
     );
-    expect(windowsCommandLine(["echo", "a&b", "", "100%"])).toBe('echo "a&b" "" "100%"');
-    expect(windowsCommandLine(["x", 'say "hi"', "C:\\dir with space\\"])).toBe(
-      'x "say \\"hi\\"" "C:\\dir with space\\\\"',
-    );
-    expect(windowsCommandLine(["x", 'a\\"b'])).toBe('x "a\\\\\\"b"');
+    const com = windowsSpawn(["more", ...HOSTILE], { kind: "file", path: "C:\\W\\more.COM" }, "S");
+    expect(com).toEqual({ file: "C:\\W\\more.COM", args: HOSTILE, verbatim: false });
+  });
+
+  it("runs a .cmd / .bat file through cmd.exe so the file gets exactly the arguments, even when it passes %* on", () => {
+    const plan = windowsSpawn(["notify", ...HOSTILE], shim, "C:\\Windows\\System32");
+    expect(plan.file).toBe("C:\\Windows\\System32\\cmd.exe");
+    expect(plan.verbatim).toBe(true);
+    expect(plan.args.slice(0, 5)).toEqual(["/e:ON", "/v:OFF", "/d", "/s", "/c"]);
+    const text = plan.args[5] ?? "";
+    expect(text.startsWith('"') && text.endsWith('"')).toBe(true);
+    const first = cmdParse(text.slice(1, -1), CMD_ENV);
+    expect(first.unquoted).toEqual([]);
+    expect(first.out).not.toContain("EXPANDED");
+    // The shim's own line: `"node" "notify.js" %*`. cmd.exe reads the arguments a second time there.
+    const rest = first.out.slice(first.out.indexOf('" ') + 2);
+    const second = cmdParse(`"C:\\nodejs\\node.exe" "notify.js" ${rest}`, null);
+    expect(second.unquoted).toEqual([]);
+    expect(crtArgs(second.out)).toEqual(["C:\\nodejs\\node.exe", "notify.js", ...HOSTILE]);
+    expect(crtArgs(first.out)).toEqual([shim.path, ...HOSTILE]);
+  });
+
+  it("names a built-in command bare, makes a % in a file name safe, and leaves plain arguments as they are", () => {
+    const echo = windowsSpawn(["ECHO", "a&b"], { kind: "builtin", name: "echo" }, "S");
+    expect(echo.args[5]).toBe('"echo "a&b""');
+    const odd = windowsSpawn(["x"], { kind: "file", path: "C:\\100%\\x.bat" }, "S");
+    expect(cmdParse((odd.args[5] ?? "").slice(1, -1), CMD_ENV).out).toBe('"C:\\100%\\x.bat"');
+    expect(batchArgument("Deploy:prod/v1.2_@main")).toBe("Deploy:prod/v1.2_@main");
+    // `=`, `,` and `;` split a batch file's `%1` `%2` …: quoted.
+    expect(batchArgument("--title=a,b;c")).toBe('"--title=a,b;c"');
+    expect(batchArgument("C:\\dir\\")).toBe('"C:\\dir\\\\"');
+  });
+
+  it("refuses an argument with a line break where cmd.exe would read it", () => {
+    for (const arg of ["a\nb", "a\r\n&calc"]) {
+      expect(() => windowsSpawn(["notify", arg], shim, "S")).toThrow(
+        expect.objectContaining({ code: LINE_BREAK_REFUSED }),
+      );
+    }
+    expect(windowsSpawn(["node", "a\nb"], exe, "S").args).toEqual(["a\nb"]);
   });
 
   it("finds a program on Windows as cmd.exe does, so a missing one is reported as not found", () => {
@@ -134,26 +287,32 @@ describe("windows command line", () => {
       "c:\\work\\deploy.cmd",
       "c:\\tools\\terraform.exe",
       "c:\\work\\bin\\job.ps1",
+      "c:\\npm\\npm",
+      "c:\\npm\\npm.cmd",
     ]);
-    const lookup = {
+    const lookup: WindowsLookup = {
       cwd: "C:\\work",
-      path: 'C:\\Windows;"C:\\tools";;',
+      path: 'C:\\Windows;"C:\\tools";;C:\\npm',
       pathext: ".COM;.EXE;.BAT;.CMD",
       isFile: (path: string) => files.has(path.toLowerCase()),
     };
-    expect(windowsProgramExists("terraform", lookup)).toBe(true);
-    expect(windowsProgramExists("TERRAFORM.EXE", lookup)).toBe(true);
-    expect(windowsProgramExists("deploy", lookup)).toBe(true);
-    expect(windowsProgramExists("bin\\job.ps1", lookup)).toBe(true);
-    expect(windowsProgramExists("C:\\tools\\terraform", lookup)).toBe(true);
-    expect(windowsProgramExists("echo", lookup)).toBe(true);
-    expect(windowsProgramExists("DIR", lookup)).toBe(true);
-    expect(windowsProgramExists("beepy-test-no-such-program", lookup)).toBe(false);
-    expect(windowsProgramExists("bin\\deploy", lookup)).toBe(false);
-    expect(windowsProgramExists("terraform", { ...lookup, path: undefined })).toBe(false);
-    expect(
-      windowsProgramExists("job", { ...lookup, cwd: "C:\\work\\bin", pathext: undefined }),
-    ).toBe(false);
+    const find = (file: string, over: Partial<WindowsLookup> = {}) =>
+      findWindowsProgram(file, { ...lookup, ...over });
+    expect(find("terraform")).toEqual({ kind: "file", path: "C:\\tools\\terraform.EXE" });
+    expect(find("TERRAFORM.EXE")).toEqual({ kind: "file", path: "C:\\tools\\TERRAFORM.EXE" });
+    expect(find("deploy")).toEqual({ kind: "file", path: "C:\\work\\deploy.CMD" });
+    expect(find("npm")).toEqual({ kind: "file", path: "C:\\npm\\npm.CMD" });
+    expect(find("bin\\job.ps1")).toEqual({ kind: "file", path: "C:\\work\\bin\\job.ps1" });
+    expect(find("C:\\tools\\terraform")).toEqual({
+      kind: "file",
+      path: "C:\\tools\\terraform.EXE",
+    });
+    expect(find("echo")).toEqual({ kind: "builtin", name: "echo" });
+    expect(find("DIR")).toEqual({ kind: "builtin", name: "dir" });
+    expect(find("beepy-test-no-such-program")).toBeNull();
+    expect(find("bin\\deploy")).toBeNull();
+    expect(find("terraform", { path: undefined })).toBeNull();
+    expect(find("job", { cwd: "C:\\work\\bin", pathext: undefined })).toBeNull();
   });
 });
 
@@ -179,6 +338,46 @@ describe("process runtime: the wrapped command", () => {
     expect(seen).toContain("tail check out\n");
     expect(seen).toContain("tail check err\n");
   });
+
+  it("hands hostile arguments to a program unchanged (the program runs directly, also on Windows)", async () => {
+    const chunks: Uint8Array[] = [];
+    const script = "process.stdout.write('\\n' + JSON.stringify(process.argv.slice(1)) + '\\n')";
+    const args = HOSTILE.filter((arg) => arg !== "");
+    const child = rt.spawn([process.execPath, "-e", script, ...args], (chunk) => {
+      chunks.push(chunk);
+    });
+    await expect(child.exited).resolves.toEqual({ code: 0, signal: null });
+    expect(JSON.parse(Buffer.concat(chunks).toString().trim())).toEqual(args);
+  });
+
+  it.runIf(process.platform === "win32")(
+    "hands hostile arguments to a .cmd file that passes %* on, and no injected command runs",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "beepy-run-"));
+      try {
+        const print = join(dir, "print.js");
+        writeFileSync(
+          print,
+          "process.stdout.write('\\n' + JSON.stringify(process.argv.slice(2)) + '\\n')",
+        );
+        writeFileSync(join(dir, "print.cmd"), `@"${process.execPath}" "${print}" %*\r\n`);
+        const args = [...HOSTILE, 'a"&echo INJECTED&"b'];
+        const chunks: Uint8Array[] = [];
+        const child = rt.spawn([join(dir, "print.cmd"), ...args], (chunk) => {
+          chunks.push(chunk);
+        });
+        await expect(child.exited).resolves.toEqual({ code: 0, signal: null });
+        const out = Buffer.concat(chunks).toString().trim();
+        expect(out.split(/\r?\n/)).toHaveLength(1);
+        expect(JSON.parse(out)).toEqual(args);
+        await expect(rt.spawn([join(dir, "print.cmd"), "a\nb"]).exited).rejects.toMatchObject({
+          code: LINE_BREAK_REFUSED,
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32")("reports the signal that ended the command", async () => {
     const child = rt.spawn([process.execPath, "-e", "setTimeout(() => {}, 10000)"]);

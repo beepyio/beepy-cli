@@ -549,6 +549,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `${em("Could not start")} "${title}": ${why}`,
     notFound: "command not found",
     notRunnable: "not allowed to run it",
+    lineBreak: "an argument holds a line break",
     exit: (code: string) => `exit ${code}`,
     posted: (where: string) => `Posted to ${where}`,
     postNotPosted: "Not posted",

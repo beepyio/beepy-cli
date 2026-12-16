@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
 import { followEnvProxy, proxyAwareFetch } from "./proxy.js";
 import { queryBackground } from "./terminal-query.js";
+import { windowsSystemDir } from "./windows-store.js";
 
 export interface ExecResult {
   readonly code: number;
@@ -167,22 +168,32 @@ function stdinIsPiped(): boolean {
 /** After the command ends, how long its pipes may still bring output. */
 const PIPE_GRACE_MS = 500;
 
-/** cmd.exe metacharacters: an argument holding one (or a space or a quote) is quoted. */
-const CMD_SPECIAL = /[\s"&|<>^()%!]/;
+/** Line breaks: cmd.exe ends a command at one. */
+const LINE_BREAK = /[\r\n]/;
 
 /**
- * The command line for `cmd.exe /d /s /c` on Windows, so `npm`, `npx` and other `.cmd` shims run as typed. Plain
- * arguments pass through as they are; one with a space, a quote or a cmd metacharacter is put in double quotes, with
- * quotes and the backslashes before them escaped as programs built on the C runtime read them.
+ * The error code `beepy run` gets when an argument holds a line break and the command must go through cmd.exe: cmd.exe
+ * ends the command at a line break, so the rest would be dropped or run as a command of its own.
  */
-export function windowsCommandLine(argv: readonly string[]): string {
-  return argv
-    .map((arg) => {
-      if (arg !== "" && !CMD_SPECIAL.test(arg)) return arg;
-      const escaped = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
-      return `"${escaped}"`;
-    })
-    .join(" ");
+export const LINE_BREAK_REFUSED = "ERR_BEEPY_LINE_BREAK";
+
+/** Characters a batch-file argument may hold without quotes (besides letters, digits and every non-ASCII letter). */
+const BATCH_PLAIN = /^[\p{L}\p{N}#$*+\-./:?@\\_]+$/u;
+
+/**
+ * One argument for a command line cmd.exe reads and then hands to a `.cmd` / `.bat` file, as Rust's standard library
+ * builds it since the 2024 batch-file fix. Anything but plain characters is quoted; a quote inside is doubled (`""`),
+ * so cmd.exe's in-quotes state never flips, not even when the batch file passes `%*` on and cmd.exe reads it again,
+ * and the C runtime still reads `""` inside quotes as one quote. Backslashes are doubled only before a quote. Every
+ * `%` becomes `%%cd:~,%` (an empty slice of `%cd%` after it), so no `%VAR%` is ever expanded.
+ */
+export function batchArgument(arg: string): string {
+  if (arg !== "" && BATCH_PLAIN.test(arg) && !arg.endsWith("\\")) return arg;
+  const escaped = arg
+    .replace(/(\\*)"/g, '$1$1""')
+    .replace(/(\\+)$/, "$1$1")
+    .replace(/%/g, "%%cd:~,%");
+  return `"${escaped}"`;
 }
 
 /** Commands built into cmd.exe: they are not files, so they are never looked up. */
@@ -204,19 +215,74 @@ export interface WindowsLookup {
   readonly isFile: (path: string) => boolean;
 }
 
+/** What cmd.exe would run for a command: one of its built-in commands, or a file. */
+export type WindowsProgram =
+  | { readonly kind: "builtin"; readonly name: string }
+  | { readonly kind: "file"; readonly path: string };
+
 /**
- * Whether cmd.exe can find `file` as cmd.exe does: a built-in command, or a file as named or with a `PATHEXT` ending.
- * cmd.exe ends with exit code 1 for a program it cannot find, so `beepy run` checks first to report "not found" (127).
+ * Finds `file` as cmd.exe does: a built-in command, or a file in the place it names (else the current folder, then every
+ * `PATH` folder). A name with an ending of its own (`job.ps1`) is tried as typed first; one without (`npm`) only with a
+ * `PATHEXT` ending, so `npm` finds `npm.cmd` and never the `npm` shell script beside it. Null when nothing is found:
+ * cmd.exe ends with exit code 1 then, so `beepy run` checks first to report "not found" (127).
  */
-export function windowsProgramExists(file: string, lookup: WindowsLookup): boolean {
-  if (CMD_BUILTINS.has(file.toLowerCase())) return true;
-  const endings = ["", ...(lookup.pathext ?? DEFAULT_PATHEXT).split(";").filter((e) => e !== "")];
-  const named = (base: string) => endings.some((ending) => lookup.isFile(`${base}${ending}`));
-  if (/[\\/:]/.test(file)) return named(win32.resolve(lookup.cwd, file));
-  const folders = [lookup.cwd, ...(lookup.path ?? "").split(";")]
-    .map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
-    .filter((folder) => folder !== "");
-  return folders.some((folder) => named(win32.join(folder, file)));
+export function findWindowsProgram(file: string, lookup: WindowsLookup): WindowsProgram | null {
+  if (CMD_BUILTINS.has(file.toLowerCase())) return { kind: "builtin", name: file.toLowerCase() };
+  const pathext = (lookup.pathext ?? DEFAULT_PATHEXT)
+    .split(";")
+    .map((ending) => ending.trim())
+    .filter((ending) => ending.startsWith("."));
+  const endings = win32.extname(file) === "" ? pathext : ["", ...pathext];
+  const named = (base: string) =>
+    endings.map((ending) => `${base}${ending}`).find((path) => lookup.isFile(path));
+  const folders = /[\\/:]/.test(file)
+    ? [lookup.cwd]
+    : [lookup.cwd, ...(lookup.path ?? "").split(";")]
+        .map((folder) => folder.trim().replace(/^"(.*)"$/, "$1"))
+        .filter((folder) => folder !== "");
+  for (const folder of folders) {
+    const path = named(win32.resolve(folder, file));
+    if (path !== undefined) return { kind: "file", path };
+  }
+  return null;
+}
+
+/** How to start a command on Windows: the program, its arguments, and whether they are passed on exactly as given. */
+export interface WindowsSpawn {
+  readonly file: string;
+  readonly args: readonly string[];
+  /** True for cmd.exe: its command line is built here, so Node must not quote it again. */
+  readonly verbatim: boolean;
+}
+
+/**
+ * How `beepy run` starts `argv` on Windows without a second shell parse. A program (`.exe`, `.com`) starts directly
+ * from its full path with the arguments as they are; Node quotes them as the C runtime reads them, and cmd.exe never
+ * sees them. Only what needs cmd.exe (`.cmd` / `.bat` shims such as `npm`, built-in commands, files opened by type)
+ * goes through it: `cmd.exe /e:ON /v:OFF /d /s /c "…"` from Windows' own folder, every argument made safe by
+ * {@link batchArgument}, `!VAR!` off. Throws ({@link LINE_BREAK_REFUSED}) for an argument with a line break there.
+ */
+export function windowsSpawn(
+  argv: readonly [string, ...string[]],
+  program: WindowsProgram,
+  systemDir: string,
+): WindowsSpawn {
+  const args = argv.slice(1);
+  if (program.kind === "file" && /\.(?:exe|com)$/i.test(program.path)) {
+    return { file: program.path, args, verbatim: false };
+  }
+  if (args.some((arg) => LINE_BREAK.test(arg))) {
+    throw Object.assign(new Error("an argument holds a line break"), { code: LINE_BREAK_REFUSED });
+  }
+  // A file name never holds a quote; a `%` in it is made safe like one in an argument.
+  const name =
+    program.kind === "builtin" ? program.name : `"${program.path.replace(/%/g, "%%cd:~,%")}"`;
+  const line = [name, ...args.map(batchArgument)].join(" ");
+  return {
+    file: win32.join(systemDir, "cmd.exe"),
+    args: ["/e:ON", "/v:OFF", "/d", "/s", "/c", `"${line}"`],
+    verbatim: true,
+  };
 }
 
 function isFileOrUnknown(path: string): boolean {
@@ -228,16 +294,41 @@ function isFileOrUnknown(path: string): boolean {
   }
 }
 
+/** A command that never started: `exited` rejects with `error`, as it does when `spawn` cannot start a program. */
+function notStarted(error: Error): Child {
+  const exited = Promise.reject<ChildExit>(error);
+  exited.catch(() => undefined);
+  return { exited, kill: () => undefined };
+}
+
 /** The error `spawn` gives for a program that does not exist, for a command cmd.exe would not find. */
-function notFound(file: string): Child {
-  const error = Object.assign(new Error(`spawn ${file} ENOENT`), {
+function notFoundError(file: string): Error {
+  return Object.assign(new Error(`spawn ${file} ENOENT`), {
     code: "ENOENT",
     syscall: `spawn ${file}`,
     path: file,
   });
-  const exited = Promise.reject<ChildExit>(error);
-  exited.catch(() => undefined);
-  return { exited, kill: () => undefined };
+}
+
+/** Starts `argv` on Windows by {@link windowsSpawn}, or a command that never started. */
+function spawnWindows(
+  argv: readonly [string, ...string[]],
+  options: SpawnOptions,
+): ChildProcess | Child {
+  const [file] = argv;
+  const program = findWindowsProgram(file, {
+    cwd: process.cwd(),
+    path: process.env.PATH,
+    pathext: process.env.PATHEXT,
+    isFile: isFileOrUnknown,
+  });
+  if (program === null) return notStarted(notFoundError(file));
+  try {
+    const plan = windowsSpawn(argv, program, windowsSystemDir(process.env));
+    return spawn(plan.file, plan.args, { ...options, windowsVerbatimArguments: plan.verbatim });
+  } catch (error) {
+    return notStarted(error as Error);
+  }
 }
 
 function spawnChild(
@@ -245,24 +336,13 @@ function spawnChild(
   onOutput?: (chunk: Uint8Array) => void,
 ): Child {
   const [file, ...args] = argv;
-  if (
-    process.platform === "win32" &&
-    !windowsProgramExists(file, {
-      cwd: process.cwd(),
-      path: process.env.PATH,
-      pathext: process.env.PATHEXT,
-      isFile: isFileOrUnknown,
-    })
-  ) {
-    return notFound(file);
-  }
   const options: SpawnOptions = {
     stdio: onOutput === undefined ? "inherit" : ["inherit", "pipe", "pipe"],
   };
-  const child: ChildProcess =
-    process.platform === "win32"
-      ? spawn(windowsCommandLine(argv), { ...options, shell: true })
-      : spawn(file, args, options);
+  const started =
+    process.platform === "win32" ? spawnWindows(argv, options) : spawn(file, args, options);
+  if ("exited" in started) return started;
+  const child = started;
   if (onOutput !== undefined) {
     for (const [from, to] of [
       [child.stdout, process.stdout],

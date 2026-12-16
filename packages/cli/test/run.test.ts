@@ -1,6 +1,11 @@
 import type { Run } from "@beepyio/sdk";
 import { describe, expect, it } from "vitest";
-import type { Child, ChildExit, Runtime } from "../src/core/runtime.js";
+import {
+  LINE_BREAK_REFUSED,
+  type Child,
+  type ChildExit,
+  type Runtime,
+} from "../src/core/runtime.js";
 import { run } from "../src/program.js";
 import { plain } from "../src/ui/style.js";
 import {
@@ -389,6 +394,7 @@ describe("beepy run", () => {
     for (const [code, exit, why] of [
       ["ENOENT", 127, "command not found"],
       ["EACCES", 126, "not allowed to run it"],
+      [LINE_BREAK_REFUSED, 126, "an argument holds a line break"],
     ] as const) {
       const api = runsApi();
       const s = setup(api.handler, { exit: spawnError(code) });

@@ -4,10 +4,12 @@ import { win32 } from "node:path";
 import type { Runtime } from "./runtime.js";
 
 /** Windows' own folder, from `SystemRoot`; programs are run by full path so a file of the same name elsewhere never runs. */
-function systemDir(rt: Runtime): string {
-  const root = rt.env.SystemRoot ?? rt.env.SYSTEMROOT ?? "C:\\Windows";
+export function windowsSystemDir(env: Readonly<Record<string, string | undefined>>): string {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
   return win32.join(root, "System32");
 }
+
+const systemDir = (rt: Runtime): string => windowsSystemDir(rt.env);
 
 export const powershellPath = (rt: Runtime): string =>
   win32.join(systemDir(rt), "WindowsPowerShell", "v1.0", "powershell.exe");
