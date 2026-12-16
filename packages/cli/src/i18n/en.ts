@@ -117,6 +117,7 @@ Every other profile keeps its key.
       doneText: "You can close this tab and go back to the terminal.",
       failedTitle: "Sign-in not finished",
       failedText: "Go back to the terminal to see what happened.",
+      usedTitle: "This sign-in link was already used",
     },
   },
   completion: {
@@ -157,6 +158,8 @@ Examples:
     needsBrowser:
       "beepy mcp needs a browser on this computer for the consent. Without one, use an API key with beepy ask.",
     timeout: "No approval in 10 minutes.",
+    linkReused:
+      "The connection link was opened twice, so this connection stopped: another program on this computer may have read it.",
     denied: "The connection was denied in the browser.",
     setup: (reason: string) => `Could not find where to sign in: ${reason}.`,
     unreachable: (host: string) => `Could not reach ${host}.`,
@@ -183,6 +186,7 @@ beepy ask instead.
       doneText: "You can close this tab and go back to your agent.",
       failedTitle: "Connection not finished",
       failedText: "Go back to your agent or terminal to see what happened.",
+      usedTitle: "This connection link was already used",
     },
   },
   agent: {
@@ -672,6 +676,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     login_needs_browser_hint: "In CI, create a key in the web dashboard and set BEEPY_API_KEY.",
     login_timeout: "No approval in 10 minutes. Run beepy login again.",
     login_listener_failed: "Could not open a local address for the browser to come back to.",
+    login_link_reused: "The sign-in link was opened twice, so this sign-in stopped.",
+    login_link_reused_hint:
+      "Another program on this computer may have read it. Run beepy login again.",
     key_store_failed: "Could not store the key on this computer.",
     title_missing: "The post needs a title.",
     title_missing_hint: 'Run beepy send "<title>", or pipe text in (its first line is the title).',

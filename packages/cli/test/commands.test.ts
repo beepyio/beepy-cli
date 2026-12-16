@@ -77,7 +77,7 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login", "--new-channel", "build-01"], io, rt)).toBe(0);
     expect(io.stderr()).toMatch(
-      /^Opening your browser\. If it did not open, go to:\n {2}http:\/\/127\.0\.0\.1:\d+\/\n\n/,
+      /^Opening your browser\. If it did not open, go to:\n {2}http:\/\/127\.0\.0\.1:\d+\/s\/[\w-]{32}\n\n/,
     );
     expect(io.stderr()).toMatch(
       /\n\n {2}Matching code {2}[BCDFGHJKLMNPQRSTVWXZ]{3}-[BCDFGHJKLMNPQRSTVWXZ]{3}\n/,
@@ -174,6 +174,33 @@ describe("beepy login", () => {
     const io = recordingIo();
     expect(await run(["login"], io, rt)).toBe(1);
     expect(io.stderr()).toContain("✗ The sign-in was denied in the browser.");
+    expect(keychain.size).toBe(0);
+  });
+
+  it("stops when the sign-in link is opened twice (another program read it) and stores nothing", async () => {
+    const openUrl = async (url: string) => {
+      // Another program on this computer read the link and opened it first; then the user's browser opens it.
+      const first = await fetch(url, { redirect: "manual" });
+      const authorize = new URL(first.headers.get("Location") ?? "");
+      const second = await fetch(url, { redirect: "manual" });
+      expect(second.status).toBe(410);
+      // The other side approves with its own account: its code is no longer taken.
+      const back = new URL(authorize.searchParams.get("redirect_uri") ?? "");
+      back.searchParams.set("state", authorize.searchParams.get("state") ?? "");
+      back.searchParams.set("code", "bpo_ac_test");
+      expect((await fetch(back)).status).toBe(400);
+      return true;
+    };
+    const { rt, keychain, requests } = fakeRuntime({ api: fakeApi({}), openUrl });
+    const io = recordingIo();
+    expect(await run(["login"], io, rt)).toBe(1);
+    expect(io.stderr()).toContain(
+      "✗ The sign-in link was opened twice, so this sign-in stopped.\n",
+    );
+    expect(io.stderr()).toContain(
+      "Another program on this computer may have read it. Run beepy login again.",
+    );
+    expect(requests.some((r) => new URL(r.url).pathname === "/oauth/token")).toBe(false);
     expect(keychain.size).toBe(0);
   });
 

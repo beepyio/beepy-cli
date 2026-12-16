@@ -13,7 +13,8 @@ import {
 import { fakeRuntime, json, problem } from "./helpers.js";
 import { createHash } from "node:crypto";
 
-const pages = { done: "<p>done</p>", failed: "<p>failed</p>" };
+const pages = { done: "<p>done</p>", failed: "<p>failed</p>", used: "<p>used</p>" };
+const STATE = "right-state-1234567890ab";
 
 describe("sign-in pieces", () => {
   it("prints the matching code of the contract's test vector", () => {
@@ -59,25 +60,26 @@ describe("sign-in pieces", () => {
 });
 
 describe("loopback listener", () => {
-  it("forwards / to the consent and takes only the callback with the right state", async () => {
+  it("forwards its secret path to the consent and takes only the callback with the right state", async () => {
     const loopback = await startLoopback({
-      state: "right-state-123456",
+      state: STATE,
       authorizeUrl: (r) => `https://example.test/a?r=${r}`,
       pages,
     });
     try {
       expect(loopback.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+      expect(loopback.localUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/s\/[A-Za-z0-9_-]{32}$/);
       const forward = await fetch(loopback.localUrl, { redirect: "manual" });
       expect(forward.status).toBe(302);
       expect(forward.headers.get("Location")).toBe(
         `https://example.test/a?r=${loopback.redirectUri}`,
       );
-      expect((await fetch(`${loopback.localUrl}nope`)).status).toBe(404);
+      expect((await fetch(`${loopback.localUrl}x`)).status).toBe(404);
       expect((await fetch(loopback.localUrl, { method: "POST" })).status).toBe(405);
       const wrong = await fetch(`${loopback.redirectUri}?code=x&state=wrong`);
       expect(wrong.status).toBe(400);
       const waiting = loopback.wait(5_000);
-      const right = await fetch(`${loopback.redirectUri}?code=bpo_ac_1&state=right-state-123456`);
+      const right = await fetch(`${loopback.redirectUri}?code=bpo_ac_1&state=${STATE}`);
       expect(right.status).toBe(200);
       expect(right.headers.get("Referrer-Policy")).toBe("no-referrer");
       expect(await right.text()).toBe(pages.done);
@@ -87,9 +89,70 @@ describe("loopback listener", () => {
     }
   });
 
+  it("gives another local program nothing: / and guessed paths are 404, the link forwards only once", async () => {
+    // A second program on this computer finds the port and asks it for the consent address (state + PKCE challenge).
+    const loopback = await startLoopback({
+      state: STATE,
+      authorizeUrl: (r) => `https://example.test/a?state=${STATE}&code_challenge=CHALLENGE&r=${r}`,
+      pages,
+    });
+    try {
+      const origin = new URL(loopback.localUrl).origin;
+      for (const path of [
+        "/",
+        "/s",
+        "/s/",
+        "/callback",
+        "/index.html",
+        "/s/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      ]) {
+        const probe = await fetch(`${origin}${path}`, { redirect: "manual" });
+        const body = await probe.text();
+        expect(probe.status, path).toBe(path === "/callback" ? 400 : 404);
+        expect(probe.headers.get("Location"), path).toBeNull();
+        expect(body, path).not.toContain(STATE);
+        expect(body, path).not.toContain("CHALLENGE");
+      }
+      // Without the state the callback takes nothing.
+      const forged = await fetch(`${loopback.redirectUri}?code=ATTACKER_CODE`);
+      expect(forged.status).toBe(400);
+      const stopped = expect(loopback.wait(5_000)).rejects.toEqual(
+        new CliError("login_link_reused"),
+      );
+      // One side opens the link (it read it from a process list), then the other: the link forwards once, and the
+      // second request stops the sign-in, so the code of a consent the first side approves is never taken.
+      const first = await fetch(loopback.localUrl, { redirect: "manual" });
+      expect(first.status).toBe(302);
+      const again = await fetch(loopback.localUrl, { redirect: "manual" });
+      expect(again.status).toBe(410);
+      expect(again.headers.get("Location")).toBeNull();
+      expect(again.headers.get("Cache-Control")).toBe("no-store");
+      expect(await again.text()).toBe(pages.used);
+      await stopped;
+      const late = await fetch(`${loopback.redirectUri}?code=ATTACKER_CODE&state=${STATE}`);
+      expect(late.status).toBe(400);
+    } finally {
+      await loopback.close();
+    }
+  });
+
+  it("refuses a state too short to be a secret", async () => {
+    for (const state of ["", "short"]) {
+      await expect(
+        startLoopback({ state, authorizeUrl: () => "https://example.test/", pages }),
+      ).rejects.toThrow("state too short");
+    }
+    const loopback = await startLoopback({
+      state: newState(),
+      authorizeUrl: () => "https://example.test/",
+      pages,
+    });
+    await loopback.close();
+  });
+
   it("refuses another Host header (DNS rebinding)", async () => {
     const loopback = await startLoopback({
-      state: "right-state-123456",
+      state: STATE,
       authorizeUrl: () => "https://example.test/",
       pages,
     });
@@ -109,7 +172,7 @@ describe("loopback listener", () => {
 
   it("passes on a denial from the browser and times out when nobody answers", async () => {
     const loopback = await startLoopback({
-      state: "right-state-123456",
+      state: STATE,
       authorizeUrl: () => "https://example.test/",
       pages,
     });
@@ -117,13 +180,13 @@ describe("loopback listener", () => {
       const denied = expect(loopback.wait(5_000)).rejects.toEqual(
         new SignInError("access_denied", null),
       );
-      await fetch(`${loopback.redirectUri}?error=access_denied&state=right-state-123456`);
+      await fetch(`${loopback.redirectUri}?error=access_denied&state=${STATE}`);
       await denied;
     } finally {
       await loopback.close();
     }
     const idle = await startLoopback({
-      state: "right-state-123456",
+      state: STATE,
       authorizeUrl: () => "https://example.test/",
       pages,
     });

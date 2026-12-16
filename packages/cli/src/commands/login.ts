@@ -379,6 +379,7 @@ async function loginInBrowser(
     pages: {
       done: browserPage("done", t.page.doneTitle, t.page.doneText),
       failed: browserPage("failed", t.page.failedTitle, t.page.failedText),
+      used: browserPage("failed", t.page.usedTitle, t.page.failedText),
     },
   });
   try {

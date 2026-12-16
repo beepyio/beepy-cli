@@ -143,10 +143,14 @@ export function fakeRuntime(
 /** Plays the browser: follows the CLI's short local address, then comes back to the callback like an approval. */
 export async function approveInBrowser(
   localUrl: string,
-  outcome: Record<string, string> = { code: "bpo_ac_test" },
+  answer: Record<string, string> | ((authorize: URL) => Record<string, string>) = {
+    code: "bpo_ac_test",
+  },
 ) {
+  // The address forwards once, as a real browser opens it once.
   const forward = await fetch(localUrl, { redirect: "manual" });
   const authorize = new URL(forward.headers.get("Location") ?? "");
+  const outcome = typeof answer === "function" ? answer(authorize) : answer;
   const redirectUri = authorize.searchParams.get("redirect_uri") ?? "";
   const back = new URL(redirectUri);
   back.searchParams.set("state", authorize.searchParams.get("state") ?? "");

@@ -77,18 +77,26 @@ export function authorizeUrl(apiUrl: string, p: AuthorizeParams): string {
   return `${apiUrl}/oauth/authorize?${query.toString()}`;
 }
 
-/** The pages the browser shows after it comes back (built by ui/, so this file holds no text). */
+/** The pages the browser shows (built by ui/, so this file holds no text). */
 export interface LoopbackPages {
   readonly done: string;
   readonly failed: string;
+  /** The sign-in link was opened a second time: it forwards only once, and the sign-in stops. */
+  readonly used: string;
 }
 
 export interface Loopback {
   /** `http://127.0.0.1:<port>/callback` (or `[::1]`): the `redirect_uri`. */
   readonly redirectUri: string;
-  /** `http://127.0.0.1:<port>/`: a short address that forwards to the consent; safe to print and to open. */
+  /**
+   * `http://127.0.0.1:<port>/s/<secret>`: forwards to the consent once. It holds a per-login secret: print it and open it
+   * for the user only, never hand it to another program.
+   */
   readonly localUrl: string;
-  /** Resolves with the code; rejects with {@link SignInError} (browser error) or `login_timeout`. */
+  /**
+   * Resolves with the code; rejects with {@link SignInError} (browser error), `login_timeout`, or `login_link_reused`
+   * (the link was opened twice: another program may hold the consent address, so no code from it is taken).
+   */
   wait(timeoutMs: number): Promise<string>;
   close(): Promise<void>;
 }
@@ -118,9 +126,15 @@ const PAGE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
+/** The shortest `state` the listener takes: 128 bits as base64url. */
+const MIN_STATE_LENGTH = 22;
+
 /**
  * A one-shot listener on the loopback address (RFC 8252 §7.3). It answers only GET for its own Host header (no DNS
- * rebinding), forwards `/` to the consent, and takes the first `/callback` whose `state` matches.
+ * rebinding) and takes the first `/callback` whose `state` matches. Only its secret path forwards to the consent, and
+ * only once: any other local program that finds the port learns nothing (no `state`, no PKCE challenge). A second
+ * request for the secret path (one side read it from a process list and opened it too) stops the sign-in, so a consent
+ * approved by whoever came first is never taken.
  */
 export async function startLoopback(options: {
   readonly state: string;
@@ -128,8 +142,12 @@ export async function startLoopback(options: {
   readonly authorizeUrl: (redirectUri: string) => string | Promise<string>;
   readonly pages: LoopbackPages;
 }): Promise<Loopback> {
-  let settle: ((outcome: { code: string } | { error: SignInError }) => void) | null = null;
-  const outcome = new Promise<{ code: string } | { error: SignInError }>((resolve) => {
+  if (options.state.length < MIN_STATE_LENGTH) throw new Error("startLoopback: state too short");
+  const secretPath = `/s/${base64url(randomBytes(24))}`;
+  let forwarded = false;
+  let settle: ((outcome: { code: string } | { error: CliError | SignInError }) => void) | null =
+    null;
+  const outcome = new Promise<{ code: string } | { error: CliError | SignInError }>((resolve) => {
     settle = resolve;
   });
   let host = "";
@@ -149,7 +167,15 @@ export async function startLoopback(options: {
       return;
     }
     const url = new URL(req.url ?? "/", `http://${host}`);
-    if (url.pathname === "/") {
+    if (target !== "" && sameSecret(url.pathname, secretPath)) {
+      if (forwarded) {
+        const done = settle;
+        settle = null;
+        done?.({ error: new CliError("login_link_reused") });
+        send(410, options.pages.used);
+        return;
+      }
+      forwarded = true;
       send(302, null, { Location: target });
       return;
     }
@@ -206,7 +232,7 @@ export async function startLoopback(options: {
 
   return {
     redirectUri,
-    localUrl: `http://${host}/`,
+    localUrl: `http://${host}${secretPath}`,
     async wait(timeoutMs) {
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_, reject) => {

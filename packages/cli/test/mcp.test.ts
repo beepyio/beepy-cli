@@ -163,12 +163,12 @@ function machine(state: FakeState, o: { deny?: boolean; env?: Record<string, str
   const openUrl = async (url: string) => {
     opened.push(url);
     // The consent page knows the code's challenge; the fake token endpoint checks the verifier against it.
-    const forward = await fetch(url, { redirect: "manual" });
-    const authorize = new URL(forward.headers.get("Location") ?? "");
-    authorized.push(authorize);
-    const code = `bpo_ac_${String(authorized.length)}`;
-    state.challenges.set(code, authorize.searchParams.get("code_challenge") ?? "");
-    await approveInBrowser(url, o.deny === true ? { error: "access_denied" } : { code });
+    await approveInBrowser(url, (authorize) => {
+      authorized.push(authorize);
+      const code = `bpo_ac_${String(authorized.length)}`;
+      state.challenges.set(code, authorize.searchParams.get("code_challenge") ?? "");
+      return o.deny === true ? { error: "access_denied" } : { code };
+    });
     return true;
   };
   const made = fakeRuntime({
@@ -294,7 +294,7 @@ describe("beepy mcp: first run", () => {
     const running = run(["mcp", "--no-browser"], io, { ...m.rt, stdinLines: () => lines });
     for (let i = 0; i < 200 && !io.stderr().includes("http://127.0.0.1"); i++)
       await new Promise((r) => setTimeout(r, 5));
-    const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(io.stderr())?.[0] ?? "";
+    const url = /http:\/\/127\.0\.0\.1:\d+\/s\/[\w-]{32}/.exec(io.stderr())?.[0] ?? "";
     expect(io.stderr()).toContain("open this address in a browser");
     expect(m.opened).toHaveLength(0);
     await m.rt.openUrl(url);
@@ -514,6 +514,9 @@ describe("beepy mcp: pieces", () => {
   it("says each failure in one line", () => {
     expect(describeMcpError(new NotConnectedError(new CliError("login_timeout")))).toBe(
       "Not connected to Beepy: No approval in 10 minutes. Restart beepy mcp to try again.",
+    );
+    expect(describeMcpError(new NotConnectedError(new CliError("login_link_reused")))).toBe(
+      "Not connected to Beepy: The connection link was opened twice, so this connection stopped: another program on this computer may have read it. Restart beepy mcp to try again.",
     );
     expect(describeMcpError(new SignInError("access_denied", null))).toBe(
       "The connection was denied in the browser.",

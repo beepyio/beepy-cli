@@ -33,6 +33,7 @@ export function describeMcpError(error: unknown): string {
   }
   if (error === "needs_browser") return t.needsBrowser;
   if (error instanceof CliError && error.code === "login_timeout") return t.timeout;
+  if (error instanceof CliError && error.code === "login_link_reused") return t.linkReused;
   if (error instanceof SignInError && error.error === "access_denied") return t.denied;
   if (error instanceof McpSetupError) return t.setup(clean(error.reason));
   if (error instanceof NetworkError) return t.unreachable(apiHost(error.url));
@@ -118,6 +119,7 @@ async function mcp(rt: Runtime, out: Output, scope: Scope, opts: McpOptions): Pr
     pages: {
       done: browserPage("done", t.page.doneTitle, t.page.doneText),
       failed: browserPage("failed", t.page.failedTitle, t.page.failedText),
+      used: browserPage("failed", t.page.usedTitle, t.page.failedText),
     },
     write: (line) => {
       out.io.out(line);

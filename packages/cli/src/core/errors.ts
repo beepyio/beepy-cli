@@ -11,6 +11,7 @@ export type CliErrorCode =
   | "login_needs_browser"
   | "login_timeout"
   | "login_listener_failed"
+  | "login_link_reused"
   | "key_store_failed"
   | "title_missing"
   | "channel_required"

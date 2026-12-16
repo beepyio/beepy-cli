@@ -132,6 +132,7 @@ const ASK_EXAMPLE: Hint = { text: t.errors.forExample, command: t.errors.askExam
 const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   not_signed_in: t.errors.not_signed_in_hint,
   login_needs_browser: t.errors.login_needs_browser_hint,
+  login_link_reused: t.errors.login_link_reused_hint,
   title_missing: t.errors.title_missing_hint,
   ask_title_missing: ASK_EXAMPLE,
   ask_question_missing: ASK_EXAMPLE,
