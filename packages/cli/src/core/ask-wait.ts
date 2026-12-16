@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery LTD
-import type { Ask } from "@beepyio/sdk";
+import { approved, type Ask } from "@beepyio/sdk";
 import { MAX_TRIES, type Api } from "./api.js";
 import { APPROVE, CONFIRM_KEY } from "./ask-input.js";
 import { ExitCode } from "./exit-codes.js";
@@ -45,13 +45,13 @@ export function chosenOptions(ask: Ask, questionKey: string): readonly string[] 
 }
 
 /**
- * The exit code of a wait. `--confirm` exits 0 only on Approve: any other answer counts as Deny (5), so
- * `beepy ask --confirm … --wait && deploy` never deploys on anything else.
+ * The exit code of a wait. `--confirm` exits 0 only on Approve (the SDK's `approved`): any other answer counts as
+ * Deny (5), and every other end is non-zero, so `beepy ask --confirm … && deploy` never deploys on anything else.
  */
 export function askExitCode(result: WaitResult, confirm: boolean): ExitCode {
   switch (result.end) {
     case "answered":
-      return !confirm || chosenOptions(result.ask, CONFIRM_KEY).includes(APPROVE)
+      return !confirm || approved(result.ask, { question: CONFIRM_KEY, option: APPROVE })
         ? ExitCode.Ok
         : ExitCode.AskDenied;
     case "expired":

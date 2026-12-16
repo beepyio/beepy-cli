@@ -207,10 +207,10 @@ beepy send "Build failed" --body @build.log --body-type log
 ## Asking and waiting
 
 ```sh
-beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh
+beepy ask --confirm "Deploy web@main to prod?" && ./deploy.sh
 env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)
 beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
-git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait
+git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait=30m
 ```
 
 `beepy ask` sends one question to the Beepy mobile app. The question is always the first argument; text under it is the second. `--body` adds more text (`-` for stdin, `@file`, or the value); it counts toward the 1,000 characters of the text. stdin is read only for `--body -`, never to find a missing question.
@@ -227,7 +227,9 @@ An ask takes exactly one of these:
 
 ### Waiting
 
-- **Without `--wait`:** the CLI prints the ask ID and exits. It does not return the answer.
+- **`--confirm` always waits**, 10 minutes unless `--wait` says otherwise, and exits 0 only on Approve. So `beepy ask --confirm "Deploy?" && ./deploy.sh` deploys only when someone approves.
+- **`--confirm --no-wait`:** the CLI prints the ask ID and exits 4 (the ask is open), never 0. Read the answer later in Beepy.
+- **`--option` or `--allow-text` without `--wait`** (or with `--no-wait`): the CLI prints the ask ID and exits 0. It does not return the answer.
 - **With `--wait`:** the CLI waits for the answer, 10 minutes by default. Set another time with `--wait=30m` (1 second to 7 days). Write the value with `=`, or put `--wait` after the question.
 - In a terminal the CLI shows the time left. In CI it prints one line at the start and one line a minute, so a quiet job is not stopped for silence.
 - Ctrl-C stops waiting (exit code 130). The ask stays open in Beepy.
@@ -237,7 +239,7 @@ An ask takes exactly one of these:
 
 | Ask                                | stdout with `--wait`                         | Exit code                                         |
 | ---------------------------------- | -------------------------------------------- | ------------------------------------------------- |
-| `--confirm`                        | a result line                                | 0 on Approve, 5 on Deny                           |
+| `--confirm`                        | a result line                                | 0 only on Approve, 5 on Deny or any other answer  |
 | `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                   |
 | any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
 
@@ -352,7 +354,7 @@ The script completes commands, sub-commands, options and the values an option ta
 
 - It checks the input on your computer and prints the request it would send: method, URL, headers (key masked) and body. With `--json` it prints one JSON object.
 - It sends nothing. It needs no key and no network.
-- Exit code 0: the input is valid. Exit code 64: it is not.
+- Exit code 0: the input is valid. Exit code 64: it is not. `ask --confirm --dry-run` exits 4 for valid input: nobody approved it, so `… && ./deploy.sh` does not run.
 - `beepy run --dry-run` does not run the command.
 
 A dry run cannot check what only the server knows: which channels the key reaches, a channel's name, plan limits. To check those without delivering anything, use a test key.
@@ -404,12 +406,12 @@ Exit codes are stable: a code never changes its meaning.
 
 | Code | Meaning                                                                 |
 | ---- | ----------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm --wait`: approved                              |
+| 0    | Done. For `ask --confirm`: approved, and only then                      |
 | 1    | Error: not signed in, key refused, API not reachable, post not found …  |
 | 2    | `ask --wait`: the ask expired without an answer                         |
 | 3    | `ask --wait`: the ask was canceled                                      |
-| 4    | `ask --wait`: the wait ended and the ask is still open                  |
-| 5    | `ask --confirm --wait`: denied                                          |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open     |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve              |
 | 64   | Usage error: unknown option, invalid value, no title, no channel chosen |
 | 75   | Paused by Beepy for a while; try again later                            |
 | 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                   |

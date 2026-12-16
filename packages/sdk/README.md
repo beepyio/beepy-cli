@@ -42,7 +42,9 @@ nothing is made twice; `replayed` says when that happened.
 ## Ask and wait for the response
 
 ```ts
-const { ask, end } = await beepy.asks.createAndWait(
+import { approved } from "@beepyio/sdk";
+
+const result = await beepy.asks.createAndWait(
   {
     title: "Ship v2.4.1 to production?",
     kind: "deploy",
@@ -62,12 +64,18 @@ const { ask, end } = await beepy.asks.createAndWait(
   { timeoutMs: 10 * 60_000 },
 );
 
-if (end === "answered" && ask.answer?.answers["confirm"]?.options.includes("approve")) {
+if (approved(result)) {
   // deploy
 }
 ```
 
-`end` is `answered`, `expired` or `cancelled` (the ask's own end), `open` (your `timeoutMs` passed and the ask is still open in
+`approved(result)` (or `approved(ask)`) is true only when the ask was answered and the person chose **Approve** on the
+`confirm` question. Pending, `open`, `expired`, `cancelled`, `aborted`, Deny and a text answer are all false, so a deploy never
+runs on a wait that ended without a yes. For another question or option, pass `{ question: "ship", option: "go" }`. A test
+key's answer (`answer.source` is `test`) and a stand-in's (`answer.answered_as` is `stand_in`) count; check those fields when
+they must not.
+
+`result.end` is `answered`, `expired` or `cancelled` (the ask's own end), `open` (your `timeoutMs` passed and the ask is still open in
 Beepy) or `aborted` (your `signal` fired). The wait is paced by the server: Beepy holds each call while the ask is young, then
 says when to call again. For an ask you already have, call `beepy.asks.waitForAnswer(askOrId, { timeoutMs, signal })`;
 `onProgress(leftMs)` is called once a minute while it waits.

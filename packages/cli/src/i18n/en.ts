@@ -452,10 +452,11 @@ Examples:
       text: "Text under the question",
     },
     options: {
-      confirm: "Approve / Deny; exits 0 only on Approve, 5 on Deny",
+      confirm: "Approve / Deny; waits (default 10m) and exits 0 only on Approve, 5 on Deny",
       option: "An answer to pick, as key=Label; give 2 to 4",
       allowText: "Let the person answer in their own words (up to 280 characters)",
       wait: "Wait for the answer (default 10m), such as --wait=30m",
+      noWait: "Send the ask and exit without waiting; with --confirm exits 4, never 0",
       expiresIn: "How long the ask stays open: 1m to 7d (default 1h)",
       kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
       ref: "Your own ID (a job, an order); sent back with the ask",
@@ -464,14 +465,16 @@ Examples:
     },
     examples: `
 Examples:
-  beepy ask --confirm "Deploy web@main to prod?" --wait=10m && ./deploy.sh
+  beepy ask --confirm "Deploy web@main to prod?" && ./deploy.sh
   env=$(beepy ask "Deploy where?" --option stg=Staging --option prod=Prod --wait)
   beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
-  git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait
+  git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait=30m
 
-With --wait, an --option or --allow-text ask prints only the answer on stdout
-(the option key, or the text). Exit codes: 0 answered (--confirm: Approved),
-5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended.
+--confirm always waits (10m unless --wait says otherwise) and exits 0 only on
+Approve. With --wait, an --option or --allow-text ask prints only the answer on
+stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
+Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
+(--confirm --no-wait and --confirm --dry-run: always 4).
 `,
     approve: "Approve",
     deny: "Deny",
@@ -480,6 +483,8 @@ With --wait, an --option or --allow-text ask prints only the answer on stdout
     sentOpen: (channel: string, dot: string) => `Sent to ${channel} ${dot} Answer in Beepy`,
     replayed: (channel: string) => `Already sent to ${channel} with this idempotency key`,
     askId: (id: string) => `Ask ${id}`,
+    notWaiting: "Not waiting (--no-wait): nobody has approved yet, so the exit code is 4.",
+    dryRunNotApproved: "Nobody approves a dry run, so the exit code is 4.",
     test: (dot: string) => `TEST ${dot} test key: nobody is asked, nothing is delivered.`,
     testAnswered: (dot: string) => `TEST ${dot} test key: Beepy answers it; nobody is asked.`,
     waitingFor: "Waiting for an answer",

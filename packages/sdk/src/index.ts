@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Joystery LTD
 export { createBeepyClient, DEFAULT_BASE_URL } from "./client.js";
 export type { BeepyClient, BeepyClientOptions } from "./client.js";
+export { approved } from "./approval.js";
+export type { ApprovedOptions } from "./approval.js";
 export { createBeepy } from "./beepy.js";
 export type {
   AskPoll,

@@ -144,11 +144,12 @@ function clockSetup(api: Handler, env: Record<string, string> = {}) {
 }
 
 describe("beepy ask: the question", () => {
-  it("--confirm sends Approve / Deny, prints the ask id and exits 0 without --wait", async () => {
+  it("--confirm --no-wait sends Approve / Deny, prints the ask id and exits 4, never 0", async () => {
     const api = asksApi({});
     const { rt } = clockSetup(api.handler);
     const io = recordingIo();
-    expect(await run(["ask", "--confirm", "Deploy web-panel@main to prod?"], io, rt)).toBe(0);
+    const argv = ["ask", "--confirm", "Deploy web-panel@main to prod?", "--no-wait"];
+    expect(await run(argv, io, rt)).toBe(4);
     expect(api.calls.created[0]?.body).toEqual({
       title: "Deploy web-panel@main to prod?",
       questions: [CONFIRM],
@@ -161,7 +162,9 @@ describe("beepy ask: the question", () => {
         "  Sent to Hugsy › #Deploys · Approve or Deny in Beepy\n" +
         `  Ask ${ASK_ID}\n`,
     );
-    expect(io.stderr()).toBe("");
+    expect(io.stderr()).toBe(
+      "  Not waiting (--no-wait): nobody has approved yet, so the exit code is 4.\n",
+    );
     expect(api.calls.paths).toEqual(["GET /v1/key", "POST /v1/asks"]);
   });
 
@@ -260,8 +263,9 @@ describe("beepy ask: the question", () => {
         return new Promise<string>(() => undefined);
       },
     };
-    expect(await run(["ask", "Deploy?", "--confirm"], recordingIo(), openPipe)).toBe(0);
-    expect(await run(["ask", "Deploy?", "Text", "--confirm"], recordingIo(), openPipe)).toBe(0);
+    const noWait = ["--confirm", "--no-wait"];
+    expect(await run(["ask", "Deploy?", ...noWait], recordingIo(), openPipe)).toBe(4);
+    expect(await run(["ask", "Deploy?", "Text", ...noWait], recordingIo(), openPipe)).toBe(4);
     const missing = recordingIo();
     expect(await run(["ask", "--confirm"], missing, openPipe)).toBe(64);
     expect(missing.stderr()).toBe(
@@ -402,7 +406,7 @@ describe("beepy ask: the question", () => {
     const api = asksApi({ create: () => json(201, pending({ dry_run: true })) });
     const { rt } = clockSetup(api.handler);
     const io = recordingIo();
-    expect(await run(["ask", "Deploy?", "--confirm"], io, rt)).toBe(0);
+    expect(await run(["ask", "Deploy?", "--confirm", "--no-wait"], io, rt)).toBe(4);
     expect(io.stdout()).toContain("  TEST · test key: nobody is asked, nothing is delivered.\n");
   });
 
@@ -412,9 +416,53 @@ describe("beepy ask: the question", () => {
     });
     const { rt } = clockSetup(api.handler);
     const io = recordingIo();
-    const args = ["ask", "Deploy?", "--confirm", "--idempotency-key", "deploy-8841"];
-    expect(await run(args, io, rt)).toBe(0);
+    const args = ["ask", "Deploy?", "--option", "a=A", "--option", "b=B"];
+    expect(await run([...args, "--idempotency-key", "deploy-8841"], io, rt)).toBe(0);
     expect(io.stdout()).toContain("  Already sent to Hugsy › #Deploys with this idempotency key\n");
+  });
+});
+
+// `beepy ask --confirm "Deploy?" && ./deploy.sh`, with no --wait: the deploy must run only on Approve.
+describe("beepy ask --confirm without --wait: it waits, and exits 0 only on Approve", () => {
+  const confirm = ["ask", "Deploy?", "--confirm"];
+
+  it("waits 10m and exits 4 when nobody answers", async () => {
+    const api = asksApi({
+      waits: [json(200, pending({ retry_after_s: 60 }), { "Retry-After": "60" })],
+      final: json(200, pending()),
+    });
+    const io = recordingIo();
+    expect(await run(confirm, io, clockSetup(api.handler).rt)).toBe(4);
+    expect(io.stderr()).toContain("... Waiting for an answer (up to 10m)\n");
+    expect(io.stdout()).toBe("! No answer in 10m. The ask stays open in Beepy until 14:52.\n");
+    expect(api.calls.paths).toContain(`GET /v1/asks/${ASK_ID}/wait`);
+  });
+
+  it.each([
+    ["Approve", json(200, answered()), 0],
+    ["Deny", json(200, answered({ answers: { confirm: { options: ["deny"] } } })), 5],
+    ["a text answer", json(200, answered({ answers: { confirm: { text: "ok" } } })), 5],
+    ["expiry", json(200, pending({ status: "expired" })), 2],
+    ["cancellation", json(200, pending({ status: "cancelled" })), 3],
+    ["a refused wait", problem(404, "not_found", "Not found."), 1],
+  ])("on %s exits %i", async (_end, step, code) => {
+    const api = asksApi({ waits: [step] });
+    expect(await run(confirm, recordingIo(), clockSetup(api.handler).rt)).toBe(code);
+  });
+
+  it("--json waits too and prints the ask as it ended", async () => {
+    const api = asksApi({ waits: [json(200, answered())] });
+    const io = recordingIo();
+    expect(await run([...confirm, "--json"], io, clockSetup(api.handler).rt)).toBe(0);
+    expect(JSON.parse(io.stdout())).toEqual(answered());
+  });
+
+  it("an --option or --allow-text ask still exits 0 at once without --wait", async () => {
+    const api = asksApi({});
+    const argv = ["ask", "Where?", "--option", "a=A", "--option", "b=B"];
+    expect(await run(argv, recordingIo(), clockSetup(api.handler).rt)).toBe(0);
+    expect(await run([...argv, "--no-wait"], recordingIo(), clockSetup(api.handler).rt)).toBe(0);
+    expect(api.calls.paths).not.toContain(`GET /v1/asks/${ASK_ID}/wait`);
   });
 });
 
@@ -656,12 +704,11 @@ describe("beepy ask --wait: the answer on stdout", () => {
 });
 
 describe("beepy ask --json", () => {
-  it("prints the created ask without --wait", async () => {
+  it("prints the created ask with --no-wait (--confirm: exit 4)", async () => {
     const api = asksApi({});
     const io = recordingIo();
-    expect(
-      await run(["ask", "Deploy?", "--confirm", "--json"], io, clockSetup(api.handler).rt),
-    ).toBe(0);
+    const argv = ["ask", "Deploy?", "--confirm", "--no-wait", "--json"];
+    expect(await run(argv, io, clockSetup(api.handler).rt)).toBe(4);
     expect(JSON.parse(io.stdout())).toEqual(pending());
     expect(io.stderr()).toBe("");
   });

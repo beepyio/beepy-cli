@@ -174,9 +174,12 @@ describe("send --dry-run", () => {
     expect(io.stderr()).toContain('Tag "Bad Tag!" left out');
   });
 
-  it.each([["send"], ["ask", "--confirm"]])(
-    "%s refuses more than 5 different tags with exit 64, in --dry-run and --json too",
-    async (...command) => {
+  it.each([
+    { command: ["send"], valid: ExitCode.Ok },
+    { command: ["ask", "--confirm"], valid: ExitCode.AskOpen },
+  ])(
+    "$command refuses more than 5 different tags with exit 64, in --dry-run and --json too",
+    async ({ command, valid }) => {
       const tags = ["a", "b", "c", "d", "e", "f"].flatMap((tag) => ["--tag", tag]);
       const args = [...command, "Hi", ...tags];
       const plain = recordingIo();
@@ -192,7 +195,7 @@ describe("send --dry-run", () => {
       const repeats = ["a", "A", "b", "c", "d", "e"].flatMap((tag) => ["--tag", tag]);
       expect(
         await run([...command, "Hi", ...repeats, "--dry-run"], recordingIo(), offline().rt),
-      ).toBe(0);
+      ).toBe(valid);
     },
   );
 
@@ -287,7 +290,9 @@ describe("ask --dry-run", () => {
       io,
       m.rt,
     );
-    expect(code).toBe(0);
+    // Nobody approves a dry run: `beepy ask --confirm --dry-run … && deploy` must not deploy.
+    expect(code).toBe(ExitCode.AskOpen);
+    expect(io.stderr()).toContain("Nobody approves a dry run, so the exit code is 4.");
     expect(m.requests).toHaveLength(0);
     expect(io.stdout()).toContain(`POST ${API}/v1/asks\n`);
     expect(io.stdout()).toContain('"key": "approve"');
@@ -333,9 +338,20 @@ describe("ask --dry-run", () => {
     expect(printed.then).toEqual([{ method: "GET", path: "/v1/asks/{ask_id}/wait" }]);
   });
 
-  it("has no then call without --wait", async () => {
-    const { printed } = await dryJson(["ask", "Go?", "--confirm"]);
-    expect(printed.then).toBeUndefined();
+  it("--confirm waits by default: the then call is there, and the exit code is 4", async () => {
+    const { code, printed, stderr } = await dryJson(["ask", "Go?", "--confirm"]);
+    expect(code).toBe(ExitCode.AskOpen);
+    expect(printed.then).toEqual([{ method: "GET", path: "/v1/asks/{ask_id}/wait" }]);
+    expect(stderr).toBe("");
+  });
+
+  it("has no then call with --no-wait, or without --wait on an --option ask (exit 0)", async () => {
+    const noWait = await dryJson(["ask", "Go?", "--confirm", "--no-wait"]);
+    expect(noWait.code).toBe(ExitCode.AskOpen);
+    expect(noWait.printed.then).toBeUndefined();
+    const options = await dryJson(["ask", "Where?", "--option", "a=A", "--option", "b=B"]);
+    expect(options.code).toBe(ExitCode.Ok);
+    expect(options.printed.then).toBeUndefined();
   });
 
   it.each([

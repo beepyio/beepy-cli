@@ -96,7 +96,7 @@ beepy login
 beepy send "Hello from my terminal"
 
 # 3. Ask, wait, use the answer
-beepy ask --confirm "Ship it?" --wait=5m && echo "Approved"
+beepy ask --confirm "Ship it?" && echo "Approved"
 ```
 
 No browser (server, CI, AI agent)? Make an API key in the web dashboard and set `BEEPY_API_KEY` instead of step 1.
@@ -142,7 +142,7 @@ More (`BEEPY_CONFIG_DIR`, `BEEPY_NO_UPDATE_CHECK`, `BEEPY_THEME`, `BEEPY_DEBUG`,
 - **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
 - **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
 - **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).
-- **Stable exit codes:** `beepy ask --confirm --wait` exits 0 on Approve and 5 on Deny. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
+- **Stable exit codes:** `beepy ask --confirm` waits and exits 0 only on Approve, 5 on Deny, never 0 without an answer. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
 
 ## Privacy, security, help, contributing, license
 

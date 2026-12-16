@@ -52,7 +52,8 @@ interface AskOptions {
   readonly confirm?: boolean;
   readonly option?: readonly string[];
   readonly allowText?: boolean;
-  readonly wait?: true | string;
+  /** `--wait [duration]`; false for `--no-wait`. */
+  readonly wait?: boolean | string;
   readonly expiresIn?: string;
   readonly kind?: string;
   readonly ref?: string;
@@ -65,6 +66,16 @@ interface AskOptions {
   readonly idempotencyKey?: string;
   readonly testAnswer?: string;
   readonly dryRun?: boolean;
+}
+
+/**
+ * How long to wait, or null for no wait. `--confirm` waits by default: its exit code is 0 only on Approve, and an
+ * ask nobody has answered yet is not an Approve. `--no-wait` sends it and exits 4 (open).
+ */
+function waitFor(wait: AskOptions["wait"], confirm: boolean): number | null {
+  if (wait === false) return null;
+  if (wait === undefined) return confirm ? waitSeconds(true) : null;
+  return waitSeconds(wait);
 }
 
 /**
@@ -271,11 +282,11 @@ async function ask(
   o: AskOptions,
 ): Promise<ExitCode> {
   if (o.channel !== undefined) checkChannel(o.channel);
+  const confirm = o.confirm === true;
   // `--wait Deploy?` takes the question as its value: that error, with its hint, comes first.
-  const waitS = o.wait === undefined ? null : waitSeconds(o.wait);
+  const waitS = waitFor(o.wait, confirm);
   // The question is always an argument: a missing one is a usage error, never a wait on stdin.
   if (args.title === undefined) throw new CliError("ask_title_missing");
-  const confirm = o.confirm === true;
   const question = buildQuestion(
     { confirm, options: o.option ?? [], allowText: o.allowText === true },
     { approve: t.approve, deny: t.deny },
@@ -299,7 +310,7 @@ async function ask(
 
   if (o.dryRun === true) {
     const { channelId, wanted } = await offlineChannel(rt, scope, o.channel);
-    return printDryRun(rt, out, scope, {
+    const code = await printDryRun(rt, out, scope, {
       method: "POST",
       path: "/v1/asks",
       idempotencyKey: key,
@@ -316,6 +327,10 @@ async function ask(
             },
           }),
     });
+    // Nobody approved a dry run: `beepy ask --confirm --dry-run … && deploy` must not deploy.
+    if (!confirm || code !== ExitCode.Ok) return code;
+    if (!out.json) out.hint(`  ${t.dryRunNotApproved}`);
+    return ExitCode.AskOpen;
   }
 
   const { api, place, local } = await signedIn(rt, scope, {
@@ -351,7 +366,10 @@ async function ask(
   if (waitS === null) {
     if (out.json) out.data(created);
     else lines.write(`  ${t.askId(created.id)}`);
-    return ExitCode.Ok;
+    if (!confirm) return ExitCode.Ok;
+    // `--confirm --no-wait`: sent, not approved. Never 0, so `… && deploy` does not deploy.
+    if (!out.json) out.hint(`  ${t.notWaiting}`);
+    return ExitCode.AskOpen;
   }
 
   // From here a 404 is about the ask itself, not the channel it went to.
@@ -382,6 +400,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .option("--allow-text", t.options.allowText)
     .optionsGroup(t.groups.waiting)
     .option("--wait [duration]", t.options.wait)
+    .option("--no-wait", t.options.noWait)
     .option("--expires-in <duration>", t.options.expiresIn)
     .optionsGroup(t.groups.post)
     .option("--kind <kind>", t.options.kind)
