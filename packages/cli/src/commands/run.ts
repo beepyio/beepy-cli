@@ -19,7 +19,7 @@ import {
 } from "../core/run-input.js";
 import { LINE_BREAK_REFUSED, type ChildExit, type Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
-import { clean, fitLine } from "../ui/layout.js";
+import { clean, fitLine, jsonText } from "../ui/layout.js";
 import type { Style } from "../ui/style.js";
 import type { Output } from "../ui/output.js";
 import { duration } from "../ui/time.js";
@@ -208,7 +208,7 @@ function reporter(out: Output, title: string) {
     write(s.paint("warning", s.sym("warn")), (x) => x, text);
   };
   const event = (value: Record<string, unknown>) => {
-    out.hint(JSON.stringify(value));
+    out.hint(jsonText(value));
   };
 
   return {

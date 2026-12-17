@@ -210,6 +210,25 @@ describe("the new version line", () => {
     expect(await slowNow.run()).toContain("beepy 0.2.0 is out");
   });
 
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "never trusts a cache planted in a config folder others may write, and stays silent",
+    async () => {
+      const s = session(github);
+      const { chmodSync, writeFileSync } = await import("node:fs");
+      writeFileSync(
+        join(s.dir, "update-check.json"),
+        JSON.stringify({ checked_at: 1_700_000_000_000, latest: "9.9.9", notified_at: 0 }),
+      );
+      chmodSync(s.dir, 0o777);
+      try {
+        expect(await s.run()).toBe("");
+        expect(s.requests).toHaveLength(0);
+      } finally {
+        chmodSync(s.dir, 0o700);
+      }
+    },
+  );
+
   it("ignores a broken cache file", async () => {
     const s = session(github);
     const { writeFileSync } = await import("node:fs");

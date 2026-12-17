@@ -7,6 +7,7 @@ import {
   deleteSecret,
   getSecret,
   hostProfiles,
+  isProfileName,
   putSecret,
   secureFileKey,
   updateHost,
@@ -18,8 +19,6 @@ import {
 } from "./key-store.js";
 import type { Runtime } from "./runtime.js";
 
-/** Profile names: lower case letters, digits, `_` and `-`, up to 32. */
-const PROFILE_NAME = /^[a-z0-9_-]{1,32}$/;
 const NAME_MAX = 32;
 export const FIRST_PROFILE = "default";
 
@@ -53,7 +52,7 @@ export interface ProfileChoice {
 }
 
 export function checkProfileName(name: string): string {
-  if (!PROFILE_NAME.test(name)) throw new CliError("profile_name_invalid", name);
+  if (!isProfileName(name)) throw new CliError("profile_name_invalid", name);
   return name;
 }
 
@@ -188,11 +187,18 @@ export function slugify(name: string): string {
   return slug === "" ? "workspace" : slug;
 }
 
-/** `default` first; then the workspace slug; taken → `<slug>-<e-mail local part>`; still taken → `-2`, `-3` … */
+/**
+ * `default` first; then the workspace slug; taken → `<slug>-<e-mail local part>`; still taken → `-2`, `-3` … A slug from
+ * the server that is not a valid profile name is made into one first.
+ */
 export function autoName(host: HostProfiles, identity: Identity): string {
-  const taken = (name: string) => name in host.profiles;
+  const taken = (name: string) => !isProfileName(name) || Object.hasOwn(host.profiles, name);
   if (Object.keys(host.profiles).length === 0) return FIRST_PROFILE;
-  const base = identity.workspace_slug ?? slugify(identity.workspace_name ?? "workspace");
+  const slug = identity.workspace_slug;
+  const base =
+    slug !== null && isProfileName(slug)
+      ? slug
+      : slugify(identity.workspace_name ?? slug ?? "workspace");
   const tries = [base];
   const local = identity.email?.split("@")[0];
   if (local !== undefined && local !== "") tries.push(`${base}-${slugify(local)}`);

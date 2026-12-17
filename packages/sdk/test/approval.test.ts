@@ -58,6 +58,20 @@ describe("approved", () => {
     expect(approved(answeredWith({ other: { options: ["approve"] } }))).toBe(false);
   });
 
+  it("is false for a multi-select answer that chose approve and another option", () => {
+    expect(approved(answeredWith({ confirm: { options: ["approve", "deny"] } }))).toBe(false);
+    expect(approved(answeredWith({ confirm: { options: ["deny", "approve"] } }))).toBe(false);
+    expect(
+      approved(answeredWith({ q: { options: ["ship", "hold"] } }), {
+        question: "q",
+        option: "ship",
+      }),
+    ).toBe(false);
+    expect(
+      approved(answeredWith({ q: { options: ["ship"] } }), { question: "q", option: "ship" }),
+    ).toBe(true);
+  });
+
   // The caller that checks only `end === "answered"`, or only `ask.status`, must not get a yes from a pending ask.
   it("is false for a pending ask, whatever stray answer it carries", () => {
     expect(approved(pending())).toBe(false);

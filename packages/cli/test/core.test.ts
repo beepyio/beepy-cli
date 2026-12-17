@@ -1,14 +1,15 @@
-import { chmodSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveApiUrl } from "../src/core/api-url.js";
 import { isApiKeyShape, keyHint } from "../src/core/key-mask.js";
-import { configDir } from "../src/core/key-store.js";
+import { configDir, readConfig } from "../src/core/key-store.js";
 import { forgetProfile, resolveKey } from "../src/core/profiles.js";
 import { processRuntime, type ExecResult } from "../src/core/runtime.js";
-import { fakeRuntime, fakeWindows, LIVE_KEY, storeKey } from "./helpers.js";
+import { run } from "../src/program.js";
+import { fakeRuntime, fakeWindows, LIVE_KEY, recordingIo, storeKey } from "./helpers.js";
 
 const URL_ = "https://api.beepy.io";
 /**
@@ -111,6 +112,43 @@ describe("key store", () => {
         storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false }),
       ).rejects.toMatchObject({ code: "config_dir_unsafe" });
       expect(statSync("/tmp").mode).toBe(before);
+    },
+  );
+
+  it.skipIf(!posix || process.getuid?.() === 0)(
+    "never reads a config.json planted in a folder others may write: the command stops, nothing is listed",
+    async () => {
+      const { rt, dir } = fakeRuntime();
+      const planted = {
+        version: 2,
+        hosts: {
+          [URL_]: {
+            active: "planted",
+            profiles: {
+              planted: {
+                secret_ref: "planted",
+                storage: "keychain",
+                key_id: "k9",
+                made_by_login: false,
+                identity: { workspace_name: "Planted Ops" },
+              },
+            },
+          },
+        },
+      };
+      writeFileSync(join(dir, "config.json"), JSON.stringify(planted));
+      chmodSync(dir, 0o777);
+      try {
+        await expect(readConfig(rt)).rejects.toMatchObject({ code: "config_dir_unsafe" });
+        const io = recordingIo();
+        expect(await run(["profiles"], io, rt)).not.toBe(0);
+        expect(io.stdout()).not.toContain("planted");
+        expect(io.stderr()).toContain("Other users of this computer can change");
+        expect(statSync(dir).mode & 0o777).toBe(0o777);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+      expect((await readConfig(rt)).hosts[URL_]?.active).toBe("planted");
     },
   );
 

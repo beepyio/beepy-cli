@@ -8,7 +8,7 @@ import { isUuid, wantedChannel, type WantedChannel } from "../core/post-input.js
 import { resolveKey } from "../core/profiles.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
-import { clean } from "../ui/layout.js";
+import { clean, jsonText } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import { findKey, type Scope } from "./context.js";
 import { maskedKey } from "./render.js";
@@ -116,7 +116,7 @@ export async function printDryRun(
   }
   if (r.body !== undefined) {
     out.line();
-    out.line(JSON.stringify(r.body, null, 2));
+    out.line(jsonText(r.body, 2));
   }
 
   if (r.body !== undefined) out.hint(`  ${channelNote(r.channel)}`);

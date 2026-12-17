@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { configDir, writePrivate } from "./key-store.js";
+import { checkConfigDir, configDir, writePrivate } from "./key-store.js";
 import type { Runtime } from "./runtime.js";
 
 /** How this beepy was installed: it decides the update command, and whether there is one to suggest at all. */
@@ -105,8 +105,10 @@ interface Cache {
   readonly notified_at: number;
 }
 
+/** The version cache; empty when missing, damaged, or in a config folder others may write. */
 async function readCache(rt: Runtime): Promise<Cache> {
   try {
+    await checkConfigDir(rt);
     const raw = JSON.parse(
       await readFile(join(configDir(rt), CACHE_FILE), "utf8"),
     ) as Partial<Cache>;

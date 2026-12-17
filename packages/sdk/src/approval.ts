@@ -16,9 +16,10 @@ function isWaitResult(value: Ask | WaitResult): value is WaitResult {
 }
 
 /**
- * True only when the ask was answered and the person chose Approve (or the option you name) on that question. Every
- * other state is false: still pending, a wait that ended with the ask open, expired, cancelled, aborted, Deny, a text
- * answer, or no ask at all. Pass the ask or the result of `waitForAnswer` / `createAndWait`.
+ * True only when the ask was answered and the person chose Approve (or the option you name), and nothing else, on that
+ * question. Every other state is false: still pending, a wait that ended with the ask open, expired, cancelled, aborted,
+ * Deny, a multi-select answer that also chose another option (Approve and Deny), a text answer, or no ask at all. Pass
+ * the ask or the result of `waitForAnswer` / `createAndWait`.
  *
  * A test key's ask answered by Beepy (`answer.source` is `test`) and a stand-in's answer (`answer.answered_as` is
  * `stand_in`) count as answers; check those fields when they must not.
@@ -32,5 +33,5 @@ export function approved(
   const ask = isWaitResult(askOrResult) ? askOrResult.ask : askOrResult;
   if (ask.status !== "answered") return false;
   const chosen = ask.answer?.answers[o.question ?? "confirm"]?.options;
-  return Array.isArray(chosen) && chosen.includes(o.option ?? "approve");
+  return Array.isArray(chosen) && chosen.length === 1 && chosen[0] === (o.option ?? "approve");
 }

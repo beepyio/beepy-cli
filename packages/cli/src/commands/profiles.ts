@@ -209,7 +209,7 @@ async function rename(rt: Runtime, out: Output, from: string, to: string): Promi
   const host = await hostProfiles(rt, apiUrl);
   const old = named(host, apiUrl, from);
   checkProfileName(to);
-  if (to !== from && to in host.profiles) throw new CliError("profile_exists", to);
+  if (to !== from && Object.hasOwn(host.profiles, to)) throw new CliError("profile_exists", to);
   await updateHost(rt, apiUrl, (h) => ({
     active: h.active === from ? to : h.active,
     profiles: Object.fromEntries(

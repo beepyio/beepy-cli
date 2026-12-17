@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { readdir, readFile, rmdir, stat } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
-import { configDir, writePrivate } from "./key-store.js";
+import { checkConfigDir, configDir, writePrivate } from "./key-store.js";
 import type { Runtime } from "./runtime.js";
 
 /**
@@ -23,9 +23,13 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** The folders setup made, as absolute paths. A missing or unreadable list counts as empty: nothing is deleted. */
+/**
+ * The folders setup made, as absolute paths. A missing or unreadable list, or one in a config folder others may write,
+ * counts as empty: nothing is deleted.
+ */
 async function readMade(rt: Runtime): Promise<Set<string>> {
   try {
+    await checkConfigDir(rt);
     const raw = JSON.parse(await readFile(join(configDir(rt), FILE), "utf8")) as unknown;
     const folders = (raw as { folders?: unknown } | null)?.folders;
     return new Set(Array.isArray(folders) ? folders.filter((f) => typeof f === "string") : []);

@@ -26,6 +26,7 @@ import {
   QUERY_TIMEOUT_MS,
   themeFromEnv,
 } from "../src/ui/theme.js";
+import { jsonText } from "../src/ui/layout.js";
 import { recordingIo } from "./helpers.js";
 
 describe("colour level", () => {
@@ -487,5 +488,24 @@ describe("browser return page", () => {
       ]);
       expect(Buffer.byteLength(html)).toBeLessThan(12_000);
     }
+  });
+});
+
+describe("JSON output", () => {
+  it("writes bidi marks, DEL and C1 controls as \\u escapes; the value parses back unchanged", () => {
+    const value = { title: "Deploys\u202e\u2066x\u007f\u009b", n: 1 };
+    const io = recordingIo();
+    createOutput(io, {
+      json: true,
+      noColor: true,
+      env: {},
+      platform: "linux",
+      background: null,
+      ci: false,
+    }).data(value);
+    const text = io.stdout();
+    expect(text).toBe('{"title":"Deploys\\u202e\\u2066x\\u007f\\u009b","n":1}\n');
+    expect(JSON.parse(text)).toEqual(value);
+    expect(jsonText({ a: "\u061c" }, 2)).toBe('{\n  "a": "\\u061c"\n}');
   });
 });

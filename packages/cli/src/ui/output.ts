@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Io } from "./io.js";
-import { widthOf } from "./layout.js";
+import { jsonText, widthOf } from "./layout.js";
 import {
   colorLevel,
   createStyle,
@@ -63,7 +63,7 @@ export function createOutput(io: Io, o: OutputOptions): Output {
       io.err(`${text}\n`);
     },
     data: (value) => {
-      io.out(`${JSON.stringify(value)}\n`);
+      io.out(`${jsonText(value)}\n`);
     },
   };
 }

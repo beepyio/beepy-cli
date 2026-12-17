@@ -203,22 +203,30 @@ function readProfile(value: unknown): Profile | null {
   };
 }
 
+/** Profile names: lower case letters, digits, `_` and `-`, up to 32, and never a name every object has (`constructor`). */
+const PROFILE_NAME = /^[a-z0-9_-]{1,32}$/;
+
+export function isProfileName(name: string): boolean {
+  return PROFILE_NAME.test(name) && !(name in Object.prototype);
+}
+
+/** Profiles whose name breaks the rule (a hand-edited or planted `config.json`) are left out, as if they were not there. */
 function readHost(value: unknown): HostProfiles {
   if (!isObject(value) || !isObject(value.profiles)) return EMPTY_HOST;
   const profiles: Record<string, Profile> = {};
   for (const [name, raw] of Object.entries(value.profiles)) {
-    const profile = readProfile(raw);
+    const profile = isProfileName(name) ? readProfile(raw) : null;
     if (profile !== null) profiles[name] = profile;
   }
   const active = text(value.active);
-  return { active: active !== null && active in profiles ? active : null, profiles };
+  return { active: active !== null && Object.hasOwn(profiles, active) ? active : null, profiles };
 }
 
 /** The first layout (one key per API address) as profile `default`: the key stays where it is, under the same name. */
 function fromV1(raw: Json): Config {
   const hosts: Record<string, HostProfiles> = {};
   for (const [apiUrl, meta] of Object.entries(isObject(raw.hosts) ? raw.hosts : {})) {
-    if (!isObject(meta) || !isStorage(meta.storage)) continue;
+    if (!isObject(meta) || !isStorage(meta.storage) || apiUrl in Object.prototype) continue;
     const keyId = text(meta.key_id);
     if (keyId === null || typeof meta.made_by_login !== "boolean") continue;
     const profile: Profile = {
@@ -240,8 +248,10 @@ function fromV1(raw: Json): Config {
 /**
  * `config.json`, moved from the first layout to profiles on the first read (no secret moves). A file from a newer beepy is
  * never read or overwritten. When the moved file cannot be written, the moved shape is still used and written next time.
+ * A config folder that others may write is refused before the file is read, as for writes: anyone could have planted it.
  */
 export async function readConfig(rt: Runtime): Promise<Config> {
+  await checkConfigDir(rt);
   const raw = await readJson(join(configDir(rt), CONFIG));
   if (!isObject(raw)) return { version: CONFIG_VERSION, hosts: {} };
   const version = raw.version ?? 1;
@@ -257,7 +267,7 @@ export async function readConfig(rt: Runtime): Promise<Config> {
   }
   const hosts: Record<string, HostProfiles> = {};
   for (const [apiUrl, host] of Object.entries(isObject(raw.hosts) ? raw.hosts : {})) {
-    hosts[apiUrl] = readHost(host);
+    if (!(apiUrl in Object.prototype)) hosts[apiUrl] = readHost(host);
   }
   return { version: CONFIG_VERSION, hosts };
 }

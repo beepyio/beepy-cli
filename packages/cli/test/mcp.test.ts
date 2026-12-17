@@ -566,6 +566,18 @@ describe("beepy mcp: pieces", () => {
     expect((await discover(host(MCP), MCP)).resource).toBe(MCP);
   });
 
+  it("refuses protected-resource metadata with no resource (RFC 9728 §2: required)", async () => {
+    const asked: string[] = [];
+    const { rt } = fakeRuntime({
+      api: (request) => {
+        asked.push(request.url);
+        return json(200, { authorization_servers: [AUTH] });
+      },
+    });
+    await expect(discover(rt, MCP)).rejects.toThrow("no resource in the server's metadata");
+    expect(asked).toHaveLength(1);
+  });
+
   it("says each failure in one line", () => {
     expect(describeMcpError(new NotConnectedError(new CliError("login_timeout")))).toBe(
       "Not connected to Beepy: No approval in 10 minutes. Restart beepy mcp to try again.",

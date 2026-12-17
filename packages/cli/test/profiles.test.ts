@@ -164,6 +164,41 @@ describe("storage v2 and the move from the first layout", () => {
     },
   );
 
+  it("leaves out profiles whose name breaks the rule (terminal escapes, Object names); the rest still work", async () => {
+    const { rt, dir } = fakeRuntime();
+    const profile = (ref: string) => ({
+      secret_ref: ref,
+      storage: "keychain",
+      key_id: ref,
+      made_by_login: false,
+      identity: { workspace_name: "Ops" },
+    });
+    const osc52 = "work\x1b]52;c;ZWNobyBoaQ==\x07\x1b[8m";
+    const profiles: Record<string, unknown> = {
+      [osc52]: profile("a"),
+      constructor: profile("b"),
+      Work: profile("c"),
+      ok: profile("d"),
+    };
+    Object.defineProperty(profiles, "__proto__", { value: profile("e"), enumerable: true });
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({ version: 2, hosts: { [API]: { active: osc52, profiles } } }),
+    );
+    const host = (await readConfig(rt)).hosts[API];
+    expect(Object.keys(host?.profiles ?? {})).toEqual(["ok"]);
+    expect(host?.active).toBeNull();
+    const io = recordingIo();
+    expect(await run(["profiles"], io, rt)).toBe(0);
+    expect(io.stdout()).toContain("  ok  ");
+    const shown = io.stdout() + io.stderr();
+    expect(shown).not.toContain("\x1b");
+    expect(shown).not.toContain("\x07");
+    const named = recordingIo();
+    expect(await run(["--profile", "constructor", "send", "Hi"], named, rt)).toBe(64);
+    expect(named.stderr()).toContain('not "constructor"');
+  });
+
   it("never reads or overwrites a file from a newer beepy", async () => {
     const { rt, dir } = fakeRuntime();
     const newer = JSON.stringify({ version: 3, hosts: {} });
@@ -276,6 +311,12 @@ describe("profile names", () => {
     expect(autoName(host("x"), { ...HUGSY, workspace_slug: "acme" })).toBe("acme");
     const long = autoName(host("x"), { ...HUGSY, workspace_name: "A".repeat(50) });
     expect(long).toHaveLength(32);
+  });
+  it("never takes a server slug that is not a profile name, nor a name every object has", () => {
+    const odd = { ...HUGSY, workspace_slug: "Hugsy\x1b[8m", workspace_name: "Hugsy" };
+    expect(autoName(host("x"), odd)).toBe("hugsy");
+    const proto = { ...HUGSY, workspace_slug: null, workspace_name: "Constructor", email: null };
+    expect(autoName(host("x"), proto)).toBe("constructor-2");
   });
   it("makes a workspace name into a-z 0-9 -", () => {
     expect(slugify("  Şirket Ünal & Co.  ")).toBe("sirket-unal-co");

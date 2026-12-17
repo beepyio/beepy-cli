@@ -7,6 +7,7 @@ import {
   configDir,
   deleteSecret,
   getSecret,
+  isProfileName,
   putSecret,
   checkConfigDir,
   storeFailed,
@@ -80,9 +81,9 @@ async function readAll(rt: Runtime): Promise<Connections> {
     throw new CliError("config_too_new");
   const all: Connections = {};
   for (const [url, byProfile] of Object.entries(isObject(raw.connections) ? raw.connections : {})) {
-    if (!isObject(byProfile)) continue;
+    if (!isObject(byProfile) || url in Object.prototype) continue;
     for (const [profile, value] of Object.entries(byProfile)) {
-      const one = readOne(value);
+      const one = isProfileName(profile) ? readOne(value) : null;
       if (one !== null) (all[url] ??= {})[profile] = one;
     }
   }

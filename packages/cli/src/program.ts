@@ -12,6 +12,7 @@ import { processRuntime, type Runtime } from "./core/runtime.js";
 import { CLI_VERSION } from "./core/version.js";
 import { messages } from "./i18n/index.js";
 import type { Io } from "./ui/io.js";
+import { jsonText } from "./ui/layout.js";
 import { createOutput } from "./ui/output.js";
 
 /**
@@ -126,7 +127,7 @@ function printUsageError(
   const see = messages.errors.seeHelp(command);
   if (json) {
     const body = problemJson(usage);
-    io.out(`${JSON.stringify({ ...body, title: `${String(body.title)} ${see}` })}\n`);
+    io.out(`${jsonText({ ...body, title: `${String(body.title)} ${see}` })}\n`);
     return;
   }
   if (error.code === "commander.help" && usage.code === "command_missing") return;

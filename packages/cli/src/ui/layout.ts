@@ -83,6 +83,18 @@ export function clean(text: string): string {
   );
 }
 
+/**
+ * JSON for the terminal or a pipe: `JSON.stringify`, with the characters it leaves raw that `clean` removes (DEL, C1
+ * controls, bidi marks such as U+202E) written as `\uXXXX`. Those only occur inside strings, so the JSON stays valid
+ * and parses to the same value.
+ */
+export function jsonText(value: unknown, space?: number): string {
+  return JSON.stringify(value, null, space).replace(
+    /[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 const graphemes = (text: string) =>
   Array.from(new Intl.Segmenter("en", { granularity: "grapheme" }).segment(text), (g) => g.segment);
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -441,6 +442,29 @@ describe("beepy agent setup: choosing and showing", () => {
 });
 
 describe("beepy agent remove", () => {
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "never deletes folders listed in a file planted in a config folder others may write",
+    async () => {
+      const m = machine();
+      expect((await m.json("agent", "setup", "--agent", "cursor")).code).toBe(0);
+      const victim = join(m.project, "empty-but-mine");
+      mkdirSync(victim);
+      const dir = m.rt.env.BEEPY_CONFIG_DIR ?? "";
+      writeFileSync(
+        join(dir, "agent-folders.json"),
+        JSON.stringify({ version: 1, folders: [victim, join(m.project, ".cursor/rules")] }),
+      );
+      chmodSync(dir, 0o777);
+      try {
+        expect((await m.json("agent", "remove", "--agent", "cursor")).code).toBe(0);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+      expect(existsSync(victim)).toBe(true);
+      expect(existsSync(join(m.project, ".cursor/rules"))).toBe(true);
+    },
+  );
+
   it("undoes setup for all three agents: files beepy made are deleted, shared files keep the rest", async () => {
     const m = machine();
     m.put(join(m.project, "AGENTS.md"), "# My project\n\nRules.\n");

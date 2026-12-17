@@ -92,11 +92,15 @@ function sameResource(a: string, b: string): boolean {
 
 /**
  * Reads the MCP address's protected-resource metadata, then its authorisation server's metadata. Metadata that names
- * another resource than the MCP address is refused (RFC 9728 §3.3): tokens would be asked for, and sent to, the wrong one.
+ * another resource than the MCP address, or none (the field is required), is refused (RFC 9728 §2, §3.3): tokens would
+ * be asked for, and sent to, the wrong one.
  */
 export async function discover(rt: Runtime, mcpUrl: string): Promise<McpAuthServer> {
   const resource = await getJson(rt, wellKnown(mcpUrl, "oauth-protected-resource"));
-  if (typeof resource.resource === "string" && !sameResource(resource.resource, mcpUrl)) {
+  if (typeof resource.resource !== "string") {
+    throw new McpSetupError("no resource in the server's metadata");
+  }
+  if (!sameResource(resource.resource, mcpUrl)) {
     throw new McpSetupError(`the server's metadata is for another address (${resource.resource})`);
   }
   const servers = resource.authorization_servers;
@@ -105,7 +109,7 @@ export async function discover(rt: Runtime, mcpUrl: string): Promise<McpAuthServ
   if (meta.issuer !== issuer) throw new McpSetupError(`the authorization server is not ${issuer}`);
   const registration = meta.registration_endpoint;
   return {
-    resource: typeof resource.resource === "string" ? resource.resource : mcpUrl,
+    resource: resource.resource,
     issuer,
     authorizationEndpoint: address(meta.authorization_endpoint, "authorization endpoint"),
     tokenEndpoint: address(meta.token_endpoint, "token endpoint"),
