@@ -32,6 +32,12 @@ export const RpcCode = {
   Unreachable: -32003,
 } as const;
 
+/**
+ * Messages the bridge posts to the hosted server at the same time. A message past this waits for one to be answered,
+ * and stdin is read no further meanwhile, so an agent that floods stdin cannot open unbounded requests.
+ */
+export const MAX_IN_FLIGHT = 8;
+
 /** What happened, for the command to say on stderr (core holds no text). Never carries a token. */
 export type McpEvent =
   | { readonly kind: "consent_needed"; readonly url: string; readonly opened: boolean }
@@ -296,10 +302,11 @@ export class McpBridge {
     this.tokens = new Tokens(o);
   }
 
-  /** Serves until stdin ends and every message in flight is answered. */
+  /** Serves until stdin ends and every message in flight is answered; at most `MAX_IN_FLIGHT` at a time. */
   async serve(lines: AsyncIterable<string>): Promise<void> {
     for await (const line of lines) {
       if (line.trim() === "") continue;
+      while (this.pending.size >= MAX_IN_FLIGHT) await Promise.race(this.pending);
       const job = this.handle(line).finally(() => {
         this.pending.delete(job);
       });

@@ -488,6 +488,35 @@ describe("beepy mcp: failures become MCP errors", () => {
     });
   });
 
+  it("keeps at most 8 calls in flight when an agent floods stdin, and answers every one", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    let active = 0;
+    let most = 0;
+    const slow: Runtime = {
+      ...m.rt,
+      fetch: async (request) => {
+        const toMcp = request.url === MCP;
+        if (toMcp) most = Math.max(most, (active += 1));
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          return await m.rt.fetch(request);
+        } finally {
+          if (toMcp) active -= 1;
+        }
+      },
+    };
+    const ids = Array.from({ length: 30 }, (_, i) => i + 10);
+    const { answers, byId } = await serve(
+      slow,
+      ids.map((id) => call(id, "tools/call")),
+    );
+    expect(most).toBe(8);
+    expect(answers).toHaveLength(30);
+    for (const id of ids) expect(JSON.parse(byId(id) ?? "")).toMatchObject({ id });
+  });
+
   it("refuses an http MCP address that is not this computer", async () => {
     const io = recordingIo();
     const { rt } = fakeRuntime({ env: { BEEPY_MCP_URL: "http://mcp.example.com/mcp" } });

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Joystery Ltd
 import { randomBytes } from "node:crypto";
 import { CliError } from "./errors.js";
-import { keyHint } from "./key-mask.js";
 import { isUuid, MAX_INPUT_BYTES } from "./post-input.js";
+import { maskSecrets } from "./secret-mask.js";
 
 /* eslint-disable no-control-regex -- escape codes and control characters are what these remove */
 const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g;
@@ -78,13 +78,14 @@ function logLine(raw: string): string {
 
 export interface Tail {
   push(chunk: Uint8Array): void;
-  /** The last lines as one text for the end post, the key masked, at most 256 KB. */
+  /** The last lines as one text for the end post, secrets masked (`maskSecrets`), at most 256 KB. */
   text(): string;
 }
 
 /**
  * Keeps the last `max` lines of a command's output (stdout and stderr in the order they came). `apiKey` gives the key in
- * use when the text is made (it may be read after the command started), so it never reaches a post.
+ * use when the text is made (it may be read after the command started), so it never reaches a post; well-known secret
+ * shapes are masked too.
  */
 export function createTail(max: number, apiKey: () => string | null): Tail {
   const decoder = new TextDecoder("utf-8");
@@ -103,12 +104,7 @@ export function createTail(max: number, apiKey: () => string | null): Tail {
     text() {
       const last = partial + decoder.decode();
       const all = last === "" ? lines : [...lines, last].slice(-max);
-      let text = all.map(logLine).join("\n");
-      const key = apiKey();
-      if (key !== null && key !== "") {
-        const { prefix, last4 } = keyHint(key);
-        text = text.split(key).join(`${prefix}…${last4}`);
-      }
+      const text = maskSecrets(all.map(logLine).join("\n"), apiKey());
       if (text.length <= MAX_INPUT_BYTES) return text;
       const end = text.slice(-MAX_INPUT_BYTES);
       const firstBreak = end.indexOf("\n");

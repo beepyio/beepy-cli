@@ -31,6 +31,7 @@
   },
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "!dist/**/*.map",
     "!dist/**/*.d.ts"
   ],
@@ -43,8 +44,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "prepack": "node ../../scripts/pack-license.ts add readme",
-    "postpack": "node ../../scripts/pack-license.ts remove readme"
+    "prepack": "node ../../scripts/pack-license.ts add readme && node ../../scripts/shrinkwrap.ts add",
+    "postpack": "node ../../scripts/pack-license.ts remove readme && node ../../scripts/shrinkwrap.ts remove"
   },
   "dependencies": {
     "@beepyio/sdk": "0.0.0",

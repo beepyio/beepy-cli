@@ -13,3 +13,4 @@ packages/*/LICENSE
 /release/
 /test-build/
 packages/cli/README.md
+packages/cli/npm-shrinkwrap.json

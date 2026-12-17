@@ -25,8 +25,10 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
    (`release-please-config.json`). The first Release PR is pinned to `0.1.0` (`release-as`); remove that line once it is out. The
    README shows the live npm version badge, so it needs no change.
 3. **Release** (`.github/workflows/release.yml`): on a `vX.Y.Z` tag or by hand. It builds and checks everything a release ships:
-   - npm: builds, packs (the LICENSE is copied in at pack time), installs the tarballs into an empty project and runs `beepy` on
-     Linux, macOS and Windows (`scripts/smoke-npm.ts`);
+   - npm: builds, packs (the LICENSE is copied in at pack time, and the CLI gets an `npm-shrinkwrap.json` made from
+     `package-lock.json` by `scripts/shrinkwrap.ts`, so `npm install -g` gets the tested dependency tree), installs the tarballs into
+     an empty project and runs `beepy` on Linux, macOS and Windows (`scripts/smoke-npm.ts`). The shrinkwrap names the SDK by its
+     exact version on the registry, so the SDK is published before the CLI;
    - programs: builds them with [Bun](https://bun.sh) (`scripts/build-programs.ts`; macOS programs are built and signed ad hoc on
      macOS), installs each with `install/install.sh` from the built files and runs it (`scripts/smoke-program.sh`); Linux arm64 runs
      only once the repository is public;

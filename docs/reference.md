@@ -274,7 +274,7 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 **What is sent.**
 
-- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes and with the key in use masked. Logs can hold secrets: use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
+- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes, with Beepy keys shown as prefix and last 4 characters, and with well-known secret shapes replaced by `…`: private key blocks, values named like secrets (`DB_PASSWORD=…`, `"token": "…"`, `?api_key=…`), passwords in URLs, `Bearer` and `Basic` values, and tokens from AWS (`AKIA…`), GitHub, GitLab, Slack, Stripe, npm, Google, OpenAI and Anthropic, and JWTs. This is a best effort, not a guarantee: logs can hold secrets of other shapes, so use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
 - The card's title: the program and up to two plain subcommand words (`npm run deploy`, `terraform apply`). Options and values are never used, because they often hold tokens. `--title` sets your own title.
 
 **Signals.** Ctrl-C and `SIGTERM` reach the command. A command stopped that way ends the card as canceled, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale after a while without news. During a long command the CLI updates the card every 5 minutes to keep it alive.
@@ -301,6 +301,7 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 - **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
 - **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
 - **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
+- **At most 8 calls at a time.** `beepy mcp` sends up to 8 messages to the hosted server at once; it reads the next message from the agent when one of them is answered.
 - **Errors.** When the hosted server cannot answer a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
 - `BEEPY_MCP_URL` points `beepy mcp` at another MCP address (`https://` only; `http://` for `localhost`).
 

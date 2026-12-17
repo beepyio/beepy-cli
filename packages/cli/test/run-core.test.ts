@@ -115,6 +115,13 @@ describe("output tail", () => {
     expect(createTail(1, () => "").text()).toBe("");
   });
 
+  it("masks well-known secret shapes in the tail", () => {
+    const tail = createTail(5, () => null);
+    const awsId = `AKIA${"Q7".repeat(8)}`;
+    tail.push(bytes(`export DB_PASSWORD=${"s3cr".repeat(3)}\naws id ${awsId}\nbuild ok\n`));
+    expect(tail.text()).toBe("export DB_PASSWORD=…\naws id AKIA…\nbuild ok");
+  });
+
   it("never grows past 256 KB, even for output without line breaks", () => {
     const tail = createTail(3, () => null);
     tail.push(bytes("x".repeat(300_000)));

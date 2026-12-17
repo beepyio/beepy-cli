@@ -66,7 +66,7 @@ const folder = process.argv[2] === undefined ? await packBoth() : resolve(proces
 const sdk = await tarball(folder, "sdk");
 const cli = await tarball(folder, "cli");
 checkContents(sdk, "@beepyio/sdk", ["package/dist/index.js", "package/dist/index.d.ts"]);
-checkContents(cli, "@beepyio/cli", ["package/dist/bin/beepy.js"]);
+checkContents(cli, "@beepyio/cli", ["package/dist/bin/beepy.js", "package/npm-shrinkwrap.json"]);
 
 const project = await mkdtemp(join(tmpdir(), "beepy-smoke-"));
 await writeFile(
