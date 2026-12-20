@@ -1,15 +1,15 @@
 # Releasing
 
-How a Beepy CLI release is built, and what is still switched off. Releases are cut by the maintainers only.
+How a Beepy CLI release is built and published. Releases are cut by the maintainers only.
 
 ## What a release ships
 
-| Channel        | What                                                                                         |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| npm            | `@beepyio/sdk` and `@beepyio/cli` (the `beepy` command), same version, each with the LICENSE |
-| GitHub Release | `beepy-{darwin,linux}-{arm64,x64}.tar.gz` (single-file program + LICENSE) and `SHA256SUMS`   |
-| Install script | [`install/install.sh`](install/install.sh): picks the program, checks its SHA-256, no `sudo` |
-| Homebrew tap   | `beepy.rb` for `beepyio/homebrew-tap`: downloads the release program and pins its SHA-256    |
+| Channel        | What                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| npm            | `@beepyio/sdk` and `@beepyio/cli` (the `beepy` command), same version, with the LICENSE and provenance          |
+| GitHub Release | `beepy-{darwin,linux}-{arm64,x64}.tar.gz` (program + LICENSE, attested), `SHA256SUMS`, `beepy.rb`, `install.sh` |
+| Install script | [`install/install.sh`](install/install.sh): picks the program, checks its SHA-256, no `sudo`                    |
+| Homebrew tap   | `beepy.rb` for `beepyio/homebrew-tap`: downloads the release program and pins its SHA-256                       |
 
 Versions follow [SemVer](https://semver.org/): commands, flags, environment variables, exit codes and `--json` fields are the
 public interface; human text is not. Every release is a plain `X.Y.Z` version on the npm `latest` tag and a GitHub Release that is
@@ -24,7 +24,8 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
    both `package.json` files, the CLI's pin on the SDK, `package-lock.json` and both `version.ts` files
    (`release-please-config.json`). The first Release PR is pinned to `0.1.0` (`release-as`); remove that line once it is out. The
    README shows the live npm version badge, so it needs no change.
-3. **Release** (`.github/workflows/release.yml`): on a `vX.Y.Z` tag or by hand. It builds and checks everything a release ships:
+3. **Release** (`.github/workflows/release.yml`): started on the new tag by the Release PR workflow, or by hand. It builds and
+   checks everything a release ships:
    - npm: builds, packs (the LICENSE is copied in at pack time, and the CLI gets an `npm-shrinkwrap.json` made from
      `package-lock.json` by `scripts/shrinkwrap.ts`, so `npm install -g` gets the tested dependency tree), installs the tarballs into
      an empty project and runs `beepy` on Linux, macOS and Windows (`scripts/smoke-npm.ts`). The shrinkwrap names the SDK by its
@@ -34,29 +35,64 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
      only once the repository is public;
    - `SHA256SUMS`, the Homebrew formula (`scripts/formula.ts`) and the install script as one artifact;
    - `npm publish --dry-run` on the `latest` dist-tag (a pre-release version such as `1.2.0-beta.1` fails the job), and a summary of what a release would publish.
+4. **Publish** (the last job of `release.yml`, see below): npm, then the GitHub Release.
 
-## Switched off until the first release
+## What is on
 
-Today nothing can publish: the Release PR workflow runs by hand and never tags or makes a GitHub Release (`skip-github-release`),
-and the Release workflow has no token, no `id-token` permission and only runs `npm publish --dry-run`. Before the first release,
-a reviewed change switches it on, after these settings are in place (names only; no secret is stored in this repository):
+- **Release PR** runs on every push to `main`. Merging the Release PR tags `vX.Y.Z` at once (`force-tag-creation`), makes a
+  **draft** GitHub Release with the changelog (`draft`), and starts **Release** on that tag with `publish` on (a tag or
+  release made with the workflow token starts no workflow by itself).
+- **Release** with `publish` on runs every job above and then **Publish**, in the GitHub environment `release`, where it waits
+  for a reviewer. Publish:
+  1. checks the files against `SHA256SUMS` and attests the four programs (build provenance:
+     `gh attestation verify beepy-darwin-arm64.tar.gz --repo beepyio/beepy-cli`);
+  2. publishes `@beepyio/sdk`, then `@beepyio/cli`, on `latest` with `--provenance`, through npm trusted publishing (no token
+     is stored);
+  3. uploads the programs, `SHA256SUMS`, `beepy.rb` and `install.sh` to the draft and publishes it as the latest release, not
+     a pre-release. The draft stays hidden until its files are there, so `install.sh` never meets an empty latest release.
+- Only Publish can write (`contents: write`, `id-token: write`, `attestations: write`) and it runs no package scripts; every
+  other job reads. A run that asks to publish anywhere but a `vX.Y.Z` tag on `main` in a public repository, or while the
+  `release` environment lacks its reviewer or its tag rule, fails in **Release gate**.
+- Re-running is safe: a version already on npm with the same tarball is skipped (a different tarball fails), and a published
+  GitHub Release with the same `SHA256SUMS` is left as it is (different files fail: tags are never moved). Use **Re-run failed
+  jobs**, so the files of the first attempt are the ones published.
+- If the Release PR workflow could not start it, start **Release** by hand on the tag with `publish` on.
 
-- **npm:** organization `beepyio` with 2FA for every member. A trusted publisher (GitHub Actions, repository
-  `beepyio/beepy-cli`, workflow `release.yml`, environment `release`) for both packages, so publishing needs no token and gets
-  provenance. npm sets trusted publishers up on a package that exists: the first publish of each package is done once by hand by a
-  maintainer (from the dry run's tarballs, `--tag latest`), or with a short-lived granular token in the secret `NPM_TOKEN` that is
-  deleted right after.
-- **GitHub environment `release`** with a required reviewer; the publish job runs in it with `id-token: write` (npm),
-  `contents: write` (GitHub Release) and `attestations: write` (build provenance for the programs).
-- **Release PR:** the repository setting "Allow GitHub Actions to create and approve pull requests". Pull requests opened with the
-  workflow token start no CI: close and reopen the Release PR once (or give the action a GitHub App token).
-- **Homebrew tap** `beepyio/homebrew-tap`: a scheduled workflow there reads the newest public release and opens a pull request with
-  its `beepy.rb`, so this repository holds no credential for the tap.
-- **`https://beepy.io/install.sh`** serves `install/install.sh` from the newest release tag.
+## Before the first release
+
+Settings only a maintainer can make, in this order (names only; no secret is stored in this repository):
+
+1. **npm:** organization `beepyio`, two-factor authentication required for every member.
+2. **Repository public**, after a secret scan of the whole history. npm provenance, the attestations and the Linux arm64 test
+   need a public repository; until then Release gate stops every publish run.
+3. **GitHub environment `release`:** a required reviewer; deployment branches and tags: tags `v*.*.*` only (Release gate
+   checks both). A tag ruleset on `v*` that blocks updates and deletions keeps tags from moving.
+4. **Actions setting** "Allow GitHub Actions to create and approve pull requests", before this workflow reaches `main` (the
+   Release PR workflow runs on that push). Pull requests opened with the workflow token start no CI: close and reopen the
+   Release PR once (or give the action a GitHub App token).
+5. **The first npm publish (0.1.0).** npm adds a trusted publisher only to a package that exists, so the first publish uses
+   one of:
+   - a granular access token that can publish new packages in the `@beepyio` scope, with the shortest expiry, as the secret
+     `NPM_TOKEN` of the `release` environment, set just before approving Publish and deleted (token revoked) right after; or
+   - by hand: download the `npm-packages` artifact of the waiting release run and publish both tarballs (SDK first,
+     `--tag latest --access public`); Publish then finds the same tarballs on npm and skips them. 0.1.0 then has no npm
+     provenance.
+6. **Merge the Release PR** (pinned to `0.1.0` by `release-as`) and approve Publish once every job is green. Then remove the
+   `release-as` line in a pull request.
+7. **Trusted publishers** on both packages (npmjs.com → package → Settings → Trusted publishing): GitHub Actions, repository
+   `beepyio/beepy-cli`, workflow `release.yml`, environment `release`, allowed action **npm publish** (a new configuration
+   allows only `npm stage publish` unless it is ticked). A new configuration expires unless it publishes within 2 days, so add
+   them when the next release is ready, at most 2 days before approving its Publish. After that publish, set "Require
+   two-factor authentication and disallow tokens" on both packages.
+8. **Homebrew tap** `beepyio/homebrew-tap` (once 0.1.0 is out): a scheduled workflow there reads the newest release and opens a
+   pull request with its `beepy.rb`, so this repository holds no credential for the tap.
+9. **`https://beepy.io/install.sh`** (once 0.1.0 is out) serves `install.sh` from the newest release
+   (`https://github.com/beepyio/beepy-cli/releases/latest/download/install.sh`).
 
 ## Trying the pipeline
 
-Run **Release (dry run)** from the Actions tab on any branch. Locally, with Bun installed and after `npm run build`:
+Run **Release** from the Actions tab on any branch with `publish` off (the default): a dry run that publishes nothing.
+Locally, with Bun installed and after `npm run build`:
 
 ```sh
 node scripts/smoke-npm.ts                                  # pack, install, run beepy from the tarballs

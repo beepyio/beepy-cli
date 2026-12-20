@@ -1,12 +1,17 @@
-name: Release (dry run)
+name: Release
 
-# Builds everything a release ships and tries every install path from the built files. It publishes nothing: there is no
-# token and no id-token permission, `npm publish` only runs with --dry-run, and no step writes a GitHub Release, a tag or the
-# Homebrew tap. Turning this into the real release job is a separate, reviewed change (see RELEASING.md).
+# Builds everything a release ships and tries every install path from the built files (see RELEASING.md).
+# - Started by hand on any branch or tag with `publish` off (the default): a dry run that publishes nothing.
+# - Started by the Release PR workflow on a new vX.Y.Z tag with `publish` on: the same jobs, then the Publish job, which
+#   waits for a reviewer of the `release` environment, publishes @beepyio/sdk and @beepyio/cli to npm (trusted publishing,
+#   provenance) and fills and publishes the draft GitHub Release. Only that job can write anything.
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*.*.*"]
+    inputs:
+      publish:
+        description: "Publish this release (only on a vX.Y.Z tag; waits for the release environment's reviewer)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +24,41 @@ env:
   BUN_VERSION: 1.4.5
 
 jobs:
+  gate:
+    # A publish request that cannot publish fails here, loudly, instead of leaving the Publish job silently skipped.
+    name: Release gate
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # read the release environment's protection rules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: A public repository, a vX.Y.Z tag, a commit on main
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF_TYPE" = tag ] || fail "publish runs only on a release tag; this run is on the branch $GITHUB_REF_NAME"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$GITHUB_REF_NAME is not a vX.Y.Z tag"
+          [ "$PRIVATE" = false ] || fail "the repository is private: npm provenance and attestations need it public"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || fail "$GITHUB_REF_NAME is not on main"
+      - name: The release environment asks for a reviewer and takes release tags only
+        # GitHub creates a missing environment without any rule, so Publish would run unreviewed: check it first.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1 (RELEASING.md, Before the first release)"; exit 1; }
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '[.protection_rules[].type] | join(" ")')" ||
+            fail "the release environment does not exist"
+          for rule in required_reviewers branch_policy; do
+            [[ " $rules " == *" $rule "* ]] || fail "the release environment has no $rule rule"
+          done
+
   npm:
     name: npm packages
     runs-on: ubuntu-latest
@@ -243,6 +283,7 @@ jobs:
       - name: What a release would publish
         env:
           VERSION: ${{ needs.npm.outputs.version }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           case "$VERSION" in
             *-*) echo "::error::v$VERSION is a pre-release version; releases are plain X.Y.Z on latest" >&2; exit 1 ;;
@@ -250,8 +291,10 @@ jobs:
           tag=latest
           npm publish packed/beepyio-sdk-*.tgz --dry-run --tag "$tag" --access public
           npm publish packed/beepyio-cli-*.tgz --dry-run --tag "$tag" --access public
+          if [ "$PUBLISH" = true ]; then mode="the Publish job publishes this after the release environment's review"
+          else mode="dry run, nothing published"; fi
           {
-            echo "## Release dry run: v$VERSION (nothing published)"
+            echo "## Release v$VERSION ($mode)"
             echo
             echo "- npm: @beepyio/sdk and @beepyio/cli $VERSION on the \`$tag\` dist-tag"
             echo "- GitHub Release v$VERSION: the files below"
@@ -261,3 +304,100 @@ jobs:
             (cd release && ls -l && cat SHA256SUMS)
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    # The only job that writes: npm, the GitHub Release and the attestations. It runs in the `release` environment, whose
+    # reviewer approves each release, and only for a publish run on a vX.Y.Z tag that passed every job above.
+    name: Publish
+    needs:
+      - gate
+      - npm
+      - npm-smoke
+      - programs-linux
+      - linux-arm64-smoke
+      - programs-macos
+      - assemble
+      - publish-dry-run
+    if: ${{ inputs.publish && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # GitHub Release
+      id-token: write # npm trusted publishing and provenance, attestations
+      attestations: write # build provenance for the programs
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm can use trusted publishing (11.5.1 or later)
+        run: |
+          v="$(npm --version)"
+          if [ "$(printf '%s\n' 11.5.1 "$v" | sort -V | head -n 1)" != 11.5.1 ]; then
+            echo "::error::npm $v cannot use trusted publishing (needs 11.5.1 or later)"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: packed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: The files are the ones the jobs above checked
+        env:
+          VERSION: ${{ needs.npm.outputs.version }}
+        run: |
+          (cd release && set -- beepy-*.tar.gz && test "$#" -eq 4 && sha256sum --check --strict SHA256SUMS)
+          test -s release/beepy.rb && test -s release/install.sh
+          test -s "packed/beepyio-sdk-$VERSION.tgz" && test -s "packed/beepyio-cli-$VERSION.tgz"
+      - name: Build provenance for the programs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/beepy-*.tar.gz
+      - name: npm (SDK first; the CLI's shrinkwrap names it by version)
+        env:
+          VERSION: ${{ needs.npm.outputs.version }}
+          # Only for the very first publish, before trusted publishing can be set up (RELEASING.md); npm tries OIDC first.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          publish() {
+            local name="$1" file="$2" ours theirs
+            ours="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+            theirs="$(npm view "$name@$VERSION" dist.integrity 2>/dev/null || true)"
+            if [ -n "$theirs" ]; then
+              if [ "$theirs" != "$ours" ]; then
+                echo "::error::$name@$VERSION is already on npm with a different tarball"
+                return 1
+              fi
+              echo "$name@$VERSION is already on npm (same tarball)"
+              return 0
+            fi
+            npm publish "$file" --provenance --access public --tag latest --ignore-scripts
+          }
+          publish @beepyio/sdk "packed/beepyio-sdk-$VERSION.tgz"
+          publish @beepyio/cli "packed/beepyio-cli-$VERSION.tgz"
+      - name: GitHub Release (the draft from the Release PR, filled and then published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -o pipefail
+          repo=(--repo "$GITHUB_REPOSITORY")
+          if ! draft="$(gh release view "$TAG" "${repo[@]}" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            gh release create "$TAG" "${repo[@]}" --draft --verify-tag --title "$TAG" --notes "See CHANGELOG.md at $TAG."
+            draft=true
+          fi
+          if [ "$draft" = false ]; then
+            if gh release download "$TAG" "${repo[@]}" --pattern SHA256SUMS --output - | cmp -s - release/SHA256SUMS; then
+              echo "$TAG is already published with these files"
+              exit 0
+            fi
+            echo "::error::$TAG is already published with other files; tags are never moved: fix it with a new release"
+            exit 1
+          fi
+          gh release upload "$TAG" "${repo[@]}" --clobber \
+            release/beepy-*.tar.gz release/SHA256SUMS release/beepy.rb release/install.sh
+          gh release edit "$TAG" "${repo[@]}" --draft=false --prerelease=false --latest

@@ -1,9 +1,12 @@
 name: Release PR
 
-# Opens or updates the Release PR: the next version and the CHANGELOG, from the Conventional Commits on main.
-# For now it runs only when started by hand, and it never tags or makes a GitHub Release (skip-github-release). Letting a merged
-# Release PR tag a release is a separate, reviewed change (see RELEASING.md).
+# On every push to main: opens or updates the Release PR (the next version and the CHANGELOG, from the Conventional Commits).
+# When a Release PR is merged: tags vX.Y.Z, makes a draft GitHub Release with its changelog, and starts the Release workflow
+# on that tag with `publish` on. Tags and releases made with the workflow token start no workflow by themselves; a
+# workflow_dispatch does. Nothing is published until the `release` environment's reviewer approves the Publish job.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,10 +23,31 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      issues: write
       pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          skip-github-release: true
+
+  start-release:
+    name: Start the Release workflow
+    needs: release-pr
+    if: ${{ needs.release-pr.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-pr.outputs.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected release tag $TAG"; exit 1; }
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f publish=true
+          echo "Release workflow started on $TAG; its Publish job waits for the release environment's reviewer." >> "$GITHUB_STEP_SUMMARY"

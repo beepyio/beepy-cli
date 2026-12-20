@@ -52,7 +52,7 @@ packages/
     src/i18n/             every text the user sees, by key
 install/install.sh        the curl installer (macOS, Linux): downloads a release program and checks its SHA-256
 scripts/                  release tooling: single-file programs, Homebrew formula, npm and program smoke tests
-.github/workflows/        CI, release dry run, Release PR, CodeQL, Scorecard, PR title check
+.github/workflows/        CI, release, Release PR, CodeQL, Scorecard, PR title check
 ```
 
 Imports go one way, and ESLint enforces it: `bin → program → commands → core | ui | i18n`.
