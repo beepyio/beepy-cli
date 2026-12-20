@@ -22,8 +22,9 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
 2. **Release PR** (`.github/workflows/release-please.yml`, [release-please](https://github.com/googleapis/release-please)): opens
    or updates one pull request with the next version and the `CHANGELOG.md` entry. One version for the whole repository: it updates
    both `package.json` files, the CLI's pin on the SDK, `package-lock.json` and both `version.ts` files
-   (`release-please-config.json`). The first Release PR is pinned to `0.1.0` (`release-as`); remove that line once it is out. The
-   README shows the live npm version badge, so it needs no change.
+   (`release-please-config.json`). The version comes from the commits since the last release: until 1.0, a `feat` or a breaking
+   change raises the minor version (`bump-minor-pre-major`) and any other change the changelog shows (`fix`, `perf`, `deps`,
+   `revert`) the patch version; commits that are only `docs`, `chore`, `refactor`, `test`, `build` or `ci` make no Release PR. The README shows the live npm version badge, so it needs no change.
 3. **Release** (`.github/workflows/release.yml`): started on the new tag by the Release PR workflow, or by hand. It builds and
    checks everything a release ships:
    - npm: builds, packs (the LICENSE is copied in at pack time, and the CLI gets an `npm-shrinkwrap.json` made from
@@ -60,7 +61,8 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
 
 ## Before the first release
 
-Settings only a maintainer can make, in this order (names only; no secret is stored in this repository):
+Settings only a maintainer can make, in this order (names only; no secret is stored in this repository). Steps 5, 6 and 8
+are done (`0.1.0`, 2026-12-21); steps 7 and 9 are still open.
 
 1. **npm:** organization `beepyio`, two-factor authentication required for every member.
 2. **Repository public**, after a secret scan of the whole history. npm provenance, the attestations and the Linux arm64 test
@@ -70,7 +72,7 @@ Settings only a maintainer can make, in this order (names only; no secret is sto
 4. **Actions setting** "Allow GitHub Actions to create and approve pull requests", before this workflow reaches `main` (the
    Release PR workflow runs on that push). Pull requests opened with the workflow token start no CI: close and reopen the
    Release PR once (or give the action a GitHub App token).
-5. **The first npm publish (0.1.0).** npm adds a trusted publisher only to a package that exists, so the first publish uses
+5. **The first npm publish (0.1.0).** Done. npm adds a trusted publisher only to a package that exists, so the first publish uses
    one of:
    - a granular access token that can publish new packages in the `@beepyio` scope, with the shortest expiry, as the secret
      `NPM_TOKEN` of the `release` environment, set just before approving Publish and deleted (token revoked) right after; or
@@ -79,16 +81,34 @@ Settings only a maintainer can make, in this order (names only; no secret is sto
      (keep the `./`: npm reads `folder/file.tgz` as a GitHub repository). Publish then finds the same tarballs on npm and
      skips them. 0.1.0 then has no npm provenance.
 6. **Merge the Release PR** (pinned to `0.1.0` by `release-as`) and approve Publish once every job is green. Then remove the
-   `release-as` line in a pull request.
+   `release-as` line in a pull request. Done: `0.1.0` is out and `release-as` is gone.
 7. **Trusted publishers** on both packages (npmjs.com → package → Settings → Trusted publishing): GitHub Actions, repository
    `beepyio/beepy-cli`, workflow `release.yml`, environment `release`, allowed action **npm publish** (a new configuration
    allows only `npm stage publish` unless it is ticked). A new configuration expires unless it publishes within 2 days, so add
    them when the next release is ready, at most 2 days before approving its Publish. After that publish, set "Require
    two-factor authentication and disallow tokens" on both packages.
 8. **Homebrew tap** `beepyio/homebrew-tap` (once 0.1.0 is out): a scheduled workflow there reads the newest release and opens a
-   pull request with its `beepy.rb`, so this repository holds no credential for the tap.
+   pull request with its `beepy.rb`, so this repository holds no credential for the tap. Done: see
+   [Homebrew tap](#homebrew-tap).
 9. **`https://beepy.io/install.sh`** (once 0.1.0 is out) serves `install.sh` from the newest release
    (`https://github.com/beepyio/beepy-cli/releases/latest/download/install.sh`).
+
+## Homebrew tap
+
+`Formula/beepy.rb` in [`beepyio/homebrew-tap`](https://github.com/beepyio/homebrew-tap) follows the releases by itself: its
+workflow `follow-releases.yml` runs once a day (and by hand from its Actions tab) with only that repository's own token. It:
+
+1. reads the newest release of this repository (not a draft or a pre-release) and downloads its `beepy.rb` and `SHA256SUMS`;
+2. stops if `Formula/beepy.rb` is already the same file;
+3. checks the new formula: its version is the tag's, every download URL points at that tag, and every `sha256` is the one in
+   `SHA256SUMS`;
+4. opens a pull request `feat: update beepy to X.Y.Z` from the branch `beepy-X.Y.Z` (one per version; while that branch
+   exists, later runs leave it alone).
+
+A maintainer reviews and merges that pull request; `brew upgrade beepy` then gets the new version. The tap needs the Actions
+setting "Allow GitHub Actions to create and approve pull requests". GitHub turns off scheduled workflows in a public repository
+after 60 days without activity: if releases are further apart, turn the workflow on again in the tap's Actions tab, or run it
+by hand after a release.
 
 ## Trying the pipeline
 
