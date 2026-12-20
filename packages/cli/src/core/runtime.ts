@@ -114,6 +114,9 @@ function exec(
         resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr });
       },
     );
+    // A program may exit before it reads its input; the write then fails (EPIPE) on a stream nobody else listens to,
+    // which would end this process. The exit code above already tells the caller how the program ended.
+    child.stdin?.on("error", () => undefined);
     child.stdin?.end(input ?? "");
   });
 }
