@@ -1,6 +1,6 @@
 {
   "name": "@beepyio/sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript SDK for the Beepy public API: send posts, ask questions and report runs.",
   "keywords": [
     "beepy",
