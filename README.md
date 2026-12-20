@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-banner-dark.svg">
-    <img alt="beepy. cli" src=".github/assets/beepy-cli-banner-light.svg" width="830">
+    <img alt="Beepy CLI logo, then the command beepy ask --confirm &quot;Ship it?&quot; and its answer: Approved by Dana Whitfield after 42s" src=".github/assets/beepy-cli-banner-light.svg" width="830">
   </picture>
 </p>
 
@@ -12,17 +12,8 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@beepyio/cli"><img alt="npm version" src="https://img.shields.io/npm/v/@beepyio/cli?label=npm&color=264D83&style=flat-square&labelColor=13253D"></a>
+  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/beepyio/beepy-cli/ci.yml?branch=main&label=CI&style=flat-square&labelColor=13253D"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-545B65?style=flat-square&labelColor=13253D"></a>
-  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset=".github/assets/beepy-cli-demo-dark.png">
-    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/beepy-cli-demo-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-demo-dark.svg">
-    <img alt="beepy login, beepy send and beepy ask --wait in a terminal, with the post and the ask arriving on a phone" src=".github/assets/beepy-cli-demo-light.svg" width="830">
-  </picture>
 </p>
 
 <p align="center">
@@ -32,27 +23,26 @@
   <a href="https://beepy.io/support">Support</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-ask-story-dark.png">
+    <img alt="beepy ask --confirm &quot;Deploy web@main to prod?&quot; is sent to Acme, #deploys and waits for an answer. Approve: Approved by Dana Whitfield after 42s, exit code 0. Deny: Denied by Dana Whitfield after 1m 5s, exit code 5." src=".github/assets/beepy-cli-ask-story-light.png" width="854">
+  </picture>
+</p>
+
 ## What it is
 
-`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iOS, Android). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer.
+`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iOS, Android). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer and exit with it.
 
-**What it is not:** Beepy is not a push-notification service or SDK for your own app. It cannot send notifications to your app's users. Everything goes to members of your Beepy workspace, in the Beepy mobile app.
-
-## You need
-
-- **A Beepy account:** sign up in the [web dashboard](https://app.beepy.io) or in the mobile app.
-- **The Beepy mobile app** (iOS, Android) on your phone, signed in to the same account: posts and asks arrive there. Links on [beepy.io](https://beepy.io).
+Beepy is not a push-notification service for your own app: it cannot reach your app's users. Everything goes to members of your Beepy workspace, in the Beepy mobile app.
 
 ## Install
 
-The package is **`@beepyio/cli`**. The npm package named `beepy` belongs to someone else: do not install it.
+You need a Beepy account ([web dashboard](https://app.beepy.io) or the mobile app) and the **Beepy mobile app** on your phone, signed in to the same account. Links on [beepy.io](https://beepy.io).
 
 ```sh
 # npm (Node.js 22.12+, also Windows)
 npm install -g @beepyio/cli
-
-# No install: run it once with npx
-npx @beepyio/cli send "Hello"
 
 # Homebrew
 brew install beepyio/tap/beepy
@@ -61,30 +51,7 @@ brew install beepyio/tap/beepy
 curl -fsSL https://beepy.io/install.sh | sh
 ```
 
-Checksums and other options: [reference](docs/reference.md#install). Windows: npm only.
-
-## Update
-
-```sh
-npm install -g @beepyio/cli@latest   # npm
-brew upgrade beepy                   # Homebrew
-curl -fsSL https://beepy.io/install.sh | sh   # single-file program: run the install script again
-```
-
-`beepy` tells you once a day when a newer version is out (not in CI; `BEEPY_NO_UPDATE_CHECK=1` turns it off).
-
-## Uninstall
-
-```sh
-beepy logout --all          # first: revoke the keys `beepy login` made and remove them
-beepy agent remove          # the skill and MCP entry `beepy agent setup` wrote (per folder; --scope user)
-beepy mcp --disconnect      # the kept `beepy mcp` connection (per profile)
-npm uninstall -g @beepyio/cli   # npm
-brew uninstall beepy            # Homebrew
-rm ~/.local/bin/beepy           # single-file program (or the folder you installed it to)
-```
-
-What stays behind, to remove by hand if you want: the settings folder `~/.config/beepy` (`%APPDATA%\beepy` on Windows), and keychain entries named `beepy-cli`. [Details](docs/reference.md#uninstall).
+No install: `npx @beepyio/cli send "Hello"`. The npm package named `beepy` belongs to someone else: install **`@beepyio/cli`**. Checksums and other options: [reference](docs/reference.md#install).
 
 ## Quick start
 
@@ -123,6 +90,42 @@ No browser (server, CI, AI agent)? Make an API key in the web dashboard and set 
 
 Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`, nothing printed on success), `--debug` (each request on stderr) and `--help`. `beepy <command> --help` lists every option with examples.
 
+## Exit codes
+
+`beepy ask --confirm` waits for the answer and exits 0 only on Approve, 5 on Deny, never 0 without an answer. A code never changes its meaning.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-exit-codes-dark.png">
+    <img alt="What beepy ask prints for each exit code: 0 Approved by Dana Whitfield; 1 Not signed in, run beepy login or set BEEPY_API_KEY; 2 the ask expired; 3 the ask was canceled by its sender; 4 no answer in 10m, the ask stays open in Beepy; 5 Denied by Dana Whitfield." src=".github/assets/beepy-cli-exit-codes-light.png" width="854">
+  </picture>
+</p>
+
+<details>
+<summary>Every exit code</summary>
+
+| Code | Meaning                                                                 |
+| ---- | ----------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                      |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …  |
+| 2    | `ask --wait`: the ask expired without an answer                         |
+| 3    | `ask --wait`: the ask was canceled                                      |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open     |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve              |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen |
+| 75   | Paused by Beepy for a while; try again later                            |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                   |
+
+`beepy run` exits with the wrapped command's own code. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
+
+</details>
+
+## Use with AI agents and scripts
+
+- **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
+- **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
+- **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).
+
 ## Environment
 
 | Variable        | Use                                                                           |
@@ -137,17 +140,33 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 
 More (`BEEPY_CONFIG_DIR`, `BEEPY_NO_UPDATE_CHECK`, `BEEPY_THEME`, `BEEPY_DEBUG`, `FORCE_COLOR`, `CI` …): [every variable](docs/reference.md#environment).
 
-## For AI agents and scripts
+## Update
 
-- **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
-- **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
-- **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).
-- **Stable exit codes:** `beepy ask --confirm` waits and exits 0 only on Approve, 5 on Deny, never 0 without an answer. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
+```sh
+npm install -g @beepyio/cli@latest            # npm
+brew upgrade beepy                            # Homebrew
+curl -fsSL https://beepy.io/install.sh | sh   # single-file program: run the install script again
+```
 
-## Privacy, security, help, contributing, license
+`beepy` tells you once a day when a newer version is out (not in CI; `BEEPY_NO_UPDATE_CHECK=1` turns it off).
 
-- **Privacy:** no telemetry. The CLI talks only to the Beepy API, to the Beepy MCP server when you run `beepy mcp`, and to the web dashboard in your browser when you sign in, plus a daily version check on GitHub (`BEEPY_NO_UPDATE_CHECK=1` turns it off). [Details](docs/reference.md#privacy). [Privacy Policy](https://beepy.io/privacy) · [Terms of Service](https://beepy.io/terms).
+## Uninstall
+
+```sh
+beepy logout --all              # first: revoke and remove the keys `beepy login` made
+beepy agent remove              # what `beepy agent setup` wrote (per folder; --scope user)
+beepy mcp --disconnect          # the kept `beepy mcp` connection (per profile)
+npm uninstall -g @beepyio/cli   # npm
+brew uninstall beepy            # Homebrew
+rm ~/.local/bin/beepy           # single-file program (or where you installed it)
+```
+
+Left behind, to remove by hand if you want: the settings folder `~/.config/beepy` (`%APPDATA%\beepy` on Windows) and keychain entries named `beepy-cli`. [Details](docs/reference.md#uninstall).
+
+## Privacy, help and license
+
+- **Privacy:** no telemetry. The CLI talks only to the Beepy API, to the Beepy MCP server when you run `beepy mcp`, and to the web dashboard in your browser when you sign in, plus a daily version check on GitHub (`BEEPY_NO_UPDATE_CHECK=1` turns it off). [Details](docs/reference.md#privacy) · [Privacy Policy](https://beepy.io/privacy) · [Terms of Service](https://beepy.io/terms).
 - **Security:** report problems privately, as [`SECURITY.md`](SECURITY.md) describes. Never in a public issue.
-- **Getting help:** [docs](https://docs.beepy.io/cli) for how-to; [Beepy support](https://beepy.io/support) for your account, billing or delivery; [issues](https://github.com/beepyio/beepy-cli/issues) for a bug in the CLI or the SDK.
-- **Contributing:** see [`CONTRIBUTING.md`](CONTRIBUTING.md) (setup, testing a build) and the [Code of Conduct](CODE_OF_CONDUCT.md).
-- **License:** [MIT](LICENSE). Copyright (c) 2026 Joystery Ltd. The Beepy name and logos are trademarks of Joystery Ltd and are not covered by the code license.
+- **Help:** [docs](https://docs.beepy.io/cli) for how-to; [Beepy support](https://beepy.io/support) for your account, billing or delivery; [issues](https://github.com/beepyio/beepy-cli/issues) for a bug in the CLI or the SDK.
+- **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md) (setup, testing a build) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+- **License:** [MIT](LICENSE).

@@ -220,7 +220,37 @@ function tokensFrom(rt: Runtime, body: unknown): McpTokens {
   };
 }
 
-/** Trades the consent's code for a token pair. Never retried: a code used twice revokes what it gave. */
+/**
+ * Who approved the consent and for which workspace, as the token answer names them, so the person can see the connection
+ * is theirs. Shown once, never stored. The texts come from the server: whoever prints them cleans them first.
+ */
+export interface McpHolder {
+  /** null for a deleted account, or a server that does not say. */
+  readonly email: string | null;
+  readonly name: string | null;
+  readonly workspace: string | null;
+}
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() !== "" ? value : null;
+
+/** The token answer's `account` {id, name, email} and `workspace` {id, name}; null when it names neither. */
+function holderFrom(body: unknown): McpHolder | null {
+  if (!isObject(body)) return null;
+  const account = isObject(body.account) ? body.account : {};
+  const workspace = isObject(body.workspace) ? body.workspace : {};
+  const holder = {
+    email: text(account.email),
+    name: text(account.name),
+    workspace: text(workspace.name),
+  };
+  return holder.email === null && holder.name === null && holder.workspace === null ? null : holder;
+}
+
+/**
+ * Trades the consent's code for a token pair, with who approved it. Never retried: a code used twice revokes what it
+ * gave.
+ */
 export async function exchangeMcpCode(
   rt: Runtime,
   p: {
@@ -231,7 +261,7 @@ export async function exchangeMcpCode(
     readonly redirectUri: string;
     readonly verifier: string;
   },
-): Promise<McpTokens> {
+): Promise<{ readonly tokens: McpTokens; readonly holder: McpHolder | null }> {
   const form = new URLSearchParams({
     grant_type: "authorization_code",
     client_id: p.clientId,
@@ -240,7 +270,8 @@ export async function exchangeMcpCode(
     code_verifier: p.verifier,
     resource: p.resource,
   });
-  return tokensFrom(rt, await postOAuthForm(rt, p.tokenEndpoint, form));
+  const body = await postOAuthForm(rt, p.tokenEndpoint, form);
+  return { tokens: tokensFrom(rt, body), holder: holderFrom(body) };
 }
 
 /** A new pair for the refresh token; the old refresh token is retired by the server (rotation). */

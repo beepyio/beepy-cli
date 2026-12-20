@@ -30,7 +30,7 @@ export const defaultSleep: Sleep = (ms, signal) =>
 /**
  * Seconds to wait before calling again, or null when the error is final. Only failures a second call can fix: no
  * answer (network), a 5xx (never `feature_paused`: that is a pause, not an outage), `429 rate_limited` and
- * `409 idempotency_in_progress`. A quota (`limit_exceeded`) or any other 4xx is final. `Retry-After` is honoured when
+ * `409 idempotency_in_progress`. A quota (`limit_exceeded`) or any other 4xx is final. `Retry-After` is honored when
  * the API sends it; a wait over 10 s is not waited for.
  */
 export function retryDelayS(error: unknown, attempt: number): number | null {

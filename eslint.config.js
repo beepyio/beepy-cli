@@ -113,7 +113,7 @@ const licence = {
       meta: {
         type: "problem",
         fixable: "code",
-        messages: { missing: "Start the file with the licence header (see CONTRIBUTING.md)." },
+        messages: { missing: "Start the file with the license header (see CONTRIBUTING.md)." },
         schema: [],
       },
       create(context) {

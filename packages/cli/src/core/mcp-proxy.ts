@@ -12,6 +12,7 @@ import {
   newConsent,
   refreshMcpTokens,
   registerClient,
+  type McpHolder,
 } from "./mcp-auth.js";
 import {
   forgetConnection,
@@ -41,7 +42,7 @@ export const MAX_IN_FLIGHT = 8;
 /** What happened, for the command to say on stderr (core holds no text). Never carries a token. */
 export type McpEvent =
   | { readonly kind: "consent_needed"; readonly url: string; readonly opened: boolean }
-  | { readonly kind: "connected"; readonly fresh: boolean }
+  | { readonly kind: "connected"; readonly fresh: boolean; readonly holder: McpHolder | null }
   | { readonly kind: "connection_ended" }
   | { readonly kind: "not_connected"; readonly reason: unknown }
   | { readonly kind: "call_failed"; readonly method: string | null; readonly reason: unknown };
@@ -215,7 +216,7 @@ class Tokens {
       const opened = this.o.browser ? await rt.openUrl(loopback.localUrl) : false;
       this.o.event({ kind: "consent_needed", url: loopback.localUrl, opened });
       const code = await loopback.wait(SIGN_IN_TIMEOUT_MS);
-      const tokens = await exchangeMcpCode(rt, {
+      const { tokens, holder } = await exchangeMcpCode(rt, {
         tokenEndpoint: server.tokenEndpoint,
         resource: server.resource,
         clientId,
@@ -231,7 +232,7 @@ class Tokens {
         tokens,
       );
       this.stored = { connection, tokens };
-      this.o.event({ kind: "connected", fresh: true });
+      this.o.event({ kind: "connected", fresh: true, holder });
     } finally {
       await loopback.close();
     }

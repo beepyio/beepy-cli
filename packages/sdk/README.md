@@ -111,7 +111,7 @@ try {
 ```
 
 Calls are tried up to 3 times, with the same idempotency key on every try, when another try can help: a network error, a
-`5xx` (not `503 feature_paused`), `429 rate_limited` and `409 idempotency_in_progress`. `Retry-After` is honoured; a wait over
+`5xx` (not `503 feature_paused`), `429 rate_limited` and `409 idempotency_in_progress`. `Retry-After` is honored; a wait over
 10 seconds is not waited for and the error is thrown. A quota (`limit_exceeded`) and other `4xx` are thrown at once. Set
 `maxTries: 1` to turn retries off, and `onRetry` to hear about each one.
 

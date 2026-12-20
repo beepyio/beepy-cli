@@ -10,6 +10,6 @@
 
 - [ ] The title follows [Conventional Commits](https://www.conventionalcommits.org/) (`feat(cli): …`, `fix(sdk): …`); it becomes the squash commit.
 - [ ] `npm run check` passes locally.
-- [ ] Every behaviour change has a test.
+- [ ] Every behavior change has a test.
 - [ ] User-visible text comes from `packages/cli/src/i18n/`; `--help` and the README match the change.
 - [ ] No secrets, API keys or personal data in code, tests, fixtures or output.

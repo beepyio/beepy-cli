@@ -151,6 +151,11 @@ Examples:
       "beepy mcp: open this address in a browser on this computer and approve the connection:",
     waiting: "beepy mcp: waiting up to 10 minutes for the approval.",
     connected: "beepy mcp: connected. The agent can use Beepy now.",
+    /** `who`: the approver's e-mail (or name) and the workspace, as `beepy login` shows them. */
+    connectedAs: (who: string) => `beepy mcp: connected as ${who}. The agent can use Beepy now.`,
+    /** No account came with the answer, only the workspace. */
+    connectedTo: (workspace: string) =>
+      `beepy mcp: connected to ${workspace}. The agent can use Beepy now.`,
     ended: "beepy mcp: the connection was revoked or has expired; a fresh consent is needed.",
     failed: (text: string) => `beepy mcp: ${text}`,
     callFailed: (method: string, text: string) => `beepy mcp: ${method} failed: ${text}`,

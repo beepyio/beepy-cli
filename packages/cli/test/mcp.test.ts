@@ -54,7 +54,19 @@ interface FakeState {
   issued: number;
   /** Status `/mcp` answers for a method, instead of a JSON-RPC answer. */
   fail: Record<string, { status: number; headers?: Record<string, string> }>;
+  /** What the token answer adds about who approved: the account and the workspace (the backend sends both). */
+  holder: Record<string, unknown>;
 }
+
+/** The account and workspace the backend's token answer names: the approver of the consent. */
+const HOLDER = {
+  account: {
+    id: "0193e000-0000-7000-8000-00000000d001",
+    name: "Dana Whitfield",
+    email: "dana@acme.test",
+  },
+  workspace: { id: "0193d000-0000-7000-8000-00000000a001", name: "Acme" },
+};
 
 /** A hosted MCP server and its OAuth server, as the backend answers them. */
 function fakeHost(state: FakeState) {
@@ -70,6 +82,7 @@ function fakeHost(state: FakeState) {
       expires_in: 3600,
       refresh_token: refresh,
       scope: "mcp:use",
+      ...state.holder,
     });
   };
   return async (request: Request): Promise<Response> => {
@@ -152,6 +165,7 @@ function newState(over: Partial<FakeState> = {}): FakeState {
     tokenForms: [],
     issued: 0,
     fail: {},
+    holder: HOLDER,
     ...over,
   };
 }
@@ -254,7 +268,55 @@ describe("beepy mcp: first run", () => {
       "beepy mcp: MCP server for mcp.test on stdin and stdout (profile default).",
     );
     expect(io.stderr()).toContain("approve the connection in your browser");
-    expect(io.stderr()).toContain("beepy mcp: connected.");
+    // Whose consent it was, so a connection approved by someone else shows at once.
+    expect(io.stderr()).toContain(
+      "beepy mcp: connected as dana@acme.test · Acme. The agent can use Beepy now.",
+    );
+  });
+
+  it.each([
+    [
+      "the name when the account has no e-mail",
+      { account: { id: "a", name: "Dana Whitfield", email: null }, workspace: HOLDER.workspace },
+      "beepy mcp: connected as Dana Whitfield · Acme.",
+    ],
+    [
+      "only the workspace for a deleted account",
+      { account: { id: "a", name: null, email: null }, workspace: HOLDER.workspace },
+      "beepy mcp: connected to Acme.",
+    ],
+    ["the plain line when the answer names neither", {}, "beepy mcp: connected. The agent"],
+    [
+      "the plain line when the fields have the wrong shape",
+      { account: "dana@acme.test", workspace: ["Acme"] },
+      "beepy mcp: connected. The agent",
+    ],
+  ])("says who approved after the consent: %s", async (_name, holder, line) => {
+    const state = newState({ holder });
+    const { io } = await serve(machine(state).rt, [initialize]);
+    expect(io.stderr()).toContain(line);
+  });
+
+  it("removes control and bidi characters from the names, and never stores them", async () => {
+    const state = newState({
+      holder: {
+        account: {
+          id: "a",
+          name: "Dana",
+          email: "\u001b]8;;https://evil.test\u0007dana@acme.test\u202e",
+        },
+        workspace: { id: "w", name: "Ac\u001b[2Jme\nNext" },
+      },
+    });
+    const m = machine(state);
+    const { io } = await serve(m.rt, [initialize]);
+    expect(io.stderr()).toContain(
+      "beepy mcp: connected as ]8;;https://evil.testdana@acme.test · Ac[2Jme Next.",
+    );
+    for (const sent of ["\u001b", "\u0007", "\u202e"]) expect(io.stderr()).not.toContain(sent);
+    // Shown once: the connection record and the keychain keep the tokens only.
+    expect(readFileSync(join(m.dir, "mcp.json"), "utf8")).not.toMatch(/dana|Acme/);
+    expect([...m.keychain.values()].join("\n")).not.toMatch(/dana|Acme/);
   });
 
   it("reuses the stored connection on later runs: no browser, no registration", async () => {

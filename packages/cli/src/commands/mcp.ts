@@ -5,7 +5,7 @@ import { apiHost, resolveApiUrl, resolveMcpUrl } from "../core/api-url.js";
 import { CliError, NetworkError, SignInError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { hostProfiles } from "../core/key-store.js";
-import { McpSetupError } from "../core/mcp-auth.js";
+import { McpSetupError, type McpHolder } from "../core/mcp-auth.js";
 import { forgetConnection, hasConnection } from "../core/mcp-store.js";
 import { McpBridge, McpHttpError, NotConnectedError, type McpEvent } from "../core/mcp-proxy.js";
 import { FIRST_PROFILE, requestedProfile } from "../core/profiles.js";
@@ -14,6 +14,7 @@ import { messages } from "../i18n/index.js";
 import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import { browserPage } from "../ui/page.js";
+import type { Style } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
 import { problemJson } from "./render.js";
 
@@ -49,6 +50,19 @@ export function describeMcpError(error: unknown): string {
   return typeof title === "string" ? clean(title) : String(title);
 }
 
+/**
+ * The connected line: whose consent it was (e-mail, else name) and the workspace, so the person sees the agent acts for
+ * them and not for someone else who approved first. Server texts, so cleaned.
+ */
+function connectedText(s: Style, holder: McpHolder | null): string {
+  const who = holder?.email ?? holder?.name ?? null;
+  const workspace = holder?.workspace ?? null;
+  if (who === null) return workspace === null ? t.connected : t.connectedTo(clean(workspace));
+  return t.connectedAs(
+    workspace === null ? clean(who) : `${clean(who)} ${s.sym("dot")} ${clean(workspace)}`,
+  );
+}
+
 function say(out: Output, event: McpEvent): void {
   const s = out.err;
   switch (event.kind) {
@@ -58,7 +72,7 @@ function say(out: Output, event: McpEvent): void {
       out.hint(s.paint("muted", t.waiting));
       return;
     case "connected":
-      out.hint(`${s.paint("success", s.sym("ok"))} ${t.connected}`);
+      out.hint(`${s.paint("success", s.sym("ok"))} ${connectedText(s, event.holder)}`);
       return;
     case "connection_ended":
       out.hint(`${s.paint("warning", s.sym("warn"))} ${t.ended}`);

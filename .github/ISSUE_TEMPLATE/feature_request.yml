@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: What would help?
-      description: The command, option or behaviour you have in mind, with an example.
+      description: The command, option or behavior you have in mind, with an example.
     validations:
       required: true
   - type: textarea
