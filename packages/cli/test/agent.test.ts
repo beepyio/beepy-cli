@@ -238,12 +238,12 @@ describe("beepy agent setup: Claude Code", () => {
     const skillPath = join(m.project, ".claude/skills/beepy/SKILL.md");
     m.put(
       skillPath,
-      "---\nname: beepy\n---\n<!-- Managed by beepy agent setup (beepy-cli 0.0.0-alpha). -->\nold text\n",
+      `---\nname: beepy\n---\n<!-- Managed by beepy agent setup (beepy-cli ${CLI_VERSION}-alpha). -->\nold text\n`,
     );
     const status = await m.json("agent", "status", "--agent", "claude-code");
     const skill = partsOf(status.data)[0];
-    expect(skill?.installed_version).toBe("0.0.0-alpha");
-    // 0.0.0-alpha and 0.0.0 have the same numbers: shown as changed by hand.
+    expect(skill?.installed_version).toBe(`${CLI_VERSION}-alpha`);
+    // A pre-release of this version has the same numbers: shown as changed by hand.
     expect(skill?.state).toBe("changed");
     const r = await m.json("agent", "setup", "--agent", "claude-code");
     expect(changesOf(r.data)[0]?.action).toBe("update");

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExecResult } from "../src/core/runtime.js";
+import { CLI_VERSION } from "../src/core/version.js";
 import { run } from "../src/program.js";
 import { plain } from "../src/ui/style.js";
 import {
@@ -359,7 +360,7 @@ describe("beepy whoami", () => {
         "  Mode             live",
         "  Can              send posts, send asks, read what it sent",
         "  Workspace use    1,204 posts, 37 asks this month (not only this key)",
-        "  Version          beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
+        `  Version          beepy ${CLI_VERSION} · Node 22.12.0 · darwin-arm64`,
         "",
       ].join("\n"),
     );
@@ -399,7 +400,9 @@ describe("beepy whoami", () => {
     expect(io.stdout()).toContain("  Profile          none: BEEPY_API_KEY\n");
     expect(io.stdout()).toContain("  Stored in        BEEPY_API_KEY\n");
     expect(io.stdout()).toContain("  Mode             test, nothing is delivered\n");
-    expect(io.stdout()).toContain("  Version          beepy 0.0.0 · Node 22.12.0 · darwin-arm64\n");
+    expect(io.stdout()).toContain(
+      `  Version          beepy ${CLI_VERSION} · Node 22.12.0 · darwin-arm64\n`,
+    );
     expect(io.stdout()).not.toContain("Workspace use");
     const long = fakeRuntime({ env, api: fakeApi({ [LIVE_KEY]: keyInfo({ channels: many }) }) });
     const wrapped = recordingIo();
@@ -532,7 +535,7 @@ describe("beepy status", () => {
         "✓ API        api.beepy.io · 42 ms",
         "✓ Signed in  Hugsy › Payments, Deploys (bpy_live_…x7Qd, BEEPY_API_KEY)",
         "  Profile    none: BEEPY_API_KEY",
-        "  Version    beepy 0.0.0 · Node 22.12.0 · darwin-arm64",
+        `  Version    beepy ${CLI_VERSION} · Node 22.12.0 · darwin-arm64`,
         "",
       ].join("\n"),
     );

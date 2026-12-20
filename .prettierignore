@@ -4,3 +4,5 @@ package-lock.json
 packages/sdk/openapi/
 packages/sdk/src/generated/
 .github/assets/
+# Written by release-please on every Release PR; its layout is not ours to change.
+CHANGELOG.md
