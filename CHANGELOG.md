@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/beepyio/beepy-cli/compare/v0.1.0...v0.1.1) (2026-12-20)
+
+
+### Bug fixes
+
+* **cli:** ignore a failed stdin write when a program exits before reading it ([#5](https://github.com/beepyio/beepy-cli/issues/5)) ([4cb7e8d](https://github.com/beepyio/beepy-cli/commit/4cb7e8dec67b8796481eae6f18463e4f3c85e427))
+
 ## 0.1.0 (2026-12-20)
 
 
