@@ -432,6 +432,15 @@ describe("process runtime", () => {
     await expect(rt.exec("beepy-no-such-program", [])).rejects.toMatchObject({ code: "ENOENT" });
     expect(rt.now()).toBeGreaterThan(0);
   });
+
+  it("reports the exit code of a program that ends before reading its input", async () => {
+    const rt = processRuntime();
+    const input = "x".repeat(1 << 20);
+    for (let i = 0; i < 3; i++) {
+      const r = await rt.exec(process.execPath, ["-e", "process.exit(3)"], input);
+      expect(r.code).toBe(3);
+    }
+  });
 });
 
 describe("browser return page", () => {
