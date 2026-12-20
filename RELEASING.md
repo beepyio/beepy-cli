@@ -74,9 +74,10 @@ Settings only a maintainer can make, in this order (names only; no secret is sto
    one of:
    - a granular access token that can publish new packages in the `@beepyio` scope, with the shortest expiry, as the secret
      `NPM_TOKEN` of the `release` environment, set just before approving Publish and deleted (token revoked) right after; or
-   - by hand: download the `npm-packages` artifact of the waiting release run and publish both tarballs (SDK first,
-     `--tag latest --access public`); Publish then finds the same tarballs on npm and skips them. 0.1.0 then has no npm
-     provenance.
+   - by hand: download the `npm-packages` artifact of the waiting release run and publish both tarballs, SDK first:
+     `npm publish ./beepyio-sdk-0.1.0.tgz --tag latest --access public`, then the same for `./beepyio-cli-0.1.0.tgz`
+     (keep the `./`: npm reads `folder/file.tgz` as a GitHub repository). Publish then finds the same tarballs on npm and
+     skips them. 0.1.0 then has no npm provenance.
 6. **Merge the Release PR** (pinned to `0.1.0` by `release-as`) and approve Publish once every job is green. Then remove the
    `release-as` line in a pull request.
 7. **Trusted publishers** on both packages (npmjs.com → package → Settings → Trusted publishing): GitHub Actions, repository

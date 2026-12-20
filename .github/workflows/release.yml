@@ -289,8 +289,9 @@ jobs:
             *-*) echo "::error::v$VERSION is a pre-release version; releases are plain X.Y.Z on latest" >&2; exit 1 ;;
           esac
           tag=latest
-          npm publish packed/beepyio-sdk-*.tgz --dry-run --tag "$tag" --access public
-          npm publish packed/beepyio-cli-*.tgz --dry-run --tag "$tag" --access public
+          # The leading ./ makes npm read a file: `packed/x.tgz` is GitHub shorthand for the repository packed/x.tgz.
+          npm publish "./packed/beepyio-sdk-$VERSION.tgz" --dry-run --tag "$tag" --access public
+          npm publish "./packed/beepyio-cli-$VERSION.tgz" --dry-run --tag "$tag" --access public
           if [ "$PUBLISH" = true ]; then mode="the Publish job publishes this after the release environment's review"
           else mode="dry run, nothing published"; fi
           {
@@ -377,8 +378,9 @@ jobs:
             fi
             npm publish "$file" --provenance --access public --tag latest --ignore-scripts
           }
-          publish @beepyio/sdk "packed/beepyio-sdk-$VERSION.tgz"
-          publish @beepyio/cli "packed/beepyio-cli-$VERSION.tgz"
+          # ./ keeps npm on the file: without it `packed/x.tgz` names the GitHub repository packed/x.tgz.
+          publish @beepyio/sdk "./packed/beepyio-sdk-$VERSION.tgz"
+          publish @beepyio/cli "./packed/beepyio-cli-$VERSION.tgz"
       - name: GitHub Release (the draft from the Release PR, filled and then published)
         env:
           GH_TOKEN: ${{ github.token }}
