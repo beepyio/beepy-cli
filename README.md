@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@beepyio/cli"><img alt="npm version" src="https://img.shields.io/npm/v/@beepyio/cli?label=npm&color=264D83&style=flat-square&labelColor=13253D"></a>
-  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/beepyio/beepy-cli/ci.yml?branch=main&label=CI&style=flat-square&labelColor=13253D"></a>
+  <a href="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/beepyio/beepy-cli/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-545B65?style=flat-square&labelColor=13253D"></a>
 </p>
 
