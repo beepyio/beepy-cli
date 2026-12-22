@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs a built beepy program as the release smoke test does: version, help, a dry run without a key or network, a usage error,
-# and a .env file in the working folder that must be ignored.
+# a .env file in the working folder that must be ignored, and `beepy mcp` with messages sent the moment it starts (needs Node.js).
 # Usage: scripts/smoke-program.sh <path to beepy> <expected version> [runner, e.g. "arch -x86_64"]
 set -eu
 
 program="$1"
 expected="$2"
 runner="${3:-}"
+scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d 2>/dev/null || mktemp -d -t beepy-smoke)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -44,5 +45,8 @@ code=0
 # shellcheck disable=SC2086
 $runner "$program" send --dry-run >/dev/null 2>&1 || code=$?
 if [ "$code" = 64 ]; then pass "a usage error exits 64"; else fail "a usage error exits 64 (got $code)"; fi
+
+# shellcheck disable=SC2086
+node "$scripts/smoke-mcp.ts" $runner "$program" || failed=1
 
 exit "$failed"

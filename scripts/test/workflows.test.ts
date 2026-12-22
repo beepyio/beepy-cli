@@ -24,4 +24,12 @@ describe("release.yml", () => {
       expect(step).toContain("package-manager-cache: false");
     }
   });
+
+  it("sets up Node.js in every job that runs a smoke test: `beepy mcp` is tried against a mock server", () => {
+    const jobs = release
+      .split(/^ {2}(?=[\w-]+:$)/m)
+      .filter((job) => job.includes("scripts/smoke-"));
+    expect(jobs.length).toBeGreaterThan(4);
+    for (const job of jobs) expect(job).toContain("actions/setup-node@");
+  });
 });

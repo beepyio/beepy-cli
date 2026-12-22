@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { smokeMcp } from "./lib/mcp-smoke.ts";
 
 const windows = process.platform === "win32";
 const failures: string[] = [];
@@ -117,6 +118,8 @@ check(
 
 const usage = run(shim, ["send", "--dry-run"], project, env);
 check(usage.code === 64, "a usage error exits 64");
+
+await smokeMcp(shim, [], check, windows);
 
 if (failures.length > 0) {
   console.error(`\n${String(failures.length)} check(s) failed.`);

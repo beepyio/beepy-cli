@@ -34,6 +34,8 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
    - programs: builds them with [Bun](https://bun.sh) (`scripts/build-programs.ts`; macOS programs are built and signed ad hoc on
      macOS), installs each with `install/install.sh` from the built files and runs it (`scripts/smoke-program.sh`); Linux arm64 runs
      only once the repository is public;
+   - both smoke tests start `beepy mcp` against a mock server and send `initialize` and more at once, as an agent does
+     (`scripts/lib/mcp-smoke.ts`); a message without an answer stops the release;
    - `SHA256SUMS`, the Homebrew formula (`scripts/formula.ts`) and the install script as one artifact;
    - `npm publish --dry-run` on the `latest` dist-tag (a pre-release version such as `1.2.0-beta.1` fails the job), and a summary of what a release would publish.
 4. **Publish** (the last job of `release.yml`, see below): npm, then the GitHub Release.
