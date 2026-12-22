@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/beepyio/beepy-cli/compare/v0.1.2...v0.1.3) (2026-12-22)
+
+
+### Bug fixes
+
+* **cli:** answer the messages an agent sends the moment beepy mcp starts ([d4ab61d](https://github.com/beepyio/beepy-cli/commit/d4ab61dbe38899515e562bbe40b81555c744303d))
+
 ## [0.1.2](https://github.com/beepyio/beepy-cli/compare/v0.1.1...v0.1.2) (2026-12-22)
 
 
