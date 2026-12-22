@@ -19,7 +19,7 @@ import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Style } from "../ui/style.js";
 import { runAction, type RegisterCommand, type Scope } from "./context.js";
-import { printNextActive, signOut } from "./logout.js";
+import { endMcp, mcpJson, printMcpSignOut, printNextActive, signOut } from "./logout.js";
 import { maskedKey, storageText } from "./render.js";
 
 const t = messages.profiles;
@@ -226,6 +226,7 @@ async function remove(rt: Runtime, out: Output, scope: Scope, name: string): Pro
   const host = await hostProfiles(rt, apiUrl);
   const chosen = named(host, apiUrl, name);
   const done = await signOut(rt, scope, apiUrl, chosen.name, chosen.profile);
+  const mcp = await endMcp(rt, [done.name]);
   if (out.json) {
     out.data({
       status: "removed",
@@ -234,6 +235,7 @@ async function remove(rt: Runtime, out: Output, scope: Scope, name: string): Pro
       key: done.key,
       removed_from: done.removedFrom,
       active: done.active,
+      ...mcpJson(mcp),
     });
   } else {
     const s = out.out;
@@ -244,6 +246,7 @@ async function remove(rt: Runtime, out: Output, scope: Scope, name: string): Pro
       : t.removedOnly(done.name, key, where);
     out.line(`${s.paint("success", s.sym("ok"))} ${text}`);
   }
+  printMcpSignOut(out, mcp);
   printNextActive(out, host.active, done.active, Object.keys(host.profiles).length - 1);
   return ExitCode.Ok;
 }

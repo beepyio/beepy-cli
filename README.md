@@ -73,7 +73,7 @@ No browser (server, CI, AI agent)? Make an API key in the web dashboard and set 
 | Command                       | What it does                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------ |
 | `beepy login`                 | Sign in with the browser and keep the API key on this computer                       |
-| `beepy logout`                | Revoke the key `beepy login` made and remove it                                      |
+| `beepy logout`                | Revoke the key `beepy login` made and remove it; ends `beepy mcp` connections too    |
 | `beepy whoami`                | Show the profile, workspace, key and channels in use                                 |
 | `beepy profiles`              | List profiles (one per workspace); `use`, `rename` or `remove` one                   |
 | `beepy channels`              | List the channels the key reaches; `default <name>` keeps one per profile            |
@@ -153,9 +153,8 @@ curl -fsSL https://beepy.io/install.sh | sh   # single-file program: run the ins
 ## Uninstall
 
 ```sh
-beepy logout --all              # first: revoke and remove the keys `beepy login` made
+beepy logout --all              # first: revoke the keys `beepy login` made, end `beepy mcp` connections
 beepy agent remove              # what `beepy agent setup` wrote (per folder; --scope user)
-beepy mcp --disconnect          # the kept `beepy mcp` connection (per profile)
 npm uninstall -g @beepyio/cli   # npm
 brew uninstall beepy            # Homebrew
 rm ~/.local/bin/beepy           # single-file program (or where you installed it)

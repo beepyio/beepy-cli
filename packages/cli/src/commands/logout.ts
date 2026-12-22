@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
-import { apiHost, resolveApiUrl, resolveMcpUrl } from "../core/api-url.js";
-import { hasConnection } from "../core/mcp-store.js";
+import { apiHost, mcpGoesWithApi, resolveApiUrl, resolveMcpUrl } from "../core/api-url.js";
+import { endConnection } from "../core/mcp-end.js";
+import { connectionProfiles } from "../core/mcp-store.js";
 import { createApi } from "../core/api.js";
 import { ApiError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { keyHint } from "../core/key-mask.js";
 import { hostProfiles, type Profile, type Storage } from "../core/key-store.js";
 import {
+  FIRST_PROFILE,
   forgetProfile,
   profileKey,
   profileNames,
@@ -68,6 +70,44 @@ export async function signOut(
   };
 }
 
+/** A `beepy mcp` connection that went with its profile; `revoked` is false when the server could not be told. */
+export interface EndedMcp {
+  readonly profile: string;
+  readonly revoked: boolean;
+}
+
+export interface McpSignOut {
+  readonly ended: readonly EndedMcp[];
+  /** Profiles whose connection stays: it is with another server than the one signed out of. */
+  readonly left: readonly string[];
+}
+
+/** Ends the `beepy mcp` connections kept under these profile names: signed out means no agent acts for them any more. */
+export async function endMcp(rt: Runtime, names: readonly string[]): Promise<McpSignOut> {
+  const mcpUrl = resolveMcpUrl(rt.env);
+  const kept = (await connectionProfiles(rt, mcpUrl)).filter((name) => names.includes(name));
+  if (!mcpGoesWithApi(rt.env)) return { ended: [], left: kept };
+  const ended: EndedMcp[] = [];
+  for (const profile of kept) {
+    const one = await endConnection(rt, mcpUrl, profile);
+    if (one !== null) ended.push({ profile, revoked: one.revoked });
+  }
+  return { ended, left: [] };
+}
+
+/** The connections in a command's JSON: the field is there only when one was ended. */
+export const mcpJson = ({ ended }: McpSignOut) =>
+  ended.length === 0 ? {} : { mcp_connections: ended };
+
+export function printMcpSignOut(out: Output, { ended, left }: McpSignOut): void {
+  if (out.json) return;
+  for (const profile of left) out.hint(out.err.paint("muted", t.mcpLeft(profile)));
+  for (const { profile, revoked } of ended) {
+    if (revoked) out.line(`  ${t.mcpEnded(profile)}`);
+    else out.hint(`${out.err.paint("warning", out.err.sym("warn"))} ${t.mcpRemoved(profile)}`);
+  }
+}
+
 const asJson = (done: SignedOut) => ({
   profile: done.name,
   revoked: done.revoked,
@@ -105,43 +145,52 @@ async function logout(
   const apiUrl = resolveApiUrl(rt.env);
   const envSet = (rt.env.BEEPY_API_KEY?.trim() ?? "") !== "";
   const host = await hostProfiles(rt, apiUrl);
-  const signedOutNames: string[] = [];
+  let mcp: McpSignOut;
   if (o.all === true) {
     const done: SignedOut[] = [];
     for (const name of profileNames(host)) {
       const profile = host.profiles[name];
       if (profile !== undefined) done.push(await signOut(rt, scope, apiUrl, name, profile));
     }
-    signedOutNames.push(...done.map((d) => d.name));
+    mcp = await endMcp(rt, await connectionProfiles(rt, resolveMcpUrl(rt.env)));
     if (out.json)
       out.data({
         status: done.length === 0 ? "not_signed_in" : "signed_out",
         profiles: done.map(asJson),
+        ...mcpJson(mcp),
       });
     else if (done.length === 0) out.line(t.nothing(apiHost(apiUrl)));
     else for (const d of done) printSignedOut(out, rt, d, true);
   } else {
     const selected = selectProfile(host, requestedProfile(rt, scope.profile), apiHost(apiUrl));
     if (selected === null) {
+      // `beepy mcp` works without a sign-in and keeps its connection under the first profile's name then.
+      mcp = await endMcp(rt, [FIRST_PROFILE]);
       if (out.json)
-        out.data({ status: "not_signed_in", revoked: false, key: null, removed_from: null });
+        out.data({
+          status: "not_signed_in",
+          revoked: false,
+          key: null,
+          removed_from: null,
+          ...mcpJson(mcp),
+        });
       else out.line(t.nothing(apiHost(apiUrl)));
     } else {
       const done = await signOut(rt, scope, apiUrl, selected.name, selected.profile);
-      signedOutNames.push(done.name);
+      mcp = await endMcp(rt, [done.name]);
       const left = Object.keys(host.profiles).length - 1;
-      if (out.json) out.data({ status: "signed_out", ...asJson(done), active: done.active });
+      if (out.json)
+        out.data({
+          status: "signed_out",
+          ...asJson(done),
+          active: done.active,
+          ...mcpJson(mcp),
+        });
       else printSignedOut(out, rt, done, left > 0);
       printNextActive(out, host.active, done.active, left);
     }
   }
-  if (!out.json) {
-    const mcpUrl = resolveMcpUrl(rt.env);
-    for (const name of signedOutNames) {
-      if (await hasConnection(rt, mcpUrl, name))
-        out.hint(out.err.paint("muted", messages.mcp.disconnect.stillConnected(name)));
-    }
-  }
+  printMcpSignOut(out, mcp);
   if (envSet && !out.json)
     out.hint(`${out.err.paint("warning", out.err.sym("warn"))} ${t.envStill}`);
   return ExitCode.Ok;

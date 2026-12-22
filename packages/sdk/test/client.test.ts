@@ -60,6 +60,36 @@ describe("createBeepyClient", () => {
     expect(() => createBeepyClient({ apiKey: "   " })).toThrow(TypeError);
   });
 
+  it("refuses a key a header cannot carry before any request, and never quotes it", () => {
+    const { requests, fetch } = recordingFetch();
+    const secret = "bpy_live_FAKEFAKEFAKEFAKE1234";
+    for (const apiKey of [
+      `${secret}\nsecond-line`,
+      `${secret}\r\nX-Other: 1`,
+      `${secret} ${secret}`,
+      `${secret}\u0000`,
+      `${secret}\u001b[2J`,
+      `${secret}é`,
+      `${secret}\u200b`,
+    ]) {
+      for (const make of [createBeepyClient, createBeepy]) {
+        let thrown: unknown;
+        try {
+          make({ apiKey, fetch });
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(TypeError);
+        const { message, stack } = thrown as TypeError;
+        expect(message).toContain("a Beepy API key never has");
+        expect(`${message}${stack ?? ""}`).not.toContain("FAKEFAKE");
+      }
+    }
+    expect(requests).toEqual([]);
+    // A line break at the end, as `cat key.txt` leaves it, is trimmed as before.
+    expect(() => createBeepyClient({ apiKey: `${secret}\n`, fetch })).not.toThrow();
+  });
+
   it("takes https, and plain http only for 127.0.0.1, ::1 or localhost, before a key is sent", () => {
     const { requests, fetch } = recordingFetch();
     const apiKey = "bpy_test_example";

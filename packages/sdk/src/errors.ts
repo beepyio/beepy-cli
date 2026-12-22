@@ -93,9 +93,22 @@ function causeMessage(value: unknown, depth = 0): string | null {
  */
 const VAGUE_CODES = new Set(["UND_ERR_INVALID_ARG"]);
 
+/** What `fetch` itself says when there was no answer (Node, Chrome, Safari, Firefox). */
+const FETCH_FAILED = new Set([
+  "fetch failed",
+  "Failed to fetch",
+  "Load failed",
+  "NetworkError when attempting to fetch resource.",
+]);
+
+/** The reason for a request that could not even be built. */
+const NOT_BUILT = "the request could not be built";
+
 /**
  * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
  * or the deepest message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
+ * A `TypeError` with neither is not about the network: the request could not be built, and its text may quote a header
+ * (the key), so that text is never passed on.
  */
 export function networkReason(error: unknown): string {
   if (error instanceof Error) {
@@ -103,7 +116,11 @@ export function networkReason(error: unknown): string {
     const cause = (error as Error & { cause?: unknown }).cause;
     const code = codeOf(cause) ?? codeOf(error);
     if (code !== null && !VAGUE_CODES.has(code)) return code;
-    return causeMessage(cause) ?? code ?? error.message;
+    const reason = causeMessage(cause) ?? code;
+    if (reason !== null) return reason;
+    return error instanceof TypeError && !FETCH_FAILED.has(error.message)
+      ? NOT_BUILT
+      : error.message;
   }
   return String(error);
 }

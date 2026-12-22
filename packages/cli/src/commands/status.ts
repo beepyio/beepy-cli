@@ -83,7 +83,7 @@ function printHuman(
     row(
       bad,
       t.api,
-      `${host}${dot}${t.unreachable(messages.errors.network(c.reach.reason ?? "?"))}`,
+      `${host}${dot}${t.unreachable(messages.errors.network(clean(c.reach.reason ?? "?")))}`,
     );
 
   if (c.info !== null && shown !== null) {

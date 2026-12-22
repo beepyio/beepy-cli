@@ -25,6 +25,15 @@ export function resolveMcpUrl(env: Readonly<Record<string, string | undefined>>)
   return checkedUrl(raw, "mcp_url_invalid", "mcp_url_insecure");
 }
 
+/**
+ * Whether the MCP address in use goes with the API address: both public, or both set by the person. With only one of
+ * them set (a local API beside the hosted MCP server) they are different servers, and a profile says nothing about a
+ * connection.
+ */
+export function mcpGoesWithApi(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (resolveApiUrl(env) === DEFAULT_BASE_URL) === (resolveMcpUrl(env) === DEFAULT_MCP_URL);
+}
+
 /** An address that is https (http only on this computer), without user, query or fragment; no trailing slash. */
 export function checkedUrl(
   raw: string,

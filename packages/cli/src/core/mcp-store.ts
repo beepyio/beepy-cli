@@ -12,19 +12,37 @@ import {
   checkConfigDir,
   storeFailed,
   writePrivate,
+  type IdentityIds,
   type Storage,
 } from "./key-store.js";
 import type { Runtime } from "./runtime.js";
 
 /**
- * What `beepy mcp` keeps for one MCP address and profile: the OAuth client it registered and where its tokens are.
- * Never the tokens themselves; they live in the OS keychain (or the owner-only file) like a profile's key.
+ * Who approved a connection and for which workspace, as the token answer names them, so the person can see for whom the
+ * agent acts. The texts come from the server: whoever prints them cleans them first.
+ */
+export interface McpHolder extends IdentityIds {
+  /** null for a deleted account, or a server that does not say. */
+  readonly email: string | null;
+  readonly name: string | null;
+  readonly workspace: string | null;
+}
+
+/**
+ * What `beepy mcp` keeps for one MCP address and profile: the OAuth client it registered, whom it acts for and where its
+ * tokens are. Never the tokens themselves; they live in the OS keychain (or the owner-only file) like a profile's key.
  */
 export interface McpConnection {
   readonly client_id: string;
   readonly token_endpoint: string;
   /** RFC 8707 resource the tokens are bound to (the MCP address the server names). */
   readonly resource: string;
+  /** Where the server ends the connection (RFC 7009); null when not known (saved by beepy 0.1.1 or older). */
+  readonly revocation_endpoint: string | null;
+  /** Who approved it; null when not known (saved by beepy 0.1.1 or older, or a server that does not say). */
+  readonly holder: McpHolder | null;
+  /** Whom the profile belonged to at the approval; null when it was not signed in, or not known. */
+  readonly profile_identity: IdentityIds | null;
   readonly secret_ref: string;
   readonly storage: Storage;
   readonly saved_at: string;
@@ -46,6 +64,19 @@ const isObject = (value: unknown): value is Json => typeof value === "object" &&
 const isStorage = (value: unknown): value is Storage =>
   value === "keychain" || value === "keyring" || value === "credential_manager" || value === "file";
 
+const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+function readHolder(value: unknown): McpHolder | null {
+  if (!isObject(value)) return null;
+  return {
+    account_id: text(value.account_id),
+    email: text(value.email),
+    name: text(value.name),
+    workspace_id: text(value.workspace_id),
+    workspace: text(value.workspace),
+  };
+}
+
 function readOne(value: unknown): McpConnection | null {
   if (!isObject(value)) return null;
   const { client_id, token_endpoint, resource, secret_ref, storage, saved_at } = value;
@@ -57,10 +88,16 @@ function readOne(value: unknown): McpConnection | null {
     !isStorage(storage)
   )
     return null;
+  const profile = value.profile_identity;
   return {
     client_id,
     token_endpoint,
     resource,
+    revocation_endpoint: text(value.revocation_endpoint),
+    holder: readHolder(value.holder),
+    profile_identity: isObject(profile)
+      ? { account_id: text(profile.account_id), workspace_id: text(profile.workspace_id) }
+      : null,
     secret_ref,
     storage,
     saved_at: typeof saved_at === "string" ? saved_at : "",
@@ -165,6 +202,11 @@ export async function saveConnection(
   await writeAll(rt, all);
   if (old !== undefined && old.storage !== storage) await deleteSecret(rt, ref, old.storage);
   return connection;
+}
+
+/** The profile names this computer keeps a connection under for the MCP address. */
+export async function connectionProfiles(rt: Runtime, mcpUrl: string): Promise<string[]> {
+  return Object.keys((await readAll(rt))[mcpUrl] ?? {}).sort();
 }
 
 /** True when this computer keeps a connection for the MCP address and profile (its tokens may have run out). */

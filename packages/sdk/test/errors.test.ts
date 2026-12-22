@@ -82,6 +82,28 @@ describe("networkReason", () => {
   });
 });
 
+describe("networkReason on a request that could not be built", () => {
+  it("never passes on a text that may quote a header", () => {
+    // Node's own text, made by Node; then the one Bun uses.
+    let node: unknown;
+    try {
+      new Headers().set("Authorization", "Bearer bpy_live_FAKEFAKEFAKEFAKE1234\nsecond-line");
+    } catch (error) {
+      node = error;
+    }
+    expect((node as Error).message).toContain("FAKEFAKE");
+    expect(networkReason(node)).toBe("the request could not be built");
+    expect(networkReason(new TypeError("Header 'authorization' has invalid value"))).toBe(
+      "the request could not be built",
+    );
+  });
+
+  it("keeps what fetch says when there was no answer", () => {
+    for (const text of ["fetch failed", "Failed to fetch", "Load failed"])
+      expect(networkReason(new TypeError(text))).toBe(text);
+  });
+});
+
 describe("networkReason on a real unreachable address", () => {
   it("names the system code under Node's bare fetch failed", async () => {
     const server = createServer();

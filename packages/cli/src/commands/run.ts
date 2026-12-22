@@ -89,7 +89,8 @@ function reason(error: unknown): string {
   const p = problemJson(error);
   const title = clean(typeof p.title === "string" ? p.title : String(p.code));
   if (error instanceof ApiError) return `${title} (${String(error.status)} ${String(p.code)})`;
-  if (error instanceof NetworkError) return `${title} (${messages.errors.network(error.reason)})`;
+  if (error instanceof NetworkError)
+    return `${title} (${messages.errors.network(clean(error.reason))})`;
   if (error instanceof CliError && error.code === "not_signed_in") {
     return `${title} ${messages.errors.not_signed_in_hint}`;
   }

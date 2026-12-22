@@ -50,7 +50,7 @@ packages/
     src/core/             configuration, credentials, API access, exit codes (no terminal output, no text)
     src/ui/               terminal output: colors, symbols, JSON
     src/i18n/             every text the user sees, by key
-install/install.sh        the curl installer (macOS, Linux): downloads a release program and checks its SHA-256
+install/install.sh        the curl installer (macOS, Linux): downloads a release program, checks its SHA-256 and provenance
 scripts/                  release tooling: single-file programs, Homebrew formula, npm and program smoke tests
 .github/workflows/        CI, release, Release PR, CodeQL, Scorecard, PR title check
 ```

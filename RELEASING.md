@@ -8,7 +8,7 @@ How a Beepy CLI release is built and published. Releases are cut by the maintain
 | -------------- | --------------------------------------------------------------------------------------------------------------- |
 | npm            | `@beepyio/sdk` and `@beepyio/cli` (the `beepy` command), same version, with the LICENSE and provenance          |
 | GitHub Release | `beepy-{darwin,linux}-{arm64,x64}.tar.gz` (program + LICENSE, attested), `SHA256SUMS`, `beepy.rb`, `install.sh` |
-| Install script | [`install/install.sh`](install/install.sh): picks the program, checks its SHA-256, no `sudo`                    |
+| Install script | [`install/install.sh`](install/install.sh): picks the program, checks its SHA-256 and provenance, no `sudo`     |
 | Homebrew tap   | `beepy.rb` for `beepyio/homebrew-tap`: downloads the release program and pins its SHA-256                       |
 
 Versions follow [SemVer](https://semver.org/): commands, flags, environment variables, exit codes and `--json` fields are the
@@ -46,11 +46,13 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
 - **Release** with `publish` on runs every job above and then **Publish**, in the GitHub environment `release`, where it waits
   for a reviewer. Publish:
   1. checks the files against `SHA256SUMS` and attests the four programs (build provenance:
-     `gh attestation verify beepy-darwin-arm64.tar.gz --repo beepyio/beepy-cli`);
-  2. publishes `@beepyio/sdk`, then `@beepyio/cli`, on `latest` with `--provenance`, through npm trusted publishing (no token
-     is stored);
+     `gh attestation verify beepy-darwin-arm64.tar.gz --repo beepyio/beepy-cli`; `install.sh` runs the same check when the
+     GitHub CLI is there and signed in);
+  2. publishes `@beepyio/sdk`, then `@beepyio/cli`, on `latest` with `--provenance`, through npm trusted publishing. There is
+     no npm token: none is stored, and the workflow reads none;
   3. uploads the programs, `SHA256SUMS`, `beepy.rb` and `install.sh` to the draft and publishes it as the latest release, not
      a pre-release. The draft stays hidden until its files are there, so `install.sh` never meets an empty latest release.
+- No job of **Release** restores an npm cache, so what a release ships never comes from a cache that another run wrote.
 - Only Publish can write (`contents: write`, `id-token: write`, `attestations: write`) and it runs no package scripts; every
   other job reads. A run that asks to publish anywhere but a `vX.Y.Z` tag on `main` in a public repository, or while the
   `release` environment lacks its reviewer or its tag rule, fails in **Release gate**.
@@ -61,8 +63,8 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
 
 ## Before the first release
 
-Settings only a maintainer can make, in this order (names only; no secret is stored in this repository). Steps 5, 6 and 8
-are done (`0.1.0`, 2026-12-21); steps 7 and 9 are still open.
+Settings only a maintainer can make, in this order (names only; no secret is stored in this repository). Steps 1 to 8 are
+done (`0.1.0` and `0.1.1`, 2026-12-21); step 9 is still open.
 
 1. **npm:** organization `beepyio`, two-factor authentication required for every member.
 2. **Repository public**, after a secret scan of the whole history. npm provenance, the attestations and the Linux arm64 test
@@ -72,21 +74,16 @@ are done (`0.1.0`, 2026-12-21); steps 7 and 9 are still open.
 4. **Actions setting** "Allow GitHub Actions to create and approve pull requests", before this workflow reaches `main` (the
    Release PR workflow runs on that push). Pull requests opened with the workflow token start no CI: close and reopen the
    Release PR once (or give the action a GitHub App token).
-5. **The first npm publish (0.1.0).** Done. npm adds a trusted publisher only to a package that exists, so the first publish uses
-   one of:
-   - a granular access token that can publish new packages in the `@beepyio` scope, with the shortest expiry, as the secret
-     `NPM_TOKEN` of the `release` environment, set just before approving Publish and deleted (token revoked) right after; or
-   - by hand: download the `npm-packages` artifact of the waiting release run and publish both tarballs, SDK first:
-     `npm publish ./beepyio-sdk-0.1.0.tgz --tag latest --access public`, then the same for `./beepyio-cli-0.1.0.tgz`
-     (keep the `./`: npm reads `folder/file.tgz` as a GitHub repository). Publish then finds the same tarballs on npm and
-     skips them. 0.1.0 then has no npm provenance.
+5. **The first npm publish (0.1.0).** Done: npm adds a trusted publisher only to a package that exists, so 0.1.0 went out with
+   a one-day access token, revoked right after. That way is closed: the workflow reads no token, every later version goes out
+   through step 7.
 6. **Merge the Release PR** (pinned to `0.1.0` by `release-as`) and approve Publish once every job is green. Then remove the
    `release-as` line in a pull request. Done: `0.1.0` is out and `release-as` is gone.
 7. **Trusted publishers** on both packages (npmjs.com → package → Settings → Trusted publishing): GitHub Actions, repository
    `beepyio/beepy-cli`, workflow `release.yml`, environment `release`, allowed action **npm publish** (a new configuration
-   allows only `npm stage publish` unless it is ticked). A new configuration expires unless it publishes within 2 days, so add
-   them when the next release is ready, at most 2 days before approving its Publish. After that publish, set "Require
-   two-factor authentication and disallow tokens" on both packages.
+   allows only `npm stage publish` unless it is ticked). Done: `0.1.1` went out this way. A changed or new configuration
+   expires unless it publishes within 2 days, so change one only when the next release is ready. Both packages must stay on
+   "Require two-factor authentication and disallow tokens".
 8. **Homebrew tap** `beepyio/homebrew-tap` (once 0.1.0 is out): a scheduled workflow there reads the newest release and opens a
    pull request with its `beepy.rb`, so this repository holds no credential for the tap. Done: see
    [Homebrew tap](#homebrew-tap).

@@ -93,7 +93,10 @@ export function problemJson(error: unknown): Record<string, unknown> {
       ...(error.items.length > 0 ? { [itemsOf(error).field]: error.items } : {}),
     };
   }
-  return { code: "internal_error", title: error instanceof Error ? error.message : String(error) };
+  return {
+    code: "internal_error",
+    title: clean(error instanceof Error ? error.message : String(error)),
+  };
 }
 
 function signInText(error: SignInError): string {
@@ -133,6 +136,7 @@ const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   not_signed_in: t.errors.not_signed_in_hint,
   login_needs_browser: t.errors.login_needs_browser_hint,
   login_link_reused: t.errors.login_link_reused_hint,
+  env_key_invalid: t.errors.env_key_invalid_hint,
   title_missing: t.errors.title_missing_hint,
   ask_title_missing: ASK_EXAMPLE,
   ask_question_missing: ASK_EXAMPLE,
@@ -225,7 +229,7 @@ export function renderError(
   }
   if (error instanceof NetworkError) {
     lead(t.errors.unreachable(apiHost(error.url)));
-    more(s.paint("subtle", `(${t.errors.network(error.reason)})`));
+    more(s.paint("subtle", `(${t.errors.network(clean(error.reason))})`));
     more(
       `${s.paint("muted", t.errors.unreachableHint)} ${s.paint("highlight", t.errors.statusCommand)}`,
     );
@@ -253,9 +257,10 @@ export function renderError(
       more(`${s.paint("muted", label)} ${first}`);
       for (const line of rest) more(`${" ".repeat(label.length + 1)}${line}`);
     }
-    if (error.detail !== undefined && showsDetail(error)) more(s.paint("subtle", error.detail));
+    if (error.detail !== undefined && showsDetail(error))
+      more(s.paint("subtle", clean(error.detail)));
     return exit;
   }
-  lead(error instanceof Error ? error.message : String(error));
+  lead(clean(error instanceof Error ? error.message : String(error)));
   return exit;
 }

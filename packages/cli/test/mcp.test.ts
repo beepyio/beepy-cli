@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeMcpError } from "../src/commands/mcp.js";
@@ -18,7 +18,7 @@ import {
   recordingIo,
   storeKey,
 } from "./helpers.js";
-import { resolveApiUrl } from "../src/core/api-url.js";
+import { DEFAULT_MCP_URL, mcpGoesWithApi, resolveApiUrl } from "../src/core/api-url.js";
 
 const MCP = "https://mcp.test/mcp";
 const AUTH = "https://auth.test";
@@ -51,6 +51,9 @@ interface FakeState {
   challenges: Map<string, string>;
   mcpCalls: Request[];
   tokenForms: URLSearchParams[];
+  /** What `/oauth/revoke` got; `revocation` is how it behaves (`none`: the server names no such address). */
+  revokeForms: URLSearchParams[];
+  revocation: "ok" | "down" | "none";
   issued: number;
   /** Status `/mcp` answers for a method, instead of a JSON-RPC answer. */
   fail: Record<string, { status: number; headers?: Record<string, string> }>;
@@ -100,7 +103,16 @@ function fakeHost(state: FakeState) {
         authorization_endpoint: `${AUTH}/oauth/authorize`,
         token_endpoint: `${AUTH}/oauth/token`,
         registration_endpoint: `${AUTH}/oauth/register`,
+        ...(state.revocation === "none" ? {} : { revocation_endpoint: `${AUTH}/oauth/revoke` }),
       });
+    if (at === `${AUTH}/oauth/revoke`) {
+      if (state.revocation === "down") throw new TypeError("fetch failed");
+      state.revokeForms.push(new URLSearchParams(await request.text()));
+      // The backend ends the whole grant of the refresh token: its chain and every access token.
+      state.live.clear();
+      state.refresh.clear();
+      return new Response("", { status: 200 });
+    }
     if (at === `${AUTH}/oauth/register`) {
       const body = (await request.json()) as Record<string, unknown>;
       state.registered.push(body);
@@ -163,6 +175,8 @@ function newState(over: Partial<FakeState> = {}): FakeState {
     challenges: new Map(),
     mcpCalls: [],
     tokenForms: [],
+    revokeForms: [],
+    revocation: "ok",
     issued: 0,
     fail: {},
     holder: HOLDER,
@@ -188,7 +202,7 @@ function machine(state: FakeState, o: { deny?: boolean; env?: Record<string, str
   const made = fakeRuntime({
     api: fakeHost(state),
     openUrl,
-    env: { BEEPY_MCP_URL: MCP, ...o.env },
+    env: { BEEPY_API_URL: "https://api.test", BEEPY_MCP_URL: MCP, ...o.env },
   });
   return { ...made, opened, authorized };
 }
@@ -297,7 +311,7 @@ describe("beepy mcp: first run", () => {
     expect(io.stderr()).toContain(line);
   });
 
-  it("removes control and bidi characters from the names, and never stores them", async () => {
+  it("removes control and bidi characters from the names, and keeps no name beside the tokens", async () => {
     const state = newState({
       holder: {
         account: {
@@ -313,9 +327,13 @@ describe("beepy mcp: first run", () => {
     expect(io.stderr()).toContain(
       "beepy mcp: connected as ]8;;https://evil.testdana@acme.test · Ac[2Jme Next.",
     );
-    for (const sent of ["\u001b", "\u0007", "\u202e"]) expect(io.stderr()).not.toContain(sent);
-    // Shown once: the connection record and the keychain keep the tokens only.
-    expect(readFileSync(join(m.dir, "mcp.json"), "utf8")).not.toMatch(/dana|Acme/);
+    // The owner-only record keeps the names for the next start, which cleans them the same way.
+    const later = await serve(m.rt, [toolsList]);
+    expect(later.io.stderr()).toContain(
+      "beepy mcp: the agent acts for ]8;;https://evil.testdana@acme.test · Ac[2Jme Next.",
+    );
+    for (const sent of ["\u001b", "\u0007", "\u202e"])
+      expect(io.stderr() + later.io.stderr()).not.toContain(sent);
     expect([...m.keychain.values()].join("\n")).not.toMatch(/dana|Acme/);
   });
 
@@ -432,9 +450,272 @@ describe("beepy mcp: tokens over time", () => {
   });
 });
 
-describe("beepy mcp --disconnect", () => {
-  it("removes the kept connection (record and keychain tokens) and says the grant ends in the dashboard", async () => {
+/** The profile `name` as `beepy login` leaves it, signed in to this account and workspace. */
+async function signIn(rt: Runtime, account: string, workspace: string, name = "default") {
+  const identity = {
+    account_id: account,
+    email: `${account}@acme.test`,
+    workspace_id: workspace,
+    workspace_slug: null,
+    workspace_name: `Workspace ${workspace}`,
+  };
+  const meta = { key_id: `key-${account}-${workspace}`, made_by_login: false };
+  await storeKey(rt, resolveApiUrl(rt.env), LIVE_KEY, meta, name, identity);
+}
+
+const approvedBy = (account: string, workspace: string) => ({
+  account: { id: account, name: account, email: `${account}@acme.test` },
+  workspace: { id: workspace, name: `Workspace ${workspace}` },
+});
+
+/** Makes the kept record what beepy 0.1.1 wrote: no account, no profile, no revoke address. */
+function asSavedBy011(dir: string) {
+  const path = join(dir, "mcp.json");
+  const file = JSON.parse(readFileSync(path, "utf8")) as {
+    connections: Record<string, Record<string, Record<string, unknown>>>;
+  };
+  const record = file.connections[MCP]?.default ?? {};
+  for (const added of ["holder", "profile_identity", "revocation_endpoint"]) {
+    expect(record).toHaveProperty(added);
+    Reflect.deleteProperty(record, added);
+  }
+  writeFileSync(path, JSON.stringify(file));
+}
+
+const refreshes = (state: FakeState) =>
+  state.tokenForms.filter((f) => f.get("grant_type") === "refresh_token").length;
+
+describe("beepy mcp: for whom the agent acts", () => {
+  it("names the account and the workspace on every start, without a call for it", async () => {
     const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    for (const lines of [[toolsList], []]) {
+      const before = m.requests.length;
+      const later = await serve(m.rt, lines);
+      expect(later.io.stderr()).toContain("beepy mcp: the agent acts for dana@acme.test · Acme.");
+      expect(m.requests.length - before).toBe(lines.length);
+    }
+    expect(refreshes(state)).toBe(0);
+  });
+
+  it("refuses every call once the profile belongs to another account, and says who is who on stderr only", async () => {
+    const state = newState({ holder: approvedBy("dana", "w1") });
+    const m = machine(state);
+    await signIn(m.rt, "dana", "w1");
+    await serve(m.rt, [initialize]);
+    await signIn(m.rt, "lee", "w2");
+    const calls = state.mcpCalls.length;
+    const { code, io, answers } = await serve(m.rt, [initialize, toolsList]);
+    expect(code).toBe(0);
+    expect(state.mcpCalls).toHaveLength(calls);
+    expect(m.opened).toHaveLength(1);
+    expect(answers).toHaveLength(2);
+    for (const line of answers) {
+      const answer = JSON.parse(line) as { error: { code: number; message: string } };
+      expect(answer.error.code).toBe(-32001);
+      expect(answer.error.message).toContain("Run beepy mcp --disconnect");
+      expect(answer.error.message).not.toMatch(/dana|lee|Workspace w/);
+    }
+    expect(io.stderr()).toContain(
+      "Connection: dana@acme.test · Workspace w1. Profile: lee@acme.test · Workspace w2.",
+    );
+    expect(io.stderr()).not.toContain("the agent acts for");
+    // The way out it names works: the old access ends, and the next start asks for a consent.
+    expect(await run(["mcp", "--disconnect"], recordingIo(), m.rt)).toBe(0);
+    state.holder = approvedBy("lee", "w2");
+    const again = await serve(m.rt, [initialize]);
+    expect(again.io.stderr()).toContain("connected as lee@acme.test · Workspace w2");
+  });
+
+  it("refuses the same person in another workspace, and goes on when the profile is theirs again", async () => {
+    const state = newState({ holder: approvedBy("dana", "w1") });
+    const m = machine(state);
+    await signIn(m.rt, "dana", "w1");
+    await serve(m.rt, [initialize]);
+    await signIn(m.rt, "dana", "w2");
+    expect((await serve(m.rt, [toolsList])).byId(2)).toContain("-32001");
+    await signIn(m.rt, "dana", "w1");
+    expect((await serve(m.rt, [toolsList])).byId(2)).toBe(TOOLS_ANSWER);
+  });
+
+  it("keeps a connection the person approved for another workspace than the profile's own", async () => {
+    const state = newState({ holder: approvedBy("dana", "w9") });
+    const m = machine(state);
+    await signIn(m.rt, "dana", "w1");
+    await serve(m.rt, [initialize]);
+    const later = await serve(m.rt, [toolsList]);
+    expect(later.byId(2)).toBe(TOOLS_ANSWER);
+    expect(later.io.stderr()).toContain("the agent acts for dana@acme.test · Workspace w9.");
+  });
+
+  it("sees a profile that changes hands while it runs at its next refresh", async () => {
+    const state = newState({ holder: approvedBy("dana", "w1") });
+    const m = machine(state);
+    await signIn(m.rt, "dana", "w1");
+    await serve(m.rt, [initialize]);
+    const lines = (async function* () {
+      yield toolsList;
+      await new Promise((r) => setTimeout(r, 30));
+      await signIn(m.rt, "lee", "w2");
+      state.live.clear();
+      yield call(3, "tools/list");
+    })();
+    const io = recordingIo();
+    expect(await run(["mcp"], io, { ...m.rt, stdinLines: () => lines })).toBe(0);
+    const answers = io.stdout().trim().split("\n");
+    expect(answers[0]).toBe(TOOLS_ANSWER);
+    expect(answers[1]).toContain('"code":-32001');
+  });
+});
+
+describe("beepy mcp: another terminal's connection", () => {
+  it("says again for whom the agent acts when it goes on with a connection someone else approved", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const lines = (async function* () {
+      yield toolsList;
+      await new Promise((r) => setTimeout(r, 30));
+      await run(["mcp", "--disconnect"], recordingIo(), m.rt);
+      state.holder = approvedBy("lee", "w2");
+      await serve(m.rt, [initialize]);
+      yield call(3, "tools/list");
+    })();
+    const io = recordingIo();
+    expect(await run(["mcp"], io, { ...m.rt, stdinLines: () => lines })).toBe(0);
+    expect(io.stdout().trim().split("\n")).toEqual([TOOLS_ANSWER, TOOLS_ANSWER]);
+    expect(io.stderr().match(/the agent acts for [^ ]+/g)).toEqual([
+      "the agent acts for dana@acme.test",
+      "the agent acts for lee@acme.test",
+    ]);
+  });
+});
+
+describe("beepy mcp: a connection saved by beepy 0.1.1", () => {
+  it("is used on; one refresh tells for whom it acts, and only the first time", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    asSavedBy011(m.dir);
+    const first = await serve(m.rt, [initialize, toolsList]);
+    expect(first.byId(2)).toBe(TOOLS_ANSWER);
+    expect(first.io.stderr()).toContain("the agent acts for dana@acme.test · Acme.");
+    expect(m.opened).toHaveLength(1);
+    const second = await serve(m.rt, [toolsList]);
+    expect(second.io.stderr()).toContain("the agent acts for dana@acme.test · Acme.");
+    expect(refreshes(state)).toBe(1);
+  });
+
+  it("is refused before any call when its account is not the profile's", async () => {
+    const state = newState({ holder: approvedBy("dana", "w1") });
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    asSavedBy011(m.dir);
+    await signIn(m.rt, "lee", "w2");
+    const calls = state.mcpCalls.length;
+    const later = await serve(m.rt, [toolsList]);
+    expect(later.byId(2)).toContain("-32001");
+    expect(state.mcpCalls).toHaveLength(calls);
+  });
+
+  it("works on with a server that names nobody, asks it once per run and says so", async () => {
+    const state = newState({ holder: {} });
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const later = await serve(m.rt, [initialize, toolsList, call(3, "tools/list")]);
+    expect(later.byId(2)).toBe(TOOLS_ANSWER);
+    expect(later.io.stderr()).toContain("does not say for whom this connection acts");
+    expect(refreshes(state)).toBe(1);
+  });
+
+  it("is ended on the server too: the address comes from the server's metadata", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    asSavedBy011(m.dir);
+    expect(await run(["mcp", "--disconnect"], recordingIo(), m.rt)).toBe(0);
+    expect(state.revokeForms.map((f) => f.get("token"))).toEqual(["bpo_rt_1"]);
+  });
+});
+
+describe("beepy mcp --disconnect", () => {
+  it("ends the access on the server, then removes the record and the tokens", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const io = recordingIo();
+    expect(await run(["mcp", "--disconnect"], io, m.rt)).toBe(0);
+    expect(state.revokeForms.map((f) => Object.fromEntries(f))).toEqual([
+      { token: "bpo_rt_1", token_type_hint: "refresh_token", client_id: "client-1" },
+    ]);
+    expect(m.requests.at(-1)?.redirect).toBe("error");
+    expect(io.stdout()).toContain("its access has ended, and its sign-in is gone");
+    expect(io.stdout() + io.stderr()).not.toContain("bpo_");
+    expect(await readConnection(m.rt, MCP, "default")).toBeNull();
+    expect(m.keychain.size).toBe(0);
+  });
+
+  it("stops a bridge that is still running: no token saved again, no consent opened by itself", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const pause = () => new Promise((r) => setTimeout(r, 30));
+    const lines = (async function* () {
+      yield toolsList;
+      await pause();
+      await run(["mcp", "--disconnect"], recordingIo(), m.rt);
+      yield call(3, "tools/list");
+      await pause();
+      yield call(4, "tools/list");
+      await pause();
+      // A new consent in another terminal: this bridge takes the new connection.
+      await serve(m.rt, [initialize]);
+      yield call(5, "tools/list");
+    })();
+    const io = recordingIo();
+    expect(await run(["mcp"], io, { ...m.rt, stdinLines: () => lines })).toBe(0);
+    const [before, after, still, renewed] = io.stdout().trim().split("\n");
+    expect(before).toBe(TOOLS_ANSWER);
+    for (const line of [after, still]) {
+      expect(line).toContain('"code":-32001');
+      expect(line).toContain("removed from this computer");
+    }
+    expect(renewed).toBe(TOOLS_ANSWER);
+    expect(m.opened).toHaveLength(2);
+    expect(io.stderr().match(/removed from this computer/g)).toHaveLength(1);
+  });
+
+  it("never forgets a pair another beepy mcp saved while its own refresh failed", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const stored = await readConnection(m.rt, MCP, "default");
+    if (stored === null) throw new Error("not stored");
+    state.live.clear();
+    state.refresh.clear();
+    let raced = false;
+    const fetch = async (request: Request) => {
+      if (request.url.endsWith("/oauth/token") && !raced) {
+        raced = true;
+        state.live.add("bpo_at_other");
+        await saveConnection(m.rt, MCP, "default", stored.connection, {
+          access_token: "bpo_at_other",
+          refresh_token: "bpo_rt_other",
+          expires_at: Number.MAX_SAFE_INTEGER,
+        });
+      }
+      return m.rt.fetch(request);
+    };
+    const later = await serve({ ...m.rt, fetch }, [toolsList]);
+    expect(raced).toBe(true);
+    expect(later.byId(2)).toBe(TOOLS_ANSWER);
+    expect(m.opened).toHaveLength(1);
+    expect((await readConnection(m.rt, MCP, "default"))?.tokens.refresh_token).toBe("bpo_rt_other");
+  });
+
+  it("removes the connection here and names the dashboard when the server cannot end it", async () => {
+    const state = newState({ revocation: "down" });
     const m = machine(state);
     await serve(m.rt, [initialize]);
     expect(await readConnection(m.rt, MCP, "default")).not.toBeNull();
@@ -443,6 +724,7 @@ describe("beepy mcp --disconnect", () => {
     expect(io.stdout()).toContain("Disconnected beepy mcp (profile default, mcp.test)");
     expect(io.stderr()).toContain("revoke it in the web dashboard");
     expect(await readConnection(m.rt, MCP, "default")).toBeNull();
+    expect(m.keychain.size).toBe(0);
     const again = recordingIo();
     expect(await run(["mcp", "--disconnect", "--json"], again, m.rt)).toBe(0);
     expect(JSON.parse(again.stdout())).toEqual({
@@ -452,13 +734,130 @@ describe("beepy mcp --disconnect", () => {
     });
   });
 
-  it("logout names a connection left for the profile it signed out", async () => {
-    const m = machine(newState());
+  it("says in JSON whether the server ended it, also when it names no revoke address", async () => {
+    for (const [revocation, revoked] of [
+      ["ok", true],
+      ["down", false],
+      ["none", false],
+    ] as const) {
+      const m = machine(newState({ revocation }));
+      await serve(m.rt, [initialize]);
+      const io = recordingIo();
+      expect(await run(["mcp", "--disconnect", "--json"], io, m.rt)).toBe(0);
+      expect(JSON.parse(io.stdout())).toEqual({
+        status: "disconnected",
+        profile: "default",
+        mcp_host: "mcp.test",
+        revoked,
+      });
+      expect(await readConnection(m.rt, MCP, "default")).toBeNull();
+    }
+  });
+});
+
+describe("signing out ends the beepy mcp connection", () => {
+  async function both(over: Partial<FakeState> = {}) {
+    const state = newState({ holder: approvedBy("dana", "w1"), ...over });
+    const m = machine(state);
+    await signIn(m.rt, "dana", "w1");
     await serve(m.rt, [initialize]);
-    await storeKey(m.rt, resolveApiUrl(m.rt.env), LIVE_KEY, { key_id: "k1", made_by_login: false });
+    return { state, m };
+  }
+
+  it("logout ends the connection of the profile it signs out, on the server and here", async () => {
+    const { state, m } = await both();
     const io = recordingIo();
     expect(await run(["logout"], io, m.rt)).toBe(0);
-    expect(io.stderr()).toContain("beepy mcp --disconnect --profile default");
+    expect(io.stdout()).toContain("The beepy mcp connection of profile default has ended too");
+    expect(state.revokeForms).toHaveLength(1);
+    expect(m.keychain.size).toBe(0);
+    // The next account under the same profile name starts with its own consent.
+    await signIn(m.rt, "lee", "w2");
+    state.holder = approvedBy("lee", "w2");
+    const next = await serve(m.rt, [initialize]);
+    expect(next.io.stderr()).toContain("connected as lee@acme.test · Workspace w2");
+  });
+
+  it("logout leaves the connection of another profile alone; --all ends every one", async () => {
+    const { state, m } = await both();
+    await signIn(m.rt, "dana", "w2", "work");
+    await serve(m.rt, [initialize], ["--profile", "work"]);
+    await serve(m.rt, [initialize], ["--profile", "agents-only"]);
+    expect(await run(["--profile", "work", "logout"], recordingIo(), m.rt)).toBe(0);
+    expect(state.revokeForms.map((f) => f.get("client_id"))).toEqual(["client-2"]);
+    const all = recordingIo();
+    expect(await run(["logout", "--all", "--json"], all, m.rt)).toBe(0);
+    expect(JSON.parse(all.stdout())).toMatchObject({
+      status: "signed_out",
+      profiles: [{ profile: "default" }],
+      mcp_connections: [
+        { profile: "agents-only", revoked: true },
+        { profile: "default", revoked: true },
+      ],
+    });
+  });
+
+  it("logout without a sign-in still ends the connection beepy mcp made on its own", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    const io = recordingIo();
+    expect(await run(["logout", "--json"], io, m.rt)).toBe(0);
+    expect(JSON.parse(io.stdout())).toEqual({
+      status: "not_signed_in",
+      revoked: false,
+      key: null,
+      removed_from: null,
+      mcp_connections: [{ profile: "default", revoked: true }],
+    });
+  });
+
+  it("leaves the connection to the hosted server alone when only the API address is another one", async () => {
+    const state = newState();
+    const m = machine(state);
+    await serve(m.rt, [initialize]);
+    // A local API beside the MCP server in use: its profile of the same name says nothing about this connection.
+    const path = join(m.dir, "mcp.json");
+    const file = readFileSync(path, "utf8");
+    writeFileSync(path, file.replace(`"${MCP}": {`, `"${DEFAULT_MCP_URL}": {`));
+    const local = { ...m.rt, env: { ...m.rt.env, BEEPY_MCP_URL: "" } };
+    expect(mcpGoesWithApi(local.env)).toBe(false);
+    await signIn(local, "lee", "w2");
+    const io = recordingIo();
+    expect(await run(["logout"], io, local)).toBe(0);
+    expect(io.stderr()).toContain("beepy mcp --disconnect --profile default ends that");
+    expect(state.revokeForms).toEqual([]);
+    expect(await readConnection(local, DEFAULT_MCP_URL, "default")).not.toBeNull();
+    // Nor does it make the bridge refuse it.
+    await signIn(local, "lee", "w2");
+    const later = await serve(local, []);
+    expect(later.io.stderr()).toContain("the agent acts for");
+  });
+
+  it("logout during a refresh stops the bridge; it opens no consent of its own", async () => {
+    const { state, m } = await both();
+    state.live.clear();
+    let raced = false;
+    const fetch = async (request: Request) => {
+      if (request.url.endsWith("/oauth/token") && !raced) {
+        raced = true;
+        await run(["logout"], recordingIo(), m.rt);
+      }
+      return m.rt.fetch(request);
+    };
+    const later = await serve({ ...m.rt, fetch }, [toolsList]);
+    expect(raced).toBe(true);
+    expect(later.byId(2)).toContain("-32001");
+    expect(m.opened).toHaveLength(1);
+    expect(m.keychain.size).toBe(0);
+  });
+
+  it("profiles remove does the same, and says when the server could not be told", async () => {
+    const { m } = await both({ revocation: "down" });
+    const io = recordingIo();
+    expect(await run(["profiles", "remove", "default"], io, m.rt)).toBe(0);
+    expect(io.stderr()).toContain("Beepy could not be told: revoke it in the web dashboard");
+    expect(await readConnection(m.rt, MCP, "default")).toBeNull();
   });
 });
 
@@ -666,6 +1065,6 @@ describe("beepy mcp: pieces", () => {
     const help = recordingIo();
     expect(await run(["mcp", "--help"], help, fakeRuntime().rt)).toBe(0);
     expect(help.stdout()).toContain("--no-browser");
-    expect(help.stdout()).toContain("beepy mcp --disconnect removes it here");
+    expect(help.stdout()).toContain("beepy mcp --disconnect or beepy logout ends it");
   });
 });

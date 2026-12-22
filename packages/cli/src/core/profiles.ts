@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Joystery Ltd
 import type { KeyInfo } from "@beepyio/sdk";
 import { CliError } from "./errors.js";
+import { isApiKeyShape } from "./key-mask.js";
 import {
   type ChannelRef,
+  type IdentityIds,
   deleteSecret,
   getSecret,
   hostProfiles,
@@ -99,7 +101,10 @@ export function selectProfile(
   throw new CliError("profile_not_chosen", undefined, names);
 }
 
-/** `BEEPY_API_KEY` first (no profile), then the selected profile's stored key. */
+/**
+ * `BEEPY_API_KEY` first (no profile), then the selected profile's stored key. A `BEEPY_API_KEY` that is not a Beepy key
+ * (two lines, a cut or another service's secret) is refused here, before it can reach a request or a message.
+ */
 export async function resolveKey(
   rt: Runtime,
   apiUrl: string,
@@ -111,6 +116,7 @@ export async function resolveKey(
   const fromEnv = rt.env.BEEPY_API_KEY?.trim() ?? "";
   if (fromEnv !== "") {
     if (requested !== null) choice.warn?.("env_key_wins", requested);
+    if (!isApiKeyShape(fromEnv)) throw new CliError("env_key_invalid");
     return { key: fromEnv, source: "env", profile: null, profileCount };
   }
   const selected = selectProfile(host, requested, new URL(apiUrl).host);
@@ -168,7 +174,7 @@ export function identityOf(info: KeyInfo): Identity {
 }
 
 /** Same API address is given; same workspace, and the same account when both sides know it. */
-export function sameIdentity(a: Identity | null, b: Identity): boolean {
+export function sameIdentity(a: IdentityIds | null, b: IdentityIds): boolean {
   if (a === null) return false;
   if (a.workspace_id === null || a.workspace_id !== b.workspace_id) return false;
   return a.account_id === null || b.account_id === null || a.account_id === b.account_id;

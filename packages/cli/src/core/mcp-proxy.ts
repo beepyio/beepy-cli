@@ -12,15 +12,19 @@ import {
   newConsent,
   refreshMcpTokens,
   registerClient,
-  type McpHolder,
+  type McpGrant,
 } from "./mcp-auth.js";
 import {
   forgetConnection,
+  hasConnection,
   readConnection,
   saveConnection,
-  type McpTokens,
+  type McpConnection,
+  type McpHolder,
   type Stored,
 } from "./mcp-store.js";
+import type { Identity } from "./key-store.js";
+import { sameIdentity } from "./profiles.js";
 import type { Runtime } from "./runtime.js";
 import { SIGN_IN_TIMEOUT_MS, startLoopback, type LoopbackPages } from "./sign-in.js";
 
@@ -39,7 +43,10 @@ export const RpcCode = {
  */
 export const MAX_IN_FLIGHT = 8;
 
-/** What happened, for the command to say on stderr (core holds no text). Never carries a token. */
+/**
+ * What happened, for the command to say on stderr (core holds no text). Never carries a token. `connected` comes after a
+ * consent (`fresh`), for a kept connection as soon as it is known for whom it acts, and again when that changes.
+ */
 export type McpEvent =
   | { readonly kind: "consent_needed"; readonly url: string; readonly opened: boolean }
   | { readonly kind: "connected"; readonly fresh: boolean; readonly holder: McpHolder | null }
@@ -56,6 +63,35 @@ export class NotConnectedError extends Error {
     this.name = "NotConnectedError";
     this.reason = reason;
   }
+}
+
+/**
+ * The profile was signed in to another account or workspace since its connection was approved: the agent would go on
+ * acting for people the person believes to have left.
+ */
+export class ProfileChangedError extends Error {
+  readonly holder: McpHolder | null;
+  readonly identity: Identity;
+
+  constructor(holder: McpHolder | null, identity: Identity) {
+    super("profile_changed");
+    this.name = "ProfileChangedError";
+    this.holder = holder;
+    this.identity = identity;
+  }
+}
+
+/**
+ * Whether the profile belongs to someone else than at the approval. It is compared with the profile of that moment, not
+ * only with the approver: a person may approve an agent for another workspace than the profile's own. A connection that
+ * kept no such moment (beepy 0.1.1 or older) is compared with its approver. A profile nobody signed in to tells nothing.
+ */
+function changedHands(connection: McpConnection, now: Identity | null): now is Identity {
+  if (now === null) return false;
+  if (now.workspace_id === null) return false;
+  const { profile_identity: then, holder } = connection;
+  if (then === null && holder === null) return false;
+  return !sameIdentity(then, now) && !sameIdentity(holder, now);
 }
 
 /** The hosted server refused or failed a message at the HTTP level (no JSON-RPC answer of its own). */
@@ -75,6 +111,8 @@ export interface BridgeOptions {
   readonly rt: Runtime;
   readonly mcpUrl: string;
   readonly profile: string;
+  /** Whom the profile belongs to now; null when nobody is signed in to it, or it was never read. */
+  readonly identity: () => Promise<Identity | null>;
   /** Open the consent in the browser; false prints the address only. */
   readonly browser: boolean;
   readonly pages: LoopbackPages;
@@ -94,12 +132,54 @@ class Tokens {
   private loaded = false;
   private failed: NotConnectedError | null = null;
   private busy: Promise<void> | null = null;
+  /** The server was asked for whom the kept connection acts (one that does not say is asked once). */
+  private asked = false;
+  /** The connection was taken off this computer while this bridge ran. */
+  private removed = false;
+  /** Whom the person was last told the agent acts for. */
+  private told: string | null = null;
   agentName: string | null = null;
 
   private readonly o: BridgeOptions;
 
   constructor(o: BridgeOptions) {
     this.o = o;
+  }
+
+  /** Before the first message: says for whom a kept connection acts, without a call. */
+  async begin(): Promise<void> {
+    try {
+      await this.load();
+    } catch {
+      // The first message meets the same failure, and answers it to the agent.
+    }
+  }
+
+  private async load(): Promise<void> {
+    if (this.loaded) return;
+    const stored = await readConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
+    if (stored !== null) await this.checkOwner(stored.connection);
+    this.stored = stored;
+    this.loaded = true;
+    const holder = stored?.connection.holder ?? null;
+    if (holder !== null) this.tell(holder);
+  }
+
+  private tell(holder: McpHolder | null, fresh = false): void {
+    const who = JSON.stringify(holder);
+    if (who === this.told && !fresh) return;
+    this.told = who;
+    this.o.event({ kind: "connected", fresh, holder });
+  }
+
+  /** Refuses, for the rest of this run, a connection whose profile changed hands. */
+  private async checkOwner(connection: McpConnection): Promise<void> {
+    const now = await this.o.identity();
+    if (!changedHands(connection, now)) return;
+    const reason = new ProfileChangedError(connection.holder, now);
+    this.failed = new NotConnectedError(reason);
+    this.o.event({ kind: "not_connected", reason });
+    throw this.failed;
   }
 
   async access(): Promise<string> {
@@ -109,16 +189,20 @@ class Tokens {
         continue;
       }
       if (this.failed !== null) throw this.failed;
-      if (!this.loaded) {
-        this.stored = await readConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
-        this.loaded = true;
-      }
+      if (this.removed) this.loaded = false;
+      await this.load();
       const stored = this.stored;
+      if (this.removed) {
+        // A new connection approved meanwhile is taken; this bridge never opens a consent for one that was removed.
+        if (stored === null) throw new NotConnectedError("disconnected");
+        this.removed = false;
+      }
       if (stored === null) {
         await this.once(() => this.consent());
         continue;
       }
-      if (needsRefresh(this.o.rt, stored.tokens)) {
+      const unknown = stored.connection.holder === null && !this.asked;
+      if (unknown || needsRefresh(this.o.rt, stored.tokens)) {
         await this.once(() => this.refresh(stored));
         continue;
       }
@@ -145,33 +229,59 @@ class Tokens {
     return this.busy;
   }
 
-  private async keep(stored: Stored, tokens: McpTokens): Promise<void> {
-    const { client_id, token_endpoint, resource } = stored.connection;
+  /** Keeps a refreshed pair, and whom it acts for when that was not known yet. */
+  private async keep(old: Stored, grant: McpGrant): Promise<void> {
+    const { holder: known, ...rest } = old.connection;
+    const { tokens } = grant;
     const connection = await saveConnection(
       this.o.rt,
       this.o.mcpUrl,
       this.o.profile,
-      { client_id, token_endpoint, resource },
+      { ...rest, holder: grant.holder ?? known },
       tokens,
     );
+    this.asked = true;
+    await this.checkOwner(connection);
     this.stored = { connection, tokens };
+    this.tell(connection.holder);
+  }
+
+  /** Goes on with the pair another `beepy mcp` on this profile keeps. */
+  private async adopt(live: Stored): Promise<void> {
+    await this.checkOwner(live.connection);
+    this.stored = live;
+    this.asked = false;
+    if (live.connection.holder !== null) this.tell(live.connection.holder);
+  }
+
+  /** `beepy mcp --disconnect` or `beepy logout` took the connection away: its tokens are not used or saved again. */
+  private stop(): never {
+    this.stored = null;
+    this.removed = true;
+    this.o.event({ kind: "not_connected", reason: "disconnected" });
+    throw new NotConnectedError("disconnected");
+  }
+
+  private kept(): Promise<boolean> {
+    return hasConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
   }
 
   private async refresh(stored: Stored): Promise<void> {
     // Another `beepy mcp` on this profile may have refreshed already: its pair is the live one.
     const now = await readConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
+    if (now === null && !(await this.kept())) this.stop();
     if (
       now !== null &&
       now.tokens.refresh_token !== stored.tokens.refresh_token &&
       !needsRefresh(this.o.rt, now.tokens)
     ) {
-      this.stored = now;
+      await this.adopt(now);
       return;
     }
     const current = now ?? stored;
-    let tokens: McpTokens;
+    let grant: McpGrant;
     try {
-      tokens = await refreshMcpTokens(this.o.rt, {
+      grant = await refreshMcpTokens(this.o.rt, {
         tokenEndpoint: current.connection.token_endpoint,
         resource: current.connection.resource,
         clientId: current.connection.client_id,
@@ -179,13 +289,21 @@ class Tokens {
       });
     } catch (error) {
       if (!ended(error)) throw error;
+      // Only the pair that failed is forgotten: another `beepy mcp` may have saved a living one meanwhile.
+      const live = await readConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
+      if (live !== null && live.tokens.refresh_token !== current.tokens.refresh_token) {
+        await this.adopt(live);
+        return;
+      }
+      if (live === null && !(await this.kept())) this.stop();
       await forgetConnection(this.o.rt, this.o.mcpUrl, this.o.profile);
       this.stored = null;
       this.o.event({ kind: "connection_ended" });
       await this.consent();
       return;
     }
-    await this.keep(current, tokens);
+    if (!(await this.kept())) this.stop();
+    await this.keep(current, grant);
   }
 
   private async consent(): Promise<void> {
@@ -201,6 +319,7 @@ class Tokens {
   private async consentOnce(): Promise<void> {
     const { rt } = this.o;
     if (isCi(rt.env)) throw new NotConnectedError("needs_browser");
+    const profile = await this.o.identity();
     const server = await discover(rt, this.o.mcpUrl);
     const consent = newConsent();
     let clientId = "";
@@ -228,11 +347,22 @@ class Tokens {
         rt,
         this.o.mcpUrl,
         this.o.profile,
-        { client_id: clientId, token_endpoint: server.tokenEndpoint, resource: server.resource },
+        {
+          client_id: clientId,
+          token_endpoint: server.tokenEndpoint,
+          resource: server.resource,
+          revocation_endpoint: server.revocationEndpoint,
+          holder,
+          profile_identity:
+            typeof profile?.workspace_id === "string"
+              ? { account_id: profile.account_id, workspace_id: profile.workspace_id }
+              : null,
+        },
         tokens,
       );
+      this.asked = true;
       this.stored = { connection, tokens };
-      this.o.event({ kind: "connected", fresh: true, holder });
+      this.tell(holder, true);
     } finally {
       await loopback.close();
     }
@@ -305,6 +435,7 @@ export class McpBridge {
 
   /** Serves until stdin ends and every message in flight is answered; at most `MAX_IN_FLIGHT` at a time. */
   async serve(lines: AsyncIterable<string>): Promise<void> {
+    await this.tokens.begin();
     for await (const line of lines) {
       if (line.trim() === "") continue;
       while (this.pending.size >= MAX_IN_FLIGHT) await Promise.race(this.pending);

@@ -7,6 +7,7 @@ export type CliErrorCode =
   | "api_url_invalid"
   | "api_url_insecure"
   | "key_invalid_format"
+  | "env_key_invalid"
   | "key_stdin_required"
   | "login_needs_browser"
   | "login_timeout"
@@ -65,7 +66,8 @@ export type CliErrorCode =
   | "mcp_url_insecure"
   | "agent_not_found"
   | "agent_path_linked"
-  | "config_dir_unsafe";
+  | "config_dir_unsafe"
+  | "config_dir_group_writable";
 
 /** Codes that mean the command was used wrongly (a missing or invalid value): exit 64, not 1. */
 const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([

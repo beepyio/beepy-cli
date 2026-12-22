@@ -132,17 +132,19 @@ Examples:
   mcp: {
     options: {
       noBrowser: "Do not open the browser for the consent; print the address only",
-      disconnect: "Remove this profile's MCP connection from this computer, then stop",
+      disconnect: "End this profile's MCP connection and remove it from this computer, then stop",
     },
     disconnect: {
       done: (profile: string, host: string) =>
         `Disconnected beepy mcp (profile ${profile}, ${host}): its sign-in is gone from this computer.`,
+      ended: (profile: string, host: string) =>
+        `Disconnected beepy mcp (profile ${profile}, ${host}): its access has ended, and its sign-in is gone from this computer.`,
+      listed:
+        "The web dashboard may still list the connection; you can remove it there. The next beepy mcp asks for a fresh consent.",
       nothing: (profile: string, host: string) =>
         `beepy mcp is not connected for profile ${profile} on ${host}; nothing to remove.`,
       revoke:
-        "The grant stays on your account until you revoke it in the web dashboard. The next beepy mcp asks for a fresh consent.",
-      stillConnected: (profile: string) =>
-        `beepy mcp is still connected for profile ${profile}; beepy mcp --disconnect --profile ${profile} removes it.`,
+        "Beepy could not be told, so the grant stays on your account until you revoke it in the web dashboard. The next beepy mcp asks for a fresh consent.",
     },
     serving: (host: string, profile: string) =>
       `beepy mcp: MCP server for ${host} on stdin and stdout (profile ${profile}).`,
@@ -156,6 +158,16 @@ Examples:
     /** No account came with the answer, only the workspace. */
     connectedTo: (workspace: string) =>
       `beepy mcp: connected to ${workspace}. The agent can use Beepy now.`,
+    /** A kept connection, at every start: whom the agent acts for. */
+    actsFor: (who: string) => `beepy mcp: the agent acts for ${who}.`,
+    actsForUnknown:
+      "beepy mcp: the server does not say for whom this connection acts. beepy mcp --disconnect removes it.",
+    profileChanged:
+      "This profile now belongs to another account or workspace than the connection. Run beepy mcp --disconnect for it first.",
+    profileChangedWho: (connection: string, profile: string) =>
+      `  Connection: ${connection}. Profile: ${profile}.`,
+    disconnected:
+      "The connection was removed from this computer (beepy mcp --disconnect or beepy logout).",
     ended: "beepy mcp: the connection was revoked or has expired; a fresh consent is needed.",
     failed: (text: string) => `beepy mcp: ${text}`,
     callFailed: (method: string, text: string) => `beepy mcp: ${method} failed: ${text}`,
@@ -178,13 +190,13 @@ Examples:
 Examples:
   beepy mcp                      add this command as a stdio MCP server in your agent
   beepy mcp --profile work       a separate connection, kept for the profile named work
-  beepy mcp --disconnect         remove the kept connection from this computer
+  beepy mcp --disconnect         end the kept connection and remove it from this computer
 
 The first time an agent connects, your browser opens a consent page: approve
 the connection there (no key needed). The connection is kept on this computer
-(keychain) and reused; beepy mcp --disconnect removes it here, and the web
-dashboard revokes it. A tool that cannot open a browser uses an API key with
-beepy ask instead.
+(keychain) and reused; every start says for which account and workspace.
+beepy mcp --disconnect or beepy logout ends it, and so does the web dashboard.
+A tool that cannot open a browser uses an API key with beepy ask instead.
 `,
     page: {
       doneTitle: "Connected to Beepy",
@@ -282,6 +294,12 @@ Examples:
     removedOnly: (key: string, where: string) => `The key ${key} is removed from ${where}.`,
     stillWorks:
       "beepy login did not make this key, so it still works; revoke it in the web dashboard if you no longer need it.",
+    mcpEnded: (profile: string) =>
+      `The beepy mcp connection of profile ${profile} has ended too: agents that use it can no longer act for you.`,
+    mcpRemoved: (profile: string) =>
+      `The beepy mcp connection of profile ${profile} is gone from this computer, but Beepy could not be told: revoke it in the web dashboard.`,
+    mcpLeft: (profile: string) =>
+      `beepy mcp is still connected for profile ${profile} on another server; beepy mcp --disconnect --profile ${profile} ends that.`,
     envStill: "BEEPY_API_KEY is still set; commands keep using it.",
     all: "Sign out of every profile of this API address",
     profileGone: (name: string) => `Profile ${name} is removed.`,
@@ -682,6 +700,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     api_url_invalid: "BEEPY_API_URL is not a usable address.",
     api_url_insecure: "BEEPY_API_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
     key_invalid_format: "That does not look like a Beepy API key (bpy_…).",
+    env_key_invalid: "The value of BEEPY_API_KEY is not a Beepy API key (bpy_…).",
+    env_key_invalid_hint:
+      "Look for a line break, a space or a second value in it. It was not sent.",
     key_stdin_required: "Pipe the key in: beepy login --with-key < key.txt",
     login_needs_browser: "beepy login needs a browser on this computer.",
     login_needs_browser_hint: "In CI, create a key in the web dashboard and set BEEPY_API_KEY.",
@@ -747,6 +768,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     config_too_new: "The beepy settings on this computer were made by a newer beepy; update it.",
     config_dir_unsafe: (dir: string) =>
       `Other users of this computer can change the beepy settings folder ${dir}. Use a folder only you can write (BEEPY_CONFIG_DIR).`,
+    config_dir_group_writable: (dir: string) =>
+      `The group of ${dir} may write there, so others could change the beepy settings (BEEPY_CONFIG_DIR). Run chmod g-w on that folder, or name another one.`,
     profile_name_invalid: (name: string) =>
       `A profile name takes a-z 0-9 _ - (up to 32), not "${name}".`,
     profile_not_found: (what: string) => `No profile named ${what}.`,

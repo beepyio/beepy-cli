@@ -9,6 +9,9 @@ export const DEFAULT_BASE_URL = "https://api.beepy.io";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
+/** What a key is made of: visible ASCII without spaces. Anything else would make `fetch` refuse the header, and quote it. */
+const KEY_CHARACTERS = /^[\x21-\x7e]+$/;
+
 /**
  * The API address without a trailing slash. It must use https (plain http only for 127.0.0.1, ::1 or localhost, as
  * the key would travel in clear) and hold no user name, password, query or fragment; anything else throws a
@@ -32,7 +35,10 @@ export function checkedBaseUrl(raw: string = DEFAULT_BASE_URL): string {
 }
 
 export interface BeepyClientOptions {
-  /** An API key (`bpy_live_…` or `bpy_test_…`). Sent as a Bearer token, never in a URL. */
+  /**
+   * An API key (`bpy_live_…` or `bpy_test_…`). Sent as a Bearer token, never in a URL. One with a space, a line break or
+   * another character a key never has throws a `TypeError` that does not quote it.
+   */
   readonly apiKey: string;
   /**
    * API address; {@link DEFAULT_BASE_URL} when left out. https only (http for 127.0.0.1, ::1 or localhost); see
@@ -53,6 +59,12 @@ export function createBeepyClient(options: BeepyClientOptions): BeepyClient {
   const apiKey = options.apiKey.trim();
   if (apiKey === "") {
     throw new TypeError("apiKey must not be empty");
+  }
+  if (!KEY_CHARACTERS.test(apiKey)) {
+    // Never quote the key: this text ends in logs.
+    throw new TypeError(
+      "apiKey holds a space, a line break or another character a Beepy API key never has",
+    );
   }
   const sdkToken = `beepy-sdk-ts/${SDK_VERSION}`;
   const clientOptions: ClientOptions = {

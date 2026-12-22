@@ -3,7 +3,7 @@
 import { networkReason, toApiError, USER_AGENT } from "./api.js";
 import { checkedUrl } from "./api-url.js";
 import { NetworkError, SignInError } from "./errors.js";
-import type { McpTokens } from "./mcp-store.js";
+import type { McpHolder, McpTokens } from "./mcp-store.js";
 import type { Runtime } from "./runtime.js";
 import { createPkce, newState, postOAuthForm, type Pkce } from "./sign-in.js";
 
@@ -19,6 +19,7 @@ export interface McpAuthServer {
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly registrationEndpoint: string | null;
+  readonly revocationEndpoint: string | null;
 }
 
 /** Discovery could not tell where to sign in; `reason` is safe to show (no secret in it). */
@@ -76,6 +77,15 @@ function address(value: unknown, what: string): string {
   }
 }
 
+/** An address the connection works without: a missing or unusable one is left out, never a reason to stop. */
+function optionalAddress(value: unknown): string | null {
+  try {
+    return address(value, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Two resource addresses name the same thing: equal once parsed, a trailing slash aside. */
 function sameResource(a: string, b: string): boolean {
   const norm = (value: string) => {
@@ -115,6 +125,7 @@ export async function discover(rt: Runtime, mcpUrl: string): Promise<McpAuthServ
     tokenEndpoint: address(meta.token_endpoint, "token endpoint"),
     registrationEndpoint:
       registration === undefined ? null : address(registration, "registration endpoint"),
+    revocationEndpoint: optionalAddress(meta.revocation_endpoint),
   };
 }
 
@@ -220,15 +231,10 @@ function tokensFrom(rt: Runtime, body: unknown): McpTokens {
   };
 }
 
-/**
- * Who approved the consent and for which workspace, as the token answer names them, so the person can see the connection
- * is theirs. Shown once, never stored. The texts come from the server: whoever prints them cleans them first.
- */
-export interface McpHolder {
-  /** null for a deleted account, or a server that does not say. */
-  readonly email: string | null;
-  readonly name: string | null;
-  readonly workspace: string | null;
+/** A token answer: the pair, and whom it acts for when the server says. */
+export interface McpGrant {
+  readonly tokens: McpTokens;
+  readonly holder: McpHolder | null;
 }
 
 const text = (value: unknown): string | null =>
@@ -240,8 +246,10 @@ function holderFrom(body: unknown): McpHolder | null {
   const account = isObject(body.account) ? body.account : {};
   const workspace = isObject(body.workspace) ? body.workspace : {};
   const holder = {
+    account_id: text(account.id),
     email: text(account.email),
     name: text(account.name),
+    workspace_id: text(workspace.id),
     workspace: text(workspace.name),
   };
   return holder.email === null && holder.name === null && holder.workspace === null ? null : holder;
@@ -261,7 +269,7 @@ export async function exchangeMcpCode(
     readonly redirectUri: string;
     readonly verifier: string;
   },
-): Promise<{ readonly tokens: McpTokens; readonly holder: McpHolder | null }> {
+): Promise<McpGrant> {
   const form = new URLSearchParams({
     grant_type: "authorization_code",
     client_id: p.clientId,
@@ -283,14 +291,49 @@ export async function refreshMcpTokens(
     readonly clientId: string;
     readonly refreshToken: string;
   },
-): Promise<McpTokens> {
+): Promise<McpGrant> {
   const form = new URLSearchParams({
     grant_type: "refresh_token",
     client_id: p.clientId,
     refresh_token: p.refreshToken,
     resource: p.resource,
   });
-  return tokensFrom(rt, await postOAuthForm(rt, p.tokenEndpoint, form));
+  const body = await postOAuthForm(rt, p.tokenEndpoint, form);
+  return { tokens: tokensFrom(rt, body), holder: holderFrom(body) };
+}
+
+/**
+ * Ends the connection on the server (RFC 7009): the refresh token goes, and with it every token of this connection.
+ * Throws when the server could not be reached or did not take it.
+ */
+export async function revokeMcpTokens(
+  rt: Runtime,
+  p: { readonly endpoint: string; readonly clientId: string; readonly refreshToken: string },
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await rt.fetch(
+      new Request(p.endpoint, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": USER_AGENT,
+        },
+        body: new URLSearchParams({
+          token: p.refreshToken,
+          token_type_hint: "refresh_token",
+          client_id: p.clientId,
+        }).toString(),
+        signal: AbortSignal.timeout(15_000),
+      }),
+    );
+  } catch (error) {
+    throw new NetworkError(new URL(p.endpoint).origin, networkReason(error));
+  }
+  await response.body?.cancel();
+  if (!response.ok) throw toApiError(response, null);
 }
 
 /** The token is near its end (or past it) and is refreshed before use. */

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs the beepy command line tool (macOS and Linux) from its GitHub release, after checking the SHA-256 of the download.
+# Installs the beepy command line tool (macOS and Linux) from its GitHub release, after checking the SHA-256 of the download
+# and, when the GitHub CLI (gh) is here and signed in, that this repository's own release run built it.
 #
 #   curl -fsSL https://beepy.io/install.sh | sh
 #   curl -fsSL https://beepy.io/install.sh | BEEPY_VERSION=1.2.3 sh
@@ -12,7 +13,8 @@
 # Windows: use npm (npm install -g @beepyio/cli). Source and releases: https://github.com/beepyio/beepy-cli
 set -eu
 
-REPO="https://github.com/beepyio/beepy-cli"
+REPO_NAME="beepyio/beepy-cli"
+REPO="https://github.com/$REPO_NAME"
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -48,12 +50,39 @@ is_musl() {
   ldd --version 2>&1 | grep -qi musl
 }
 
+# The version becomes a part of the download address, so nothing but a version may be in it (no "/" or "..").
+check_version() {
+  case "$version" in
+    latest) return ;;
+    *[!0-9A-Za-z.-]*) ;;
+    *) if printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then return; fi ;;
+  esac
+  fail "BEEPY_VERSION must be a release version such as 1.2.3, or latest"
+}
+
+# wget's own --https-only counts for recursive downloads only, so redirects are followed here: https ones, at most 5.
+wget_https() { # url file
+  next="$1"
+  hops=0
+  while [ "$hops" -le 5 ]; do
+    case "$next" in
+      https://*) ;;
+      *) fail "the download was sent to an address that is not https. Nothing was installed." ;;
+    esac
+    if answer="$(wget -S --max-redirect=0 --tries=3 -O "$2" "$next" 2>&1)"; then return 0; fi
+    next="$(printf '%s\n' "$answer" | tr -d '\r' | awk 'tolower($1) == "location:" { to = $2 } END { print to }')"
+    [ -n "$next" ] || return 1
+    hops=$((hops + 1))
+  done
+  return 1
+}
+
 download() { # url file
   if command -v curl >/dev/null 2>&1; then
     curl --proto "$PROTO" --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     [ "$PROTO" = "=https" ] || fail "file:// downloads need curl"
-    wget -q --https-only --tries=3 -O "$2" "$1"
+    wget_https "$1" "$2"
   else
     fail "curl or wget is needed to download beepy"
   fi
@@ -68,6 +97,19 @@ sha256_of() { # file
     openssl dgst -sha256 "$1" | awk '{print $NF}'
   else
     fail "sha256sum, shasum or openssl is needed to check the download"
+  fi
+}
+
+# SHA256SUMS comes from the same place as the program. The build provenance does not: GitHub signs it for the release run.
+check_provenance() { # file
+  [ "$PROTO" = "=https" ] || return 0
+  if command -v gh >/dev/null 2>&1 && gh attestation verify --help >/dev/null 2>&1 &&
+    gh auth status --hostname github.com >/dev/null 2>&1; then
+    gh attestation verify "$1" --repo "$REPO_NAME" >/dev/null 2>&1 ||
+      fail "GitHub does not confirm that $REPO_NAME built $archive. Nothing was installed. Try again; if it repeats, report it: $REPO/security"
+    say "Build provenance checked: $REPO_NAME"
+  else
+    say "Build provenance not checked: that needs the GitHub CLI, signed in (gh auth login)."
   fi
 }
 
@@ -87,6 +129,7 @@ path_hint() {
 main() {
   version="${BEEPY_VERSION:-latest}"
   version="${version#v}"
+  check_version
   INSTALL_DIR="${BEEPY_INSTALL_DIR:-$HOME/.local/bin}"
   detect_target
 
@@ -119,6 +162,7 @@ main() {
     fail "SHA-256 mismatch for $archive (expected $expected, got $actual). Nothing was installed. Try again; if it repeats, report it: $REPO/security"
   fi
   say "SHA-256 checked: $actual"
+  check_provenance "$tmp/$archive"
 
   tar -xzf "$tmp/$archive" -C "$tmp" beepy || fail "could not unpack $archive"
   mkdir -p "$INSTALL_DIR" || fail "could not create $INSTALL_DIR; set BEEPY_INSTALL_DIR to a folder you can write"

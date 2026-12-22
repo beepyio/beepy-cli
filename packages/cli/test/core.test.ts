@@ -1,4 +1,4 @@
-import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
@@ -88,9 +88,12 @@ describe("key store", () => {
 
   const posix = process.platform !== "win32";
   it.skipIf(!posix)(
-    "makes an existing config folder 0700 and a readable key file 0600 before using them",
+    "makes its own default folder 0700 and a readable key file 0600 before using them",
     async () => {
-      const { rt, dir } = fakeRuntime({ platform: "linux" });
+      const { rt: base, dir: home } = fakeRuntime({ platform: "linux" });
+      const rt = { ...base, env: { XDG_CONFIG_HOME: home } };
+      const dir = join(home, "beepy");
+      mkdirSync(dir);
       chmodSync(dir, 0o775);
       await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false });
       expect(statSync(dir).mode & 0o777).toBe(0o700);
@@ -99,6 +102,36 @@ describe("key store", () => {
       chmodSync(keyFile, 0o644);
       expect((await resolveKey(rt, URL_))?.key).toBe(LIVE_KEY);
       expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    },
+  );
+
+  it.skipIf(!posix)(
+    "never changes the folder BEEPY_CONFIG_DIR names: readable by others is used, writable by its group is refused",
+    async () => {
+      const { rt, dir } = fakeRuntime({ platform: "linux" });
+      const mode = () => statSync(dir).mode & 0o777;
+      for (const open of [0o755, 0o750, 0o700]) {
+        chmodSync(dir, open);
+        await storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false });
+        expect((await resolveKey(rt, URL_))?.key).toBe(LIVE_KEY);
+        expect(mode()).toBe(open);
+        for (const file of ["config.json", "credentials.json"])
+          expect(statSync(join(dir, file)).mode & 0o777).toBe(0o600);
+      }
+      for (const shared of [0o775, 0o770, 0o720]) {
+        chmodSync(dir, shared);
+        await expect(resolveKey(rt, URL_)).rejects.toMatchObject({
+          code: "config_dir_group_writable",
+        });
+        await expect(
+          storeKey(rt, URL_, LIVE_KEY, { key_id: "k1", made_by_login: false }),
+        ).rejects.toMatchObject({ code: "config_dir_group_writable" });
+        expect(mode()).toBe(shared);
+      }
+      const io = recordingIo();
+      expect(await run(["whoami"], io, rt)).toBe(1);
+      expect(io.stderr()).toContain(`The group of ${dir} may write there`);
+      expect(io.stderr()).toContain("chmod g-w");
     },
   );
 
@@ -187,6 +220,60 @@ describe("key store", () => {
       profileCount: 1,
     });
     expect((await resolveKey(rt, URL_))?.source).toBe("credential_manager");
+  });
+
+  it("refuses a BEEPY_API_KEY that is not a Beepy key, without showing it or sending it", async () => {
+    const secret = "bpy_live_FAKEFAKEFAKEFAKE1234";
+    for (const value of [
+      `${secret}\nsecond-line`,
+      `${secret}\u001b[2J`,
+      `${secret} ${secret}`,
+      `x${secret}`,
+      "FAKEFAKE-another-service",
+    ]) {
+      const { rt, requests } = fakeRuntime({ env: { BEEPY_API_KEY: value } });
+      await expect(resolveKey(rt, URL_)).rejects.toMatchObject({ code: "env_key_invalid" });
+      for (const args of [
+        ["whoami"],
+        ["whoami", "--json"],
+        ["channels"],
+        ["status"],
+        ["send", "Title", "--dry-run"],
+        ["send", "Title"],
+        ["run", "--", "true"],
+      ]) {
+        const io = { ...recordingIo(), columns: 400 };
+        await run(args, io, rt);
+        expect(io.stdout() + io.stderr(), args.join(" ")).not.toMatch(/FAKEFAKE|second-line/);
+      }
+      expect(requests).toEqual([]);
+    }
+  });
+
+  it("says what is wrong with BEEPY_API_KEY, as text and as JSON", async () => {
+    const { rt } = fakeRuntime({ env: { BEEPY_API_KEY: "bpy_live_FAKEFAKE1234\nsecond" } });
+    const io = recordingIo();
+    expect(await run(["whoami"], io, rt)).toBe(1);
+    expect(io.stderr()).toBe(
+      "✗ The value of BEEPY_API_KEY is not a Beepy API key (bpy_…).\n" +
+        "  Look for a line break, a space or a second value in it. It was not sent.\n",
+    );
+    const json = recordingIo();
+    expect(await run(["whoami", "--json"], json, rt)).toBe(1);
+    expect(json.stdout() + json.stderr()).toContain('"env_key_invalid"');
+  });
+
+  it("prints no control character an error text brings along", async () => {
+    const fetch = () => Promise.reject(new Error("gateway \u001b]0;x\u0007says\u202e no"));
+    for (const args of [["whoami"], ["status"], ["run", "--", "true"]]) {
+      const { rt } = fakeRuntime({ env: { BEEPY_API_KEY: LIVE_KEY } });
+      const io = { ...recordingIo(), columns: 400 };
+      await run(args, io, { ...rt, fetch });
+      const text = io.stdout() + io.stderr();
+      // `beepy run` cuts its warning to the line; the start of the text is enough.
+      expect(text, args.join(" ")).toContain("gateway ]0;x");
+      for (const bad of ["\u001b", "\u0007", "\u202e"]) expect(text).not.toContain(bad);
+    }
   });
 
   it("stops a program that runs past the time it was given", async () => {

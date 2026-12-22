@@ -29,6 +29,9 @@ export interface Identity {
   readonly workspace_name: string | null;
 }
 
+/** The two ids that tell one identity from another. */
+export type IdentityIds = Pick<Identity, "account_id" | "workspace_id">;
+
 export interface ChannelRef {
   readonly id: string;
   readonly name: string;
@@ -70,10 +73,16 @@ const CONFIG_VERSION = 2;
 const SERVICE = "beepy-cli";
 const LABEL = "Beepy CLI";
 
+/** The folder the person named in `BEEPY_CONFIG_DIR`, or null: then it is Beepy's own default folder. */
+function namedDir(rt: Runtime): string | null {
+  const named = rt.env.BEEPY_CONFIG_DIR?.trim() ?? "";
+  return named === "" ? null : named;
+}
+
 /** `BEEPY_CONFIG_DIR`, else `%APPDATA%\beepy` on Windows, else `$XDG_CONFIG_HOME/beepy` or `~/.config/beepy`. */
 export function configDir(rt: Runtime): string {
-  const own = rt.env.BEEPY_CONFIG_DIR?.trim();
-  if (own !== undefined && own !== "") return own;
+  const named = namedDir(rt);
+  if (named !== null) return named;
   if (rt.platform === "win32") {
     return join(rt.env.APPDATA ?? join(rt.homedir, "AppData", "Roaming"), "beepy");
   }
@@ -104,9 +113,12 @@ function ownUid(rt: Runtime): number | null {
 /**
  * The config folder is the person's own (POSIX). One that every user may write (a shared folder such as `/tmp` set as
  * `BEEPY_CONFIG_DIR`), or one of another user that a group may write, is refused, never changed: whoever can write
- * there can swap the settings or the stored key, and the folder is probably shared on purpose. One this user owns is
- * made 0700 (also when its group may write, as `umask 002` leaves it), so `mkdir`'s mode holds for a folder that was
- * already there. A missing folder passes.
+ * there can swap the settings or the stored key, and the folder is probably shared on purpose.
+ *
+ * Beepy's own default folder is made 0700 (also when its group may write, as `umask 002` leaves it), so `mkdir`'s mode
+ * holds for a folder that was already there. A folder named in `BEEPY_CONFIG_DIR` may be a project, a home folder or a
+ * shared volume, so its mode is never touched: others may read it (every file in it is 0600), and one its group may
+ * write is refused with what to do. A missing folder passes.
  */
 export async function checkConfigDir(rt: Runtime): Promise<void> {
   const uid = ownUid(rt);
@@ -122,7 +134,12 @@ export async function checkConfigDir(rt: Runtime): Promise<void> {
   const worldWritable = (info.mode & 0o002) !== 0;
   const othersGroupWritable = info.uid !== uid && (info.mode & 0o020) !== 0;
   if (worldWritable || othersGroupWritable) throw new CliError("config_dir_unsafe", dir);
-  if ((info.mode & 0o077) !== 0 && info.uid === uid) await chmod(dir, 0o700);
+  if (info.uid !== uid) return;
+  if (namedDir(rt) === null) {
+    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
+  } else if ((info.mode & 0o020) !== 0) {
+    throw new CliError("config_dir_group_writable", dir);
+  }
 }
 
 /**

@@ -55,7 +55,8 @@ The install script:
 
 - puts the `beepy` program in `~/.local/bin`, without `sudo`;
 - checks the program's SHA-256 against the release's `SHA256SUMS` before installing it;
-- takes `BEEPY_VERSION=1.2.3` to pick a version and `BEEPY_INSTALL_DIR` to pick another folder.
+- also checks its [build provenance](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) when the GitHub CLI (`gh`) is there and signed in, and installs nothing when GitHub does not confirm it. Without `gh` it says that this check was left out;
+- takes `BEEPY_VERSION=1.2.3` to pick a version (anything that is not a version is refused) and `BEEPY_INSTALL_DIR` to pick another folder.
 
 To read the script first: download it, read it, then run it.
 
@@ -88,7 +89,7 @@ When the macOS Keychain does not take the key within 10 seconds (it is locked, o
 
 On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
-`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use.
+`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use. The `beepy mcp` connection of a profile you sign out of ends with it, on the server and on this computer (with `--all`: every connection).
 
 `beepy login` needs a browser on this computer. It fails in CI (when `CI` is set).
 
@@ -99,7 +100,7 @@ For servers, CI and AI agents:
 - set `BEEPY_API_KEY`, or
 - store the key once: `beepy login --with-key < key.txt` (the key is read from stdin, never from an argument).
 
-`BEEPY_API_KEY` always wins over a stored key and over every profile. `beepy logout` removes a key stored with `--with-key` from this computer but does not revoke it; revoke it in the web dashboard.
+`BEEPY_API_KEY` always wins over a stored key and over every profile. `beepy logout` removes a key stored with `--with-key` from this computer but does not revoke it; revoke it in the web dashboard. A `BEEPY_API_KEY` that is not a Beepy API key (a line break in it, two values, another service's secret) is refused before anything is sent, and is never shown.
 
 The CLI never prints a key in full, only its prefix and last four characters.
 
@@ -295,9 +296,10 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 { "mcpServers": { "beepy": { "command": "beepy", "args": ["mcp"] } } }
 ```
 
-- **Consent, no key.** The first time the agent connects, `beepy mcp` opens your browser on Beepy's consent page (OAuth with PKCE, like `beepy login`). The page names the agent (for example `claude-code (beepy mcp)`); approve the connection there. `--no-browser` prints the address on stderr instead of opening it. Then `beepy mcp` says on stderr who approved it, for which workspace: `connected as <e-mail> · <workspace>`. If that is not you, run `beepy mcp --disconnect` and revoke the connection in the web dashboard.
+- **Consent, no key.** The first time the agent connects, `beepy mcp` opens your browser on Beepy's consent page (OAuth with PKCE, like `beepy login`). The page names the agent (for example `claude-code (beepy mcp)`); approve the connection there. `--no-browser` prints the address on stderr instead of opening it. Then `beepy mcp` says on stderr who approved it, for which workspace: `connected as <e-mail> · <workspace>`. If that is not you, run `beepy mcp --disconnect`.
 - **Kept and reused.** The connection's tokens are kept in the OS keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows; an owner-only file when there is none) and refreshed on their own. Later runs need no browser.
-- **Disconnect.** `beepy mcp --disconnect` removes the kept connection (its tokens and record) from this computer for the profile, then stops; `--json` prints `{"status":"disconnected"|"not_connected","profile","mcp_host"}`. The grant stays on your account until you revoke it in the web dashboard. `beepy logout` names a connection left for the profile it signed out.
+- **For whom the agent acts.** Every start says it on stderr: `beepy mcp: the agent acts for <e-mail> · <workspace>`. If the profile was signed in to another account or workspace since you approved the connection, `beepy mcp` refuses every call until you run `beepy mcp --disconnect`; the next start then asks for a fresh consent.
+- **Disconnect.** `beepy mcp --disconnect` ends the profile's connection on the server, removes its tokens and record from this computer, then stops; `--json` prints `{"status":"disconnected"|"not_connected","profile","mcp_host","revoked"}`. `revoked` is `false` when the server could not be told: the connection is gone from this computer, and you end it in the web dashboard. `beepy logout` and `beepy profiles remove` do the same for the profile they sign out (`mcp_connections` in their `--json`). A `beepy mcp` that is still running stops acting for you.
 - **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
 - **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
 - **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
@@ -377,21 +379,21 @@ A dry run cannot check what only the server knows: which channels the key reache
 
 ## Environment
 
-| Variable                | Use                                                                                                                                                                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BEEPY_API_KEY`         | API key to use; wins over a stored key and every profile                                                                                                                                                                         |
-| `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                                                                                                                                 |
-| `BEEPY_CHANNEL`         | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins                                                                                                                                                               |
-| `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                                                                                                                                 |
-| `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                                                                                                                                 |
-| `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows). On macOS and Linux beepy keeps it at mode 700 and refuses a folder other users can write (such as `/tmp`) |
-| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                                                                                                                            |
-| `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                                                                                                                            |
-| `BEEPY_DEBUG`           | `1`: same as `--debug`                                                                                                                                                                                                           |
-| `HTTPS_PROXY`           | A proxy for API calls, with `HTTP_PROXY` and `NO_PROXY` ([Proxy](#proxy))                                                                                                                                                        |
-| `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                                                                                                                           |
-| `FORCE_COLOR`           | Color even when the output is not a terminal                                                                                                                                                                                     |
-| `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                                                                                                                           |
+| Variable                | Use                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BEEPY_API_KEY`         | API key to use; wins over a stored key and every profile                                                                                                                                                                                                                                                             |
+| `BEEPY_PROFILE`         | Profile to use; `--profile` wins                                                                                                                                                                                                                                                                                     |
+| `BEEPY_CHANNEL`         | Channel (name or ID) for `send`, `ask` and `run`; `--channel` wins                                                                                                                                                                                                                                                   |
+| `BEEPY_API_URL`         | Another API address (`https://` only; `http://` for `localhost`)                                                                                                                                                                                                                                                     |
+| `BEEPY_MCP_URL`         | Another MCP address for `beepy mcp` (`https://` only; `http://` for `localhost`)                                                                                                                                                                                                                                     |
+| `BEEPY_CONFIG_DIR`      | Folder for the CLI's own files (default `~/.config/beepy`, or `$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows). On macOS and Linux beepy keeps its default folder at mode 700. It never changes the mode of a folder you name here, and refuses one that your group or other users can write (such as `/tmp`) |
+| `BEEPY_THEME`           | `dark` or `light`: your terminal's background, when colors read badly                                                                                                                                                                                                                                                |
+| `BEEPY_NO_UPDATE_CHECK` | `1` turns off the daily version check                                                                                                                                                                                                                                                                                |
+| `BEEPY_DEBUG`           | `1`: same as `--debug`                                                                                                                                                                                                                                                                                               |
+| `HTTPS_PROXY`           | A proxy for API calls, with `HTTP_PROXY` and `NO_PROXY` ([Proxy](#proxy))                                                                                                                                                                                                                                            |
+| `NO_COLOR`              | No color at all ([no-color.org](https://no-color.org))                                                                                                                                                                                                                                                               |
+| `FORCE_COLOR`           | Color even when the output is not a terminal                                                                                                                                                                                                                                                                         |
+| `CI`                    | Set by CI systems: no browser sign-in or consent, no moving progress, no version check                                                                                                                                                                                                                               |
 
 ## Colors
 
@@ -434,11 +436,11 @@ At most once a day, in an interactive terminal, the CLI says when a newer versio
 
 ## Uninstall
 
-1. `beepy logout --all` revokes the keys `beepy login` made and removes them. Do this first: removing the program leaves the keys working.
+1. `beepy logout --all` revokes the keys `beepy login` made, ends the `beepy mcp` connections and removes both. Do this first: removing the program leaves them working.
 2. Remove the program: `npm uninstall -g @beepyio/cli`, `brew uninstall beepy`, or delete the `beepy` file the install script put in `~/.local/bin` (or `BEEPY_INSTALL_DIR`).
 3. What stays behind, to remove by hand if you want:
    - the settings folder: `~/.config/beepy` (`$XDG_CONFIG_HOME/beepy`; `%APPDATA%\beepy` on Windows; or `BEEPY_CONFIG_DIR`);
-   - entries named `beepy-cli` in the OS keychain (macOS Keychain, Secret Service, Windows Credential Manager); `beepy mcp --disconnect` removes a `beepy mcp` connection (revoke its grant in the web dashboard);
+   - entries named `beepy-cli` in the OS keychain (macOS Keychain, Secret Service, Windows Credential Manager);
    - the files `beepy agent setup` wrote: `beepy agent remove` takes them out (run it per project folder, and with `--scope user`).
 
 ## Privacy
