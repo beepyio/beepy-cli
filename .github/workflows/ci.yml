@@ -67,6 +67,9 @@ jobs:
         # manual runs then, and on every run once the repository is public.
         os: ${{ fromJSON((github.event.repository.private && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         node: [22, 24]
+        # One macOS job: GitHub's macOS machines are few, and a job that gets none fails the run although nothing is wrong.
+        exclude:
+          - { os: macos-latest, node: 22 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
