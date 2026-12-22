@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/beepyio/beepy-cli/compare/v0.1.1...v0.1.2) (2026-12-22)
+
+
+### Bug fixes
+
+* **cli:** keep the key out of errors, say for whom beepy mcp acts and end it on the server ([615c63a](https://github.com/beepyio/beepy-cli/commit/615c63a0cd5929f0bb3d367635440ba1475ad18a))
+* **cli:** name the right plan limits in the agent skill and the reference ([eb3fbab](https://github.com/beepyio/beepy-cli/commit/eb3fbab3986f8c796459fee2708eb6f8f9faac3b))
+
 ## [0.1.1](https://github.com/beepyio/beepy-cli/compare/v0.1.0...v0.1.1) (2026-12-20)
 
 
