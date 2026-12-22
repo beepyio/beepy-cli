@@ -70,7 +70,10 @@ export interface Runtime {
   openUrl(url: string): Promise<boolean>;
   /** Reads stdin to its end; with `maxBytes`, stops and fails with `input_too_large` past that size. */
   readStdin(maxBytes?: number): Promise<string>;
-  /** stdin line by line as it comes (`beepy mcp`); ends when stdin closes. */
+  /**
+   * stdin line by line as it comes (`beepy mcp`); ends when stdin closes. stdin is left unread until the first line is
+   * asked for, so a caller may do other work first: what was sent meanwhile waits there.
+   */
   stdinLines(): AsyncIterable<string>;
   now(): number;
   /** Resolves after `ms`, or at once when `signal` aborts (its timer is cleared, so it never keeps the process alive). */
@@ -163,6 +166,14 @@ async function readStdin(maxBytes = Number.POSITIVE_INFINITY): Promise<string> {
     chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * A readline interface reads stdin from the moment it is made and drops the lines nobody listens for yet. A generator's
+ * body runs at the first `next()`, so the interface is made only when its lines are taken.
+ */
+async function* stdinLines(): AsyncGenerator<string, void, undefined> {
+  yield* createInterface({ input: process.stdin, crlfDelay: Infinity });
 }
 
 /** A pipe, a file or a socket on fd 0; never a terminal or `/dev/null` (`NUL`), so a script without input never waits. */
@@ -477,7 +488,7 @@ export function processRuntime(): Runtime {
     exec,
     openUrl,
     readStdin,
-    stdinLines: () => createInterface({ input: process.stdin, crlfDelay: Infinity }),
+    stdinLines,
     now: () => Date.now(),
     sleep,
     onInterrupt: (handler) => {

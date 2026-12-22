@@ -499,6 +499,24 @@ describe("beepy mcp: for whom the agent acts", () => {
     expect(refreshes(state)).toBe(0);
   });
 
+  it("says it before the first message is posted", async () => {
+    const m = machine(newState());
+    await serve(m.rt, [initialize]);
+    const io = recordingIo();
+    const saidAtPost: string[] = [];
+    const rt: Runtime = {
+      ...m.rt,
+      stdinLines: () => linesOf([initialize, toolsList]),
+      fetch: (request) => {
+        saidAtPost.push(io.stderr());
+        return m.rt.fetch(request);
+      },
+    };
+    expect(await run(["mcp"], io, rt)).toBe(0);
+    expect(saidAtPost).toHaveLength(2);
+    expect(saidAtPost[0]).toContain("beepy mcp: the agent acts for dana@acme.test · Acme.");
+  });
+
   it("refuses every call once the profile belongs to another account, and says who is who on stderr only", async () => {
     const state = newState({ holder: approvedBy("dana", "w1") });
     const m = machine(state);
