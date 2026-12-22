@@ -190,7 +190,7 @@ beepy send "Build failed" --body @build.log --body-type log
 | `--event <label>`         | A free label for the kind of event, such as `deploy.finished`                                                    |
 | `--collapse-key <key>`    | Update the open post with this key instead of sending a new one                                                  |
 | `--expires-in <duration>` | How long the push may still be delivered: `90s`, `30m`, `4h`, `7d`                                               |
-| `--body <source>`         | Data shown in the post's viewer: `-` for stdin, `@file`, or the value itself (up to 256 KB)                      |
+| `--body <source>`         | Data shown in the post's viewer: `-` for stdin, `@file`, or the value itself (by plan, at most 256 KB)           |
 | `--body-type <type>`      | How the viewer shows the body: `text`, `json`, `xml`, `form`, `log`. Default: `json` when it parses, else `text` |
 | `--idempotency-key <key>` | Your own key, so a repeated run does not send twice (kept 24 hours)                                              |
 | `--dry-run`               | See [Dry run](#dry-run)                                                                                          |
@@ -234,7 +234,7 @@ An ask takes exactly one of these:
 - **With `--wait`:** the CLI waits for the answer, 10 minutes by default. Set another time with `--wait=30m` (1 second to 7 days). Write the value with `=`, or put `--wait` after the question.
 - In a terminal the CLI shows the time left. In CI it prints one line at the start and one line a minute, so a quiet job is not stopped for silence.
 - Ctrl-C stops waiting (exit code 130). The ask stays open in Beepy.
-- `--wait` is how long the CLI waits. `--expires-in` is how long the ask stays open in Beepy (1 minute to 7 days, default 1 hour). When the wait ends first, the ask stays open (exit code 4).
+- `--wait` is how long the CLI waits. `--expires-in` is how long the ask stays open in Beepy (from 1 minute up to your plan's limit, at most 7 days; default 1 hour). When the wait ends first, the ask stays open (exit code 4).
 
 ### Reading the answer
 

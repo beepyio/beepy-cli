@@ -129,7 +129,8 @@ const LINES: readonly string[] = [
   "- E-mail channel address: <name>-<token>@beepy.app (the name part is a readable hint from the address name; only the token counts)",
   "- Largest request to a channel address: Raw webhook 256 KB, webhook preset 512 KB, form 32 KB and 50 fields (no files), e-mail 1 MB; anything larger gets 413",
   "- Requests per channel address: 120 a minute per address; above it 429 with Retry-After, and nothing is kept",
-  "- Channel types and plans: Free: API, webhook, form and Connect channels, each for Only me. E-mail and AI agent channels, Team and Chosen people recipients are on paid plans",
+  "- Channel types and plans: Free: API, webhook and Connect channels. Form and AI agent channels are on paid plans. E-mail channels are on Team and Business only",
+  "- Team and Chosen people recipients: Team and Business",
   "",
   "A JSON body's `title`, `text` and `priority` fields make the post; a text body's first line is the title. The address is a secret: never write it into a file you commit.",
   "",
@@ -156,4 +157,4 @@ const LINES: readonly string[] = [
 export const SKILL_TEXT = LINES.join("\n");
 
 /** SHA-256 of {@link SKILL_TEXT}; a test checks it, so a hand edit is caught. */
-export const SKILL_SHA256 = "93172b88b2456722e59a71971e852d2e6e486bb5b82e407be0603e7467c62f2b";
+export const SKILL_SHA256 = "601af72714410d8265248c5c9d24ba1409858c0eb5e42d78e1af6ed5824b07aa";
