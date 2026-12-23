@@ -244,6 +244,8 @@ An ask takes exactly one of these:
 | `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                   |
 | any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
 
+Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it, or a reply that is not about this ask.
+
 All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the answer. With `--json`, stdout holds the ask as the API sent it last, answer included.
 
 ### Other options

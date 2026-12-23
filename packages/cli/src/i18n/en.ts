@@ -291,6 +291,10 @@ Examples:
     signedOut: "Signed out.",
     revokedAndRemoved: (key: string, where: string) =>
       `The key ${key} is revoked and removed from ${where}.`,
+    goneAndRemoved: (key: string, where: string) =>
+      `The key ${key} no longer worked; it is removed from ${where}.`,
+    notFound: (key: string, where: string) =>
+      `The key ${key} was missing from ${where}, so it could not be revoked; revoke it in the web dashboard.`,
     removedOnly: (key: string, where: string) => `The key ${key} is removed from ${where}.`,
     stillWorks:
       "beepy login did not make this key, so it still works; revoke it in the web dashboard if you no longer need it.",
@@ -334,6 +338,10 @@ Examples:
     renamed: (from: string, to: string) => `Renamed profile ${from} to ${to}.`,
     removedRevoked: (name: string, key: string, where: string) =>
       `Removed profile ${name}; its key ${key} was revoked and removed from ${where}.`,
+    removedGone: (name: string, key: string, where: string) =>
+      `Removed profile ${name}; its key ${key} no longer worked and was removed from ${where}.`,
+    removedNotFound: (name: string, key: string, where: string) =>
+      `Removed profile ${name}; its key ${key} was missing from ${where}, so it could not be revoked; revoke it in the web dashboard.`,
     removedOnly: (name: string, key: string, where: string) =>
       `Removed profile ${name}; its key ${key} was removed from ${where} (beepy login did not make it, so it still works).`,
     examples: `
@@ -534,6 +542,9 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
       by === null ? em("Answered") : `${em("Answered")} ${by}`,
     after: (after: string) => `after ${after}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
+    unknownStatus: (status: string) =>
+      `No answer: the ask ended with the status "${status}", which this version of beepy does not know.`,
+    unreadable: "The ask counts as answered, but it holds no answer beepy can read.",
     cancelledBy: {
       sender: "The ask was canceled by its sender.",
       member: "The ask was canceled by an Owner or Admin.",

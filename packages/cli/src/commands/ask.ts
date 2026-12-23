@@ -4,7 +4,13 @@ import { Option, type Command } from "commander";
 import type { Ask, AskCreate, AskQuestion, KeyInfo, Priority, Tone } from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";
 import { buildQuestion, checkKind, checkRef, testOutcome, waitSeconds } from "../core/ask-input.js";
-import { askExitCode, chosenOptions, waitForAnswer, type WaitResult } from "../core/ask-wait.js";
+import {
+  answerText,
+  askExitCode,
+  chosenOptions,
+  waitForAnswer,
+  type WaitResult,
+} from "../core/ask-wait.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
   checkChannel,
@@ -161,8 +167,8 @@ function answeredBy(ask: Ask): string | null {
   const answer = ask.answer;
   if (answer === null) return null;
   if (answer.source === "test") return t.byTest;
-  const person = answer.answered_by;
-  if (person === null) return null;
+  const person = answer.answered_by as typeof answer.answered_by | undefined;
+  if (person === null || person === undefined) return null;
   const name = clean(`${person.first_name} ${person.last_name}`.trim());
   return answer.answered_as === "stand_in" ? t.byStandIn(name) : t.byPerson(name);
 }
@@ -177,6 +183,9 @@ function chosenLabels(ask: Ask, question: AskQuestion): string[] {
   return chosenOptions(ask, question.key).map((key) => clean(labels.get(key) ?? key));
 }
 
+/** A field of the ask for a line; "?" when the server left it out, so the line that says what happened still comes. */
+const shown = (value: unknown): string => (typeof value === "string" ? clean(value) : "?");
+
 /** The one line that says how the wait ended. */
 function resultLine(
   rt: Runtime,
@@ -190,12 +199,13 @@ function resultLine(
     timeOfDay(ask.expires_at, rt.now(), {
       locale: messages.format.locale,
       timeZone: rt.env.TZ,
-    }) ?? clean(ask.expires_at);
+    }) ?? shown(ask.expires_at);
   const lead = (role: Role, symbol: SymbolName, text: string) =>
     `${s.paint(role, s.sym(symbol))} ${text}`;
   const em = (text: string) => s.bold(text);
   switch (result.end) {
     case "answered": {
+      if (o.exit === ExitCode.Failure) return lead("warning", "warn", t.unreadable);
       const by = answeredBy(ask);
       const after = s.paint(
         "subtle",
@@ -207,8 +217,12 @@ function resultLine(
           : lead("error", "err", `${t.denied(by, em)} ${after}`);
       }
       const labels = chosenLabels(ask, o.question);
-      const line = (shown: string) =>
-        lead("success", "ok", `${t.answered(by, em)} ${after}${shown === "" ? "" : `: ${shown}`}`);
+      const line = (chosen: string) =>
+        lead(
+          "success",
+          "ok",
+          `${t.answered(by, em)} ${after}${chosen === "" ? "" : `: ${chosen}`}`,
+        );
       return fitLine(line, labels.join(", "), out.width, s.sym("ell"));
     }
     case "expired":
@@ -219,14 +233,16 @@ function resultLine(
       return lead("warning", "warn", t.noAnswer(duration(o.waitS), until()));
     case "interrupted":
       return lead("warning", "warn", t.stopped(until()));
+    default:
+      return lead("warning", "warn", t.unknownStatus(shown(ask.status)));
   }
 }
 
 /** The answer alone on stdout: each chosen option key on its own line, then the text. */
 function printAnswer(out: Output, ask: Ask, question: AskQuestion): void {
   for (const key of chosenOptions(ask, question.key)) out.line(clean(key));
-  const text = ask.answer?.answers[question.key]?.text;
-  if (text !== undefined && text !== "") out.line(clean(text));
+  const text = answerText(ask, question.key);
+  if (text !== "") out.line(clean(text));
 }
 
 /** Waits with the Morse b and the time left on a terminal; elsewhere one line, then one line a minute. */
@@ -375,7 +391,7 @@ async function ask(
   // From here a 404 is about the ask itself, not the channel it went to.
   scope.hints = { insufficient_scope: messages.errors.hints.insufficient_scope };
   const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
-  const exit = askExitCode(result, confirm);
+  const exit = askExitCode(result, question.key, confirm);
   if (out.json) {
     out.data(result.ask);
     return exit;

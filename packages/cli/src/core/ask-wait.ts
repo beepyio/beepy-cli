@@ -39,21 +39,49 @@ export async function waitForAnswer(api: Api, ask: Ask, o: WaitOptions): Promise
   return { ask: result.ask, end: result.end === "aborted" ? "interrupted" : result.end };
 }
 
+/** What the ask holds as answers, by question key; null when it holds none that can be read, whatever its status says. */
+function answersOf(ask: Ask): Readonly<Record<string, unknown>> | null {
+  const answers = (ask.answer as { readonly answers?: unknown } | null | undefined)?.answers;
+  return typeof answers === "object" && answers !== null && !Array.isArray(answers)
+    ? (answers as Record<string, unknown>)
+    : null;
+}
+
+function answerTo(ask: Ask, questionKey: string): { options?: unknown; text?: unknown } {
+  const answer = answersOf(ask)?.[questionKey];
+  return typeof answer === "object" && answer !== null ? answer : {};
+}
+
 /** The option keys chosen for one question; empty when it was not answered with options. */
 export function chosenOptions(ask: Ask, questionKey: string): readonly string[] {
-  return ask.answer?.answers[questionKey]?.options ?? [];
+  const { options } = answerTo(ask, questionKey);
+  return Array.isArray(options) && options.every((o) => typeof o === "string") ? options : [];
+}
+
+/** The text one question was answered with; empty when there is none. */
+export function answerText(ask: Ask, questionKey: string): string {
+  const { text } = answerTo(ask, questionKey);
+  return typeof text === "string" ? text : "";
 }
 
 /**
  * The exit code of a wait. `--confirm` exits 0 only on Approve (the SDK's `approved`): any other answer counts as
  * Deny (5), and every other end is non-zero, so `beepy ask --confirm … && deploy` never deploys on anything else.
+ * Without it, 0 needs an answer to the question. An end or an answer this version does not know is a failure (1):
+ * nothing may fall through to 0.
  */
-export function askExitCode(result: WaitResult, confirm: boolean): ExitCode {
+export function askExitCode(result: WaitResult, questionKey: string, confirm: boolean): ExitCode {
+  const { ask } = result;
   switch (result.end) {
     case "answered":
-      return !confirm || approved(result.ask, { question: CONFIRM_KEY, option: APPROVE })
+      if (answersOf(ask) === null) return ExitCode.Failure;
+      if (confirm)
+        return approved(ask, { question: CONFIRM_KEY, option: APPROVE })
+          ? ExitCode.Ok
+          : ExitCode.AskDenied;
+      return chosenOptions(ask, questionKey).length > 0 || answerText(ask, questionKey) !== ""
         ? ExitCode.Ok
-        : ExitCode.AskDenied;
+        : ExitCode.Failure;
     case "expired":
       return ExitCode.AskExpired;
     case "cancelled":
@@ -62,5 +90,8 @@ export function askExitCode(result: WaitResult, confirm: boolean): ExitCode {
       return ExitCode.AskOpen;
     case "interrupted":
       return ExitCode.Interrupted;
+    default:
+      // A status added to the API later, or no status of the API at all.
+      return ExitCode.Failure;
   }
 }
