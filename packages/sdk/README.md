@@ -211,6 +211,10 @@ To try the real API, use a [test key](#test-keys).
 | `onRetry`   | —                      | `(error, waitS, nextTry) => void`                                                       |
 | `fetch`     | global `fetch`         | your own (tests, proxies)                                                               |
 
+Your own `fetch` is given a `Request`. What it gives back can be a `Response`, that of a library such as node-fetch, or an object
+with `ok`, `status`, `headers` (at least `get`) and `text`. A response larger than 32 MB is refused, but not when its `text` or
+`json` is your own: then the SDK reads only that.
+
 Every request is sent with `redirect: "error"`: the API never redirects, so a redirect fails the call at once (`BeepyNetworkError`, reason `redirect`) instead of carrying the key to another address.
 
 With `NODE_USE_ENV_PROXY=1`, Node.js sends calls to `http://localhost` through your proxy too, key included. If you use a local

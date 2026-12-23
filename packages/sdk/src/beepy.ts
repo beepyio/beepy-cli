@@ -19,9 +19,10 @@ import {
 import {
   BeepyApiError,
   BeepyNetworkError,
-  networkReason,
+  reasonOf,
   retryAfterHeader,
   toBeepyApiError,
+  UNCLEAR,
 } from "./errors.js";
 import type {
   Ask,
@@ -388,12 +389,17 @@ export function createBeepy(options: BeepyOptions): Beepy {
     checkSignal(o?.signal);
     const stopped = () => o?.signal?.aborted === true;
     if (stopped()) throw new BeepyNetworkError(origin, "aborted");
-    const seen: { answer?: Response } = {};
+    const seen: { answer?: Response; step: keyof typeof UNCLEAR } = { step: "building" };
     const limit = startLimit(ms, o?.signal, within);
     try {
       const call = request({
         signal: limit.signal,
-        fetch: async (r) => (seen.answer = await readAnswer(await plainFetch(r), origin, done)),
+        fetch: async (r) => {
+          seen.step = "sending";
+          const response = await plainFetch(r);
+          seen.step = "reading";
+          return (seen.answer = await readAnswer(response, origin, done, limit.signal));
+        },
       });
       return await untilAbort(limit.signal, call);
     } catch (error) {
@@ -402,7 +408,9 @@ export function createBeepy(options: BeepyOptions): Beepy {
       if (seen.answer !== undefined && error instanceof SyntaxError)
         throw toBeepyApiError(seen.answer, null);
       // An own `fetch` may quote the header it was given.
-      const reason = stopped() ? "aborted" : networkReason(error).replaceAll(apiKey, "<key>");
+      const reason = stopped()
+        ? "aborted"
+        : reasonOf(error, UNCLEAR[seen.step]).replaceAll(apiKey, "<key>");
       throw new BeepyNetworkError(origin, reason);
     } finally {
       limit.end();

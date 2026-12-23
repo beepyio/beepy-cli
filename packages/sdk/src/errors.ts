@@ -138,8 +138,12 @@ const FETCH_FAILED = new Set([
 /** What a runtime says of a redirect, which no request here follows (Node.js, Bun, Deno, node-fetch). */
 const REDIRECTED = /unexpected ?redirect|redirect mode/i;
 
-/** The reason for a request that could not even be built. */
-const NOT_BUILT = "the request could not be built";
+/** The reason of a `TypeError` that names none, by how far the call came. */
+export const UNCLEAR = {
+  building: "the request could not be built",
+  sending: "fetch failed",
+  reading: "the response could not be read",
+} as const;
 
 /**
  * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
@@ -148,6 +152,11 @@ const NOT_BUILT = "the request could not be built";
  * (the key), so that text is never passed on.
  */
 export function networkReason(error: unknown): string {
+  return reasonOf(error, UNCLEAR.building);
+}
+
+/** {@link networkReason}, with `unclear` for a `TypeError` that names no reason. */
+export function reasonOf(error: unknown, unclear: string): string {
   if (error instanceof Error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
     const cause = (error as Error & { cause?: unknown }).cause;
@@ -156,9 +165,7 @@ export function networkReason(error: unknown): string {
     if (code !== null && !VAGUE_CODES.has(code)) return code;
     const reason = causeMessage(cause) ?? code;
     if (reason !== null) return reason;
-    return error instanceof TypeError && !FETCH_FAILED.has(error.message)
-      ? NOT_BUILT
-      : error.message;
+    return error instanceof TypeError && !FETCH_FAILED.has(error.message) ? unclear : error.message;
   }
   return String(error);
 }

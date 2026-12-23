@@ -86,8 +86,11 @@ export function queryText(query: object = {}): string {
 
 function headersOf(response: Response): Record<string, string> {
   const found = new Map<string, string>();
+  // Those of an own `fetch` may have only `get`, so they cannot be listed.
+  const headers: Partial<Headers> = response.headers;
   // Only `Set-Cookie` comes more than once; every other header is joined already.
-  response.headers.forEach((value, name) => {
+  headers.forEach?.((value, given) => {
+    const name = given.toLowerCase();
     const before = found.get(name);
     found.set(name, before === undefined ? value : `${before}, ${value}`);
   });

@@ -62,7 +62,10 @@ export interface BeepyClientOptions {
   readonly baseUrl?: string;
   /** Product token put in front of the SDK's own, for example `beepy-cli/1.2.3`. */
   readonly userAgent?: string;
-  /** Own `fetch` (tests, proxies); the global `fetch` when left out. */
+  /**
+   * Own `fetch` (tests, proxies); the global `fetch` when left out. It may give the response of a library such as
+   * node-fetch, or an object with `ok`, `status`, `headers` (at least `get`) and `text`.
+   */
   readonly fetch?: (request: Request) => Promise<Response>;
 }
 
