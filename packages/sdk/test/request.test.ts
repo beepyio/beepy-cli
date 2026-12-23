@@ -133,7 +133,7 @@ describe("beepy.request", () => {
       const { beepy, requests } = scripted([[200, {}]]);
       await beepy.request("GET", path);
       const sent = new URL(requests[0]?.url ?? "").pathname;
-      expect(sent.replace("%7B", "{").replace("%7D", "}")).toBe(path);
+      expect(sent.replaceAll("%7B", "{").replaceAll("%7D", "}")).toBe(path);
     }
   });
 
