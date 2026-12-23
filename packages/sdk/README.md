@@ -97,11 +97,11 @@ may have been sent and still be open in Beepy, and the error does not name it. T
 With a test key (`bpy_test_…`) every request is checked as with a live key, but nothing is delivered and nobody is asked.
 Without `test_outcome` nobody answers the ask, and it expires. To get an answer, set `test_outcome` on the ask. It is an object:
 
-- `{ status: "answered" }`: Beepy answers each question with its recommended option, else with the first.
-- `{ status: "answered", answers: { confirm: { options: ["deny"] } } }`: Beepy gives the answers you name.
-- `{ status: "expired" }`: the ask ends without an answer.
+- `{ status: "answered", after_s: 2 }`: Beepy answers each question with its recommended option, else with the first.
+- `{ status: "answered", after_s: 2, answers: { confirm: { options: ["deny"] } } }`: Beepy gives the answers you name.
+- `{ status: "expired", after_s: 2 }`: the ask ends without an answer.
 
-`after_s` in it sets how many seconds later that happens. With a live key, `test_outcome` is refused.
+`after_s` is how many seconds later that happens (0 to 60). With a live key, `test_outcome` is refused.
 
 ## Errors and retries
 
