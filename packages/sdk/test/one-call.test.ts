@@ -281,6 +281,9 @@ describe("approved", () => {
   it("still reads an ask that has a field named end", () => {
     expect(approved(ask({ end: "2026-12-09T14:43:12Z" }) as never)).toBe(true);
     expect(approved({ ask: ask(), end: "open" } as never)).toBe(false);
+    // Another ask inside this one, whatever it is there for, is not this one's answer.
+    const inside = { ask: ask(), end: "answered" };
+    expect(approved(ask({ status: "pending", answer: null, ...inside }) as never)).toBe(false);
     expect(approved({ ask: ask(), end: "answered" } as never)).toBe(true);
   });
 });

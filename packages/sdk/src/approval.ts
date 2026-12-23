@@ -30,8 +30,8 @@ export function approved(
   o: ApprovedOptions = {},
 ): boolean {
   if (!isObject(askOrResult)) return false;
-  // Told apart by `ask`: the API may give an ask new fields, one named `end` among them.
-  const result: Loose<WaitResult> = "ask" in askOrResult ? askOrResult : null;
+  // Told apart by `status`, which only an ask has: the API may give an ask new fields, `end` and `ask` among them.
+  const result: Loose<WaitResult> = "status" in askOrResult ? null : askOrResult;
   if (result !== null && result.end !== "answered") return false;
   const ask = (result === null ? askOrResult : result.ask) as Loose<Ask>;
   if (ask?.status !== "answered") return false;
