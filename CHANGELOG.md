@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/beepyio/beepy-cli/compare/v0.1.3...v0.2.0) (2026-12-23)
+
+
+### Features
+
+* **sdk:** add @beepyio/sdk/testing, a fake Beepy for tests ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** check webhook signatures with Webhook ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** read, list, cancel and call any operation ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+
+
+### Bug fixes
+
+* **cli:** exit 0 from ask --option and --allow-text only on an answer the question allows ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **cli:** keep calls to localhost off a proxy ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **cli:** logout says a key is revoked only when the API did, and else keeps it ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **cli:** name an ask that may still be open when the wait fails ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **cli:** never exit 0 from ask when what came back is not an answer ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** end every call and every wait at its time limit, also with your own fetch ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** leave the value of a refused baseUrl out of the error ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** replayed tells of an earlier call, never of the SDK's own second try ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+* **sdk:** take only Beepy's own answer for an approval or a revoked key ([7386ea0](https://github.com/beepyio/beepy-cli/commit/7386ea0d0e5dbc0fea0b3a7292696224bbf13348))
+
 ## [0.1.3](https://github.com/beepyio/beepy-cli/compare/v0.1.2...v0.1.3) (2026-12-22)
 
 

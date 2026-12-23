@@ -1,6 +1,6 @@
 {
   "name": "beepy-cli-workspace",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "description": "Workspace for the Beepy CLI and the Beepy TypeScript SDK",
   "license": "MIT",
