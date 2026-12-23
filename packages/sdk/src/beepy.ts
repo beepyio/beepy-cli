@@ -68,7 +68,7 @@ import {
 import { isSameAsk } from "./same-ask.js";
 import { startLimit, untilAbort } from "./timer.js";
 
-/** Time limit of one call (the wait call has its own, longer one). */
+/** Time limit of one try of a call (the wait call has its own, longer one). */
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** The server holds a wait call up to 20 s; this leaves room for a slow network on top. */
 const WAIT_TIMEOUT_MS = 35_000;
@@ -83,7 +83,7 @@ const PROGRESS_EVERY_MS = 60_000;
 const LAST_READ_MS = 10_000;
 
 export interface BeepyOptions extends BeepyClientOptions {
-  /** Time limit of one call in milliseconds; 15 000 when left out. */
+  /** Time limit of one try of a call in milliseconds; 15 000 when left out. Each try has the whole limit. */
   readonly timeoutMs?: number;
   /** Tries of one call in all (retries on network errors, 5xx, `429 rate_limited`); 3 when left out, 1 for none. */
   readonly maxTries?: number;
@@ -282,7 +282,7 @@ export interface Beepy {
 
 type Result<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
 
-/** The limits of one call: its own time, a limit around it, and the status that alone tells its end. */
+/** The limits of one try of a call: its own time, a limit around it, and the status that alone tells its end. */
 interface CallLimits {
   readonly ms?: number;
   readonly within?: AbortSignal | undefined;

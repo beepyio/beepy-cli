@@ -2,7 +2,7 @@
 
 TypeScript SDK for the [Beepy](https://beepy.io) public API: send posts, ask questions and report runs. Posts and asks
 reach you and your team in the Beepy mobile app. Resource methods with idempotency keys, retries and
-waiting for a response, on a client generated from the published OpenAPI document, so every path, request and response is typed.
+waiting for an answer, on a client generated from the published OpenAPI document, so every path, request and response is typed.
 It also checks [webhook signatures](#check-a-webhook-signature) and comes with a fake Beepy to [test your code](#test-your-code).
 
 - **Runs on the server:** Node.js 22.12+, Bun, Deno and edge runtimes (anything with `fetch`). Never use it in a browser: the API
@@ -33,18 +33,19 @@ const { data: post } = await beepy.posts.create({
 console.log(post.id);
 ```
 
-Leave out `channel_id` when the key reaches one channel only; otherwise pass the channel's ID (`beepy.channels.list()` lists
-them).
+Leave out `channel_id` when the key reaches one channel only or has a default channel; otherwise pass the channel's ID
+(`beepy.channels.list()` lists them).
 
 Every create call sends an `Idempotency-Key`: a new `crypto.randomUUID()`, or your own with
-`beepy.posts.create(post, { idempotencyKey })`. The same key on a second call returns the stored answer of the first, so
-nothing is made twice; `replayed` says when that happened (only with your own key: the SDK's own second try is no earlier call).
+`beepy.posts.create(post, { idempotencyKey })`. The same key on a second call returns the stored response of the first, so
+nothing is made twice; `replayed` says when that happened. It is set only with your own key: the SDK's own second try does not
+count as an earlier call.
 
 A post's `body` is a text, or any JSON object or list; send text instead of a `Buffer` or other bytes. JavaScript cannot
 hold whole numbers above 2^53 exactly, so send long numeric IDs as text (`{ order: "9007199254740993" }`), in `body` and in
 an ask's `metadata`.
 
-## Ask and wait for the response
+## Ask and wait for the answer
 
 ```ts
 import { approved } from "@beepyio/sdk";
@@ -108,15 +109,15 @@ Without `test_outcome` nobody answers the ask, and it expires. To get an answer,
 
 A call that fails throws:
 
-- `BeepyApiError`: the API answered with an error. `code` is the stable error code (`validation_failed`, `rate_limited` …),
+- `BeepyApiError`: the API responded with an error. `code` is the stable error code (`validation_failed`, `rate_limited` …),
   `status` the HTTP status, `problem` the whole problem response, `requestId` the ID to quote to support, `retryAfterS` the
   wait the API asked for.
-- `BeepyNetworkError`: no answer of the API (`reason` is `ECONNREFUSED`, `ENOTFOUND`, `timeout` …; `redirect` when
+- `BeepyNetworkError`: no response from the API (`reason` is `ECONNREFUSED`, `ENOTFOUND`, `timeout` …; `redirect` when
   something in between redirects the call; `aborted` when your `signal` ended it).
 - `TypeError`: a value no request can be made from, such as an empty ID. It is thrown before anything is sent.
 
-A `2xx` that is not Beepy's answer (a sign-in page, a gateway's own JSON, an answer over 32 MB) is a `BeepyApiError` with
-the code `http_<status>`. So is an answer to a new ask that is not that ask (another title, question or option).
+A `2xx` that is not Beepy's response (a sign-in page, a gateway's own JSON, a response over 32 MB) is a `BeepyApiError` with
+the code `http_<status>`. So is a new ask that comes back as another ask (another title, question or option).
 
 ```ts
 import { BeepyApiError } from "@beepyio/sdk";
@@ -205,7 +206,7 @@ To try the real API, use a [test key](#test-keys).
 | `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token                                    |
 | `baseUrl`   | `https://api.beepy.io` | https only (http for 127.0.0.1, ::1 or localhost); anything else throws `TypeError`     |
 | `userAgent` | —                      | your product token, put in front of the SDK's (`beepy-sdk-ts/<version> node/<version>`) |
-| `timeoutMs` | `15000`                | time limit of one call                                                                  |
+| `timeoutMs` | `15000`                | time limit of one try of a call                                                         |
 | `maxTries`  | `3`                    | tries of one call in all                                                                |
 | `onRetry`   | —                      | `(error, waitS, nextTry) => void`                                                       |
 | `fetch`     | global `fetch`         | your own (tests, proxies)                                                               |

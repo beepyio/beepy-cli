@@ -55,6 +55,60 @@ describe("a redirect", () => {
   });
 });
 
+describe("timeoutMs", () => {
+  const LIMIT_MS = 300;
+
+  /** A server that never answers the first `slow` requests, and what the call and the clock say. */
+  async function slowServer(slow: number, options: { maxTries?: number } = {}) {
+    let outcome: unknown;
+    let tookMs = 0;
+    let seen = 0;
+    const hits = await withServer(
+      (_req, res) => {
+        seen += 1;
+        if (seen <= slow) return;
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(CREATED));
+      },
+      async (baseUrl) => {
+        const beepy = createBeepy({
+          apiKey: API_KEY,
+          baseUrl,
+          timeoutMs: LIMIT_MS,
+          sleep: noSleep,
+          ...options,
+        });
+        const start = performance.now();
+        outcome = await beepy.posts.create(POST).catch((error: unknown) => error);
+        tookMs = performance.now() - start;
+      },
+    );
+    return { hits, outcome, tookMs };
+  }
+
+  // Timers may fire a little early, so the lower bounds leave some room.
+  it("is the limit of one try: a call of three tries can take three times as long", async () => {
+    const { hits, outcome, tookMs } = await slowServer(3);
+    expect(hits).toBe(3);
+    expect(outcome).toBeInstanceOf(BeepyNetworkError);
+    expect(outcome).toMatchObject({ reason: "timeout" });
+    expect(tookMs).toBeGreaterThan(LIMIT_MS * 2.8);
+  });
+
+  it("starts again with each try, so a call can work after more than one limit", async () => {
+    const { hits, outcome, tookMs } = await slowServer(2);
+    expect(hits).toBe(3);
+    expect(outcome).toMatchObject({ data: { id: CREATED.id } });
+    expect(tookMs).toBeGreaterThan(LIMIT_MS * 1.8);
+  });
+
+  it("is the limit of the call when there is one try", async () => {
+    const { hits, outcome } = await slowServer(1, { maxTries: 1 });
+    expect(hits).toBe(1);
+    expect(outcome).toMatchObject({ reason: "timeout" });
+  });
+});
+
 describe("Retry-After", () => {
   const seconds = (value: string, inProblem?: unknown) =>
     toBeepyApiError(

@@ -294,7 +294,7 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 ## MCP server for AI agents: `beepy mcp`
 
-`beepy mcp` runs a local MCP server on stdin and stdout for an AI agent (any MCP client that starts a stdio server). It passes every message to the hosted Beepy MCP server (`https://mcp.beepy.io/mcp`) and every answer back unchanged: the agent sees Beepy's own tools, prompts and resources.
+`beepy mcp` runs a local MCP server on stdin and stdout for an AI agent (any MCP client that starts a stdio server). It passes every message to the hosted Beepy MCP server (`https://mcp.beepy.io/mcp`) and every response back unchanged: the agent sees Beepy's own tools, prompts and resources.
 
 Add it to your agent as a stdio server with the command `beepy mcp`. For example, in a JSON MCP config:
 
@@ -306,11 +306,11 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 - **Kept and reused.** The connection's tokens are kept in the OS keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows; an owner-only file when there is none) and refreshed on their own. Later runs need no browser.
 - **For whom the agent acts.** Every start says it on stderr: `beepy mcp: the agent acts for <e-mail> · <workspace>`. If the profile was signed in to another account or workspace since you approved the connection, `beepy mcp` refuses every call until you run `beepy mcp --disconnect`; the next start then asks for a fresh consent.
 - **Disconnect.** `beepy mcp --disconnect` ends the profile's connection on the server, removes its tokens and record from this computer, then stops; `--json` prints `{"status":"disconnected"|"not_connected","profile","mcp_host","revoked"}`. `revoked` is `false` when the server could not be told: the connection is gone from this computer, and you end it in the web dashboard. `beepy logout` and `beepy profiles remove` do the same for the profile they sign out (`mcp_connections` in their `--json`). A `beepy mcp` that is still running stops acting for you.
-- **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
+- **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call returns a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
 - **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
 - **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
-- **At most 8 calls at a time.** `beepy mcp` sends up to 8 messages to the hosted server at once; it reads the next message from the agent when one of them is answered.
-- **Errors.** When the hosted server cannot answer a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
+- **At most 8 calls at a time.** `beepy mcp` sends up to 8 messages to the hosted server at once; it reads the next message from the agent when one of them has its response.
+- **Errors.** When the hosted server cannot respond to a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
 - `BEEPY_MCP_URL` points `beepy mcp` at another MCP address (`https://` only; `http://` for `localhost`).
 
 ## Coding agents: `beepy agent setup`
