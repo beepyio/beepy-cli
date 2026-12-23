@@ -3,6 +3,7 @@
 TypeScript SDK for the [Beepy](https://beepy.io) public API: send posts, ask questions and report runs. Posts and asks
 reach you and your team in the Beepy mobile app. Resource methods with idempotency keys, retries and
 waiting for a response, on a client generated from the published OpenAPI document, so every path, request and response is typed.
+It also checks [webhook signatures](#check-a-webhook-signature) and comes with a fake Beepy to [test your code](#test-your-code).
 
 - **Runs on the server:** Node.js 22.12+, Bun, Deno and edge runtimes (anything with `fetch`). Never use it in a browser: the API
   allows no cross-origin calls, and an API key in a web page is a leaked key.
@@ -115,7 +116,7 @@ A call that fails throws:
 - `TypeError`: a value no request can be made from, such as an empty ID. It is thrown before anything is sent.
 
 A `2xx` that is not Beepy's answer (a sign-in page, a gateway's own JSON, an answer over 32 MB) is a `BeepyApiError` with
-the code `http_<status>`. So does an answer to a new ask that is not that ask (another title, question or option).
+the code `http_<status>`. So is an answer to a new ask that is not that ask (another title, question or option).
 
 ```ts
 import { BeepyApiError } from "@beepyio/sdk";
@@ -134,7 +135,7 @@ try {
 Calls are tried up to 3 times, with the same idempotency key on every try, when another try can help: a network error, a
 `5xx` (not `503 feature_paused`), `429 rate_limited`, a `429` without a problem body and `409 idempotency_in_progress`. `Retry-After` is honored; a wait over
 10 seconds is not waited for and the error is thrown. A quota (`limit_exceeded`) and other `4xx` are thrown at once. Set
-`maxTries: 1` to turn retries off, and `onRetry` to hear about each one.
+`maxTries: 1` to turn retries off, and `onRetry` to hear about each one. `asks.wait` is one try; `waitForAnswer` goes on after a busy API.
 
 ## Check a webhook signature
 
@@ -199,15 +200,15 @@ To try the real API, use a [test key](#test-keys).
 
 `createBeepy(options)`:
 
-| Option      | Default                |                                                                                     |
-| ----------- | ---------------------- | ----------------------------------------------------------------------------------- |
-| `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token                                |
-| `baseUrl`   | `https://api.beepy.io` | https only (http for 127.0.0.1, ::1 or localhost); anything else throws `TypeError` |
-| `userAgent` | —                      | your product token, put in front of the SDK's                                       |
-| `timeoutMs` | `15000`                | time limit of one call                                                              |
-| `maxTries`  | `3`                    | tries of one call in all                                                            |
-| `onRetry`   | —                      | `(error, waitS, nextTry) => void`                                                   |
-| `fetch`     | global `fetch`         | your own (tests, proxies)                                                           |
+| Option      | Default                |                                                                                         |
+| ----------- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `apiKey`    | —                      | `bpy_live_…` or `bpy_test_…`; sent as a Bearer token                                    |
+| `baseUrl`   | `https://api.beepy.io` | https only (http for 127.0.0.1, ::1 or localhost); anything else throws `TypeError`     |
+| `userAgent` | —                      | your product token, put in front of the SDK's (`beepy-sdk-ts/<version> node/<version>`) |
+| `timeoutMs` | `15000`                | time limit of one call                                                                  |
+| `maxTries`  | `3`                    | tries of one call in all                                                                |
+| `onRetry`   | —                      | `(error, waitS, nextTry) => void`                                                       |
+| `fetch`     | global `fetch`         | your own (tests, proxies)                                                               |
 
 Every request is sent with `redirect: "error"`: the API never redirects, so a redirect fails the call at once (`BeepyNetworkError`, reason `redirect`) instead of carrying the key to another address.
 

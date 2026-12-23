@@ -124,6 +124,7 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 
 - **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
 - **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
+- **From TypeScript:** [`@beepyio/sdk`](packages/sdk/README.md) sends posts and asks, waits for the answer and checks webhooks in your own code.
 - **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).
 
 ## Environment

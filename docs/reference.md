@@ -89,7 +89,7 @@ When the macOS Keychain does not take the key within 10 seconds (it is locked, o
 
 On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
-`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use. The `beepy mcp` connection of a profile you sign out of ends with it, on the server and on this computer (with `--all`: every connection).
+`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use. When Beepy cannot be told, the key stays on this computer and the command exits 1, as the key may still work: run it again. The `beepy mcp` connection of a profile you sign out of ends with it, on the server and on this computer (with `--all`: every connection).
 
 `beepy login` needs a browser on this computer. It fails in CI (when `CI` is set).
 
@@ -453,5 +453,6 @@ At most once a day, in an interactive terminal, the CLI says when a newer versio
 
 - The CLI sends no telemetry.
 - It talks only to the Beepy API, to the Beepy MCP server (`mcp.beepy.io`) when you run `beepy mcp`, and to the web dashboard in your browser when you sign in with `beepy login`.
+- Each request to the Beepy API names the versions of the CLI, its SDK and Node.js or Bun in its `User-Agent`.
 - At most once a day, in an interactive terminal, it checks for a newer version by reading this repository's public release list on GitHub. Beepy does not see that request. When there is a newer version, the CLI prints one line with the update command for the way you installed it.
 - Turn the check off with `BEEPY_NO_UPDATE_CHECK=1`. It is always off in CI and with `--json`.
