@@ -4,6 +4,7 @@ import { readAnswer } from "./answer.js";
 import {
   checkId,
   checkIdempotencyKey,
+  checkSignal,
   checkTimeLimit,
   checkWaitLimit,
   jsonBody,
@@ -45,7 +46,7 @@ import {
   isRun,
   type Guard,
 } from "./shapes.js";
-import { anySignal, timeoutSignal } from "./timer.js";
+import { startLimit, untilAbort } from "./timer.js";
 
 /** Time limit of one call (the wait call has its own, longer one). */
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -207,6 +208,13 @@ export interface Beepy {
 
 type Result<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
 
+/** The limits of one call: its own time, a limit around it, and the status that alone tells its end. */
+interface CallLimits {
+  readonly ms?: number;
+  readonly within?: AbortSignal | undefined;
+  readonly done?: number | null;
+}
+
 /** What each call hands to the client: its signal, and the `fetch` that reads the answer. */
 interface Via {
   readonly signal: AbortSignal;
@@ -291,22 +299,24 @@ export function createBeepy(options: BeepyOptions): Beepy {
 
   /**
    * One HTTP call: no answer becomes a {@link BeepyNetworkError}. `done` is the status that alone tells the end of a call
-   * that gives nothing back; its body is not read.
+   * that gives nothing back; its body is not read. `within` is the signal of a limit around several calls.
    */
   async function send<T>(
     request: (via: Via) => Result<T>,
     o: CallOptions | undefined,
-    limit: AbortSignal,
-    done: number | null = null,
+    { ms = timeoutMs, within, done = null }: CallLimits = {},
   ): Promise<{ data?: T; error?: unknown; response: Response }> {
+    checkSignal(o?.signal);
     const stopped = () => o?.signal?.aborted === true;
     if (stopped()) throw new BeepyNetworkError(origin, "aborted");
     const seen: { answer?: Response } = {};
+    const limit = startLimit(ms, o?.signal, within);
     try {
-      return await request({
-        signal: anySignal(limit, o?.signal),
+      const call = request({
+        signal: limit.signal,
         fetch: async (r) => (seen.answer = await readAnswer(await plainFetch(r), origin, done)),
       });
+      return await untilAbort(limit.signal, call);
     } catch (error) {
       if (error instanceof BeepyApiError || error instanceof BeepyNetworkError) throw error;
       // The answer is there, but it is no JSON: a sign-in page, or a gateway's text.
@@ -315,6 +325,8 @@ export function createBeepy(options: BeepyOptions): Beepy {
       // An own `fetch` may quote the header it was given.
       const reason = stopped() ? "aborted" : networkReason(error).replaceAll(apiKey, "<key>");
       throw new BeepyNetworkError(origin, reason);
+    } finally {
+      limit.end();
     }
   }
 
@@ -322,9 +334,9 @@ export function createBeepy(options: BeepyOptions): Beepy {
   async function once(
     request: (via: Via) => Result<unknown>,
     o: CallOptions | undefined,
-    limit = timeoutSignal(timeoutMs),
+    limits?: CallLimits,
   ): Promise<{ data: unknown; response: Response }> {
-    const { data, error, response } = await send(request, o, limit);
+    const { data, error, response } = await send(request, o, limits);
     if (!response.ok) throw toBeepyApiError(response, error);
     if (!isObject(data)) throw toBeepyApiError(response, null);
     return { data, response };
@@ -339,7 +351,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
     request: (via: Via) => Result<unknown>,
     o: CallOptions | undefined,
   ): Promise<void> {
-    const { error, response } = await send(request, o, timeoutSignal(timeoutMs), done);
+    const { error, response } = await send(request, o, { done });
     if (response.status !== done) throw toBeepyApiError(response, error);
   }
 
@@ -445,17 +457,13 @@ export function createBeepy(options: BeepyOptions): Beepy {
     },
   };
 
-  async function waitOnce(
-    askId: string,
-    o?: CallOptions,
-    limit = timeoutSignal(WAIT_TIMEOUT_MS),
-  ): Promise<AskPoll> {
+  async function waitOnce(askId: string, o?: CallOptions, within?: AbortSignal): Promise<AskPoll> {
     checkId("askId", askId);
     const { data, response } = await once(
       (via) =>
         client.GET("/v1/asks/{ask_id}/wait", { ...via, params: { path: { ask_id: askId } } }),
       o,
-      limit,
+      { ms: WAIT_TIMEOUT_MS, within },
     );
     const ask = checkedAsk(data, response, askId);
     const header = retryAfterHeader(response.headers);
@@ -463,12 +471,12 @@ export function createBeepy(options: BeepyOptions): Beepy {
     return { ask, retryAfterS };
   }
 
-  const getAsk = async (askId: string, o?: CallOptions, limit?: AbortSignal): Promise<Ask> => {
+  const getAsk = async (askId: string, o?: CallOptions, within?: AbortSignal): Promise<Ask> => {
     checkId("askId", askId);
     const { data, response } = await once(
       (via) => client.GET("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
       o,
-      limit,
+      { within },
     );
     return checkedAsk(data, response, askId);
   };
@@ -481,21 +489,23 @@ export function createBeepy(options: BeepyOptions): Beepy {
   ): Promise<WaitResult> {
     // Stopped before any answer came: this read is what gives the caller the ask, so the signal does not end it.
     const stop = o.signal?.aborted === true ? undefined : o.signal;
-    const limit = timeoutSignal(Math.min(timeoutMs, LAST_READ_MS));
+    const limit = startLimit(Math.min(timeoutMs, LAST_READ_MS), stop);
     try {
       const ask = await withRetries(
-        () => getAsk(askId, stop === undefined ? {} : { signal: stop }, limit),
+        () => getAsk(askId, stop === undefined ? {} : { signal: stop }, limit.signal),
         {
           maxTries: o.maxTries ?? 1,
           sleep,
           onRetry: o.onRetry ?? options.onRetry,
-          signal: anySignal(limit, stop),
+          signal: limit.signal,
         },
       );
       return { ask, end: endOf(ask) ?? (o.signal?.aborted === true ? "aborted" : "open") };
     } catch (error) {
       if (stop?.aborted === true && current !== null) return { ask: current, end: "aborted" };
       throw error;
+    } finally {
+      limit.end();
     }
   }
 
@@ -546,11 +556,11 @@ export function createBeepy(options: BeepyOptions): Beepy {
       }
       const left = deadline - now();
       if (left <= 0 || stopped()) return lastRead(askId, o, current);
-      const deadlineSignal = timeoutSignal(left);
+      const limit = startLimit(left);
       let pauseMs: number;
       try {
-        const limit = anySignal(deadlineSignal, timeoutSignal(WAIT_TIMEOUT_MS));
-        const answer = await waitOnce(askId, stop === undefined ? {} : { signal: stop }, limit);
+        const own = stop === undefined ? {} : { signal: stop };
+        const answer = await waitOnce(askId, own, limit.signal);
         current = answer.ask;
         const { retryAfterS } = answer;
         // 0 or less would call again without a pause.
@@ -558,9 +568,11 @@ export function createBeepy(options: BeepyOptions): Beepy {
       } catch (error) {
         if (stopped() && current !== null) return { ask: current, end: "aborted" };
         if (error instanceof TypeError) throw error;
-        if (deadlineSignal.aborted || stopped()) return lastRead(askId, o, current);
+        if (limit.signal.aborted || stopped()) return await lastRead(askId, o, current);
         if (!busy(error)) throw error;
         pauseMs = BUSY_PAUSE_MS;
+      } finally {
+        limit.end();
       }
       tick();
       if (current === null || endOf(current) === null) await pause(pauseMs);

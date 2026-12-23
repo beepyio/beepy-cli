@@ -30,6 +30,21 @@ describe("a value no request can be made from is a TypeError before any request"
     expect(requests[0]?.url).toMatch(/\/v1\/runs\/v2\.\.4$/);
   });
 
+  it("a signal that is none, never quoted", async () => {
+    for (const signal of [API_KEY, 5, {}, null] as unknown as AbortSignal[]) {
+      const { beepy, requests } = scripted([[201, {}]]);
+      for (const call of [
+        beepy.posts.create(POST, { signal }),
+        beepy.asks.waitForAnswer(ASK_ID, { signal }),
+        beepy.asks.createAndWait(QUESTION, { signal }),
+      ]) {
+        const error = await caught(call);
+        expect(error).toEqual(new TypeError("signal must be an AbortSignal"));
+      }
+      expect(requests).toHaveLength(0);
+    }
+  });
+
   it("the idempotency key", async () => {
     for (const idempotencyKey of ["", "  ", "a\nx-other: 1", "deploy-1\r\n", "a\u0000", "ключ"]) {
       const { beepy, requests } = scripted([[201, {}]]);

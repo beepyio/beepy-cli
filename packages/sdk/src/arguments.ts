@@ -38,6 +38,15 @@ export function checkWaitLimit(name: string, ms: number): void {
   if (typeof ms !== "number" || Number.isNaN(ms)) throw new TypeError(`${name} must be a number`);
 }
 
+/** The caller's signal. The platform's own error for a wrong one quotes it. */
+export function checkSignal(signal: AbortSignal | undefined): void {
+  if (signal === undefined) return;
+  const given: unknown = signal;
+  if (!isObject(given) || typeof given.addEventListener !== "function") {
+    throw new TypeError("signal must be an AbortSignal");
+  }
+}
+
 /** The JSON of a request body. Bytes have no JSON form of their own, so they are refused wherever they stand. */
 export function jsonBody(body: object): string {
   if (!isObject(body)) throw new TypeError("the request body must be an object");

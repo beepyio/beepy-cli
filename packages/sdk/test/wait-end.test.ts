@@ -92,3 +92,42 @@ describe("the pause of a wait", () => {
     expect(slept).toEqual([5_000]);
   });
 });
+
+describe("a fetch of the caller's own that never ends, whatever its signal", () => {
+  const deaf = () => new Promise<Response>(() => undefined);
+  const calls = (o: Partial<Parameters<typeof scripted>[1]> = {}) =>
+    scripted([], { fetch: deaf, now: () => Date.now(), timeoutMs: 100, maxTries: 1, ...o }).beepy;
+
+  it("ends with the time limit of the call", async () => {
+    const beepy = calls();
+    for (const call of [beepy.key.get(), beepy.posts.create({ title: "x" })]) {
+      expect(await caught(call)).toMatchObject({ reason: "timeout" });
+    }
+  });
+
+  it("ends with the time limit of the wait", async () => {
+    const wait = calls().asks.waitForAnswer(ASK_ID, { timeoutMs: 100, maxTries: 3 });
+    expect(await caught(wait)).toMatchObject({ reason: "timeout" });
+  });
+
+  it("ends with the caller's signal, and leaves no listener on it", async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let listeners = 0;
+    const add = signal.addEventListener.bind(signal);
+    const remove = signal.removeEventListener.bind(signal);
+    signal.addEventListener = (...a: Parameters<typeof add>) => {
+      listeners += 1;
+      add(...a);
+    };
+    signal.removeEventListener = (...a: Parameters<typeof remove>) => {
+      listeners -= 1;
+      remove(...a);
+    };
+    await caught(calls().key.get({ signal }));
+    expect(listeners).toBe(0);
+    const call = caught(calls({ timeoutMs: 60_000 }).key.get({ signal }));
+    controller.abort();
+    expect(await call).toMatchObject({ reason: "aborted" });
+  });
+});
