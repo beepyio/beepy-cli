@@ -40,7 +40,7 @@ const isBase64 = (text: string) => text.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,
 const decoded = (text: string): Bytes =>
   Uint8Array.from(isBase64(text) ? atob(text) : "", (character) => character.charCodeAt(0));
 
-function secretBytes(secret: unknown): Bytes {
+export function secretBytes(secret: unknown): Bytes {
   const bytes = decoded(typeof secret === "string" ? secret.trim().replace(/^whsec_/, "") : "");
   if (bytes.length === 0) throw new BeepyWebhookError("bad_secret");
   return bytes;
@@ -73,6 +73,21 @@ function headersByName(headers: unknown): Map<string, string> {
     if (!found.has(key)) found.set(key, typeof value === "string" ? value : "");
   }
   return found;
+}
+
+/** What the signature of an event is made of. A copy, so nothing that happens to `body` meanwhile changes it. */
+export function signedBytes(id: string, time: string, body: Uint8Array): Bytes {
+  const start = new TextEncoder().encode(`${id}.${time}.`);
+  const signed = new Uint8Array(start.length + body.length);
+  signed.set(start);
+  signed.set(body, start.length);
+  return signed;
+}
+
+export async function hmacOf(secret: Bytes, signed: Bytes): Promise<Uint8Array> {
+  const hmac = { name: "HMAC", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", secret, hmac, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, signed));
 }
 
 /** Compares in a time that does not tell how many bytes are equal. */
@@ -151,19 +166,14 @@ export class Webhook {
       throw new BeepyWebhookError("timestamp_out_of_tolerance");
     }
 
-    const start = new TextEncoder().encode(`${id}.${time}.`);
-    // A copy: what is checked is what is read below, whatever happens to the caller's buffer meanwhile.
-    const signed = new Uint8Array(start.length + body.length);
-    signed.set(start);
-    signed.set(body, start.length);
-    const hmac = { name: "HMAC", hash: "SHA-256" };
-    const key = await crypto.subtle.importKey("raw", this.#secret, hmac, false, ["sign"]);
-    const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, signed));
+    // What is checked is what is read below, whatever happens to the caller's buffer meanwhile.
+    const signed = signedBytes(id, time, body);
+    const expected = await hmacOf(this.#secret, signed);
     // Two entries while the secret of the endpoint is changed: one of the new secret, one of the old.
     const isSigned = signatures
       .split(" ")
       .some((entry) => entry.startsWith("v1,") && isEqual(decoded(entry.slice(3)), expected));
     if (!isSigned) throw new BeepyWebhookError("no_matching_signature");
-    return eventOf(id, signed.subarray(start.length));
+    return eventOf(id, signed.subarray(signed.length - body.length));
   }
 }
