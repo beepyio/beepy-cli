@@ -216,7 +216,8 @@ To try the real API, use a [test key](#test-keys).
 
 Your own `fetch` is given a `Request`. What it gives back can be a `Response`, that of a library such as node-fetch, or an object
 with `ok`, `status`, `headers` (at least `get`) and `text`. A response larger than 32 MB is refused, but not when its `text` or
-`json` is your own: then the SDK reads only that.
+`json` is your own, on an object or in a class: then the SDK reads only that, not `body`. (A class whose `Symbol.toStringTag` is
+`Response` counts as that of a library.)
 
 Every request is sent with `redirect: "error"`: the API never redirects, so a redirect fails the call at once (`BeepyNetworkError`, reason `redirect`) instead of carrying the key to another address.
 

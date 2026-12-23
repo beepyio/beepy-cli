@@ -29,13 +29,26 @@ interface Pieces {
 }
 
 /**
- * Whether somebody put a `text` or `json` of their own on the response: an object written by hand, a response that was
- * read already and hands its text on, a proxy. Then only these say what the body is.
+ * What the runtime or a library such as node-fetch made the response of: the class that calls itself a `Response`, the
+ * lowest one when somebody extends it. A class written by hand has none.
+ */
+function madeOf(response: Response): Partial<Response> {
+  if (response instanceof Response) return Response.prototype;
+  let made: Partial<Response> = {};
+  let at = Object.getPrototypeOf(response) as object | null;
+  for (; at !== null; at = Object.getPrototypeOf(at) as object | null) {
+    const named = Object.hasOwn(at, Symbol.toStringTag);
+    if (named && Reflect.get(at, Symbol.toStringTag, response) === "Response") made = at;
+  }
+  return made;
+}
+
+/**
+ * Whether the response has a `text` or `json` that somebody wrote: an object or a class written by hand, a response that
+ * was read already and hands its text on, a proxy. Then only these say what the body is.
  */
 function speaksForItself(response: Response): boolean {
-  const from: unknown =
-    response instanceof Response ? Response.prototype : Object.getPrototypeOf(response);
-  const made = (from ?? {}) as Partial<Response>;
+  const made = madeOf(response);
   return response.text !== made.text || response.json !== made.json;
 }
 

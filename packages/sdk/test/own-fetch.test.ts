@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { Readable } from "node:stream";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { BeepyNetworkError, createBeepy, type BeepyOptions } from "../src/index.js";
 import { API_KEY, ASK_ID, caught, withServer } from "./helpers.js";
@@ -12,6 +13,9 @@ const MB = 1024 * 1024;
 
 /** A response of a library such as node-fetch: its own class, and a Node.js stream for the body. */
 class LibraryResponse {
+  static {
+    Object.defineProperty(this.prototype, Symbol.toStringTag, { value: "Response" });
+  }
   readonly statusText = "";
   readonly headers = new Headers({ "Content-Type": "application/json" });
   readonly body: unknown;
@@ -26,6 +30,25 @@ class LibraryResponse {
   async text() {
     const parts = await Readable.from(this.body as Readable).toArray();
     return Buffer.concat(parts as Buffer[]).toString();
+  }
+  async json() {
+    return JSON.parse(await this.text()) as unknown;
+  }
+}
+
+/** A class somebody wrote around a response: only its `text` knows what the body says. */
+class OwnClass {
+  readonly ok = true;
+  readonly status = 201;
+  readonly headers = new Headers({ "Content-Type": "application/json" });
+  readonly body: unknown;
+  readonly #read: () => string | Promise<string>;
+  constructor(body: unknown, read: () => string | Promise<string>) {
+    this.body = body;
+    this.#read = read;
+  }
+  async text() {
+    return this.#read();
   }
   async json() {
     return JSON.parse(await this.text()) as unknown;
@@ -129,6 +152,52 @@ describe("an own fetch whose response is not the runtime's own", () => {
       expect((await beepy.posts.create(POST)).data).toEqual(CREATED);
       expect(fetch).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      "its body was read already",
+      async () => {
+        const response = new Response(TEXT, { status: 201 });
+        const kept = await response.text();
+        return new OwnClass(response.body, () => kept);
+      },
+    ],
+    [
+      "its body is still packed",
+      () => {
+        const body = Readable.from([gzipSync(TEXT)]);
+        const unpack = async () => gunzipSync(Buffer.concat(await body.toArray())).toString();
+        return Promise.resolve(new OwnClass(body, unpack));
+      },
+    ],
+    [
+      "it extends the response of a library",
+      () => {
+        class Changed extends LibraryResponse {
+          override text() {
+            return Promise.resolve(TEXT);
+          }
+        }
+        return Promise.resolve(new Changed(Readable.from(["not this"])));
+      },
+    ],
+  ])("takes the text of a class written by hand: %s", async (_what, make) => {
+    const own = await make();
+    const { beepy, fetch } = withFetch(() => own);
+    expect((await beepy.posts.create(POST)).data).toEqual(CREATED);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the body of a class that has no text or json", async () => {
+    class OnlyBody {
+      readonly ok = true;
+      readonly status = 201;
+      readonly headers = new Headers();
+      readonly body = Readable.from([TEXT]);
+    }
+    const { beepy } = withFetch(() => new OnlyBody());
+    expect((await beepy.posts.create(POST)).data).toEqual(CREATED);
   });
 
   it("is an API error with its status, its request ID and its wait", async () => {
