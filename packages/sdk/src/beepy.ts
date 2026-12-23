@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { readAnswer } from "./answer.js";
+import { drop, readAnswer } from "./answer.js";
 import {
   checkId,
   checkIdempotencyKey,
@@ -380,7 +380,8 @@ export function createBeepy(options: BeepyOptions): Beepy {
 
   /**
    * One HTTP call: no answer becomes a {@link BeepyNetworkError}. `done` is the status that alone tells the end of a call
-   * that gives nothing back; its body is not read. `within` is the signal of a limit around several calls.
+   * that gives nothing back; its body is not read, but let go of at the end. `within` is the signal of a limit around
+   * several calls.
    */
   async function send<T>(
     request: (via: Via) => Result<T>,
@@ -402,7 +403,10 @@ export function createBeepy(options: BeepyOptions): Beepy {
           return (seen.answer = await readAnswer(response, origin, done, limit.signal));
         },
       });
-      return await untilAbort(limit.signal, call);
+      const result = await untilAbort(limit.signal, call);
+      // A middleware may have put a clone, with a body of its own, in its place.
+      if (result.response.status === done) drop(result.response.body);
+      return result;
     } catch (error) {
       if (error instanceof BeepyApiError || error instanceof BeepyNetworkError) throw error;
       // The answer is there, but it is no JSON: a sign-in page, or a gateway's text.
@@ -414,6 +418,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
         : reasonOf(error, UNCLEAR[seen.step]).replaceAll(apiKey, "<key>");
       throw new BeepyNetworkError(origin, reason);
     } finally {
+      if (seen.answer?.status === done) drop(seen.answer.body);
       limit.end();
     }
   }
@@ -432,7 +437,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
 
   /**
    * One HTTP call that gives nothing back: done only on the status of the contract. Any other 2xx (a sign-in page, a
-   * gateway's own JSON) did not come from the API. Call it with `parseAs: "text"`, so its body is never the reason.
+   * gateway's own JSON) did not come from the API. Call it with `parseAs: "stream"`, so its body is never read.
    */
   async function nothing(
     done: 202 | 204,
@@ -536,7 +541,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
         try {
           await nothing(
             204,
-            (via) => client.POST("/v1/key/revoke", { ...via, parseAs: "text" }),
+            (via) => client.POST("/v1/key/revoke", { ...via, parseAs: "stream" }),
             o,
           );
         } catch (error) {
@@ -584,7 +589,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
               client.DELETE("/v1/posts/{post_id}", {
                 ...via,
                 params: { path: { post_id: postId } },
-                parseAs: "text",
+                parseAs: "stream",
               }),
             o,
           ),
@@ -816,7 +821,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
               params: { path: { run } },
               body: update,
               bodySerializer: () => json,
-              parseAs: "text",
+              parseAs: "stream",
             }),
           o,
         ),

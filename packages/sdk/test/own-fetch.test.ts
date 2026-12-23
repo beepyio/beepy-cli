@@ -170,6 +170,7 @@ describe("an own fetch whose response is not the runtime's own", () => {
       const responses = [
         new LibraryResponse(body, status),
         byHand({ status, body: null, text: undefined, json: undefined }),
+        byHand({ status, body: null, text: undefined, json: undefined, ok: undefined }),
       ];
       for (const response of responses) {
         const { beepy, fetch } = withFetch(() => response);
@@ -301,22 +302,216 @@ describe("the reason of a call that failed", () => {
 });
 
 describe("the response a middleware sees", () => {
-  it("names the address of the call", async () => {
+  type See = (response: Response) => unknown;
+  const PROBLEM = JSON.stringify({ title: "Key revoked", code: "unauthorized" });
+  const HEADERS = { "Content-Type": "application/json", "X-Request-Id": "req_1" };
+  const FORM = { "Content-Type": "application/x-www-form-urlencoded" };
+
+  /** What `see` makes of the response of one `posts.create`, and how the call ends when `see` gives back a response. */
+  async function through(see: See, make: () => unknown) {
+    const { beepy, fetch } = withFetch(make);
+    const seen: unknown[] = [];
+    beepy.client.use({
+      onResponse: async ({ response }) => {
+        const result = await see(response);
+        if (result instanceof Response) return result;
+        seen.push(result);
+        return undefined;
+      },
+    });
+    const end = await beepy.posts.create(POST).catch((error: unknown) => error);
+    return { end, seen: seen[0], calls: fetch.mock.calls.length };
+  }
+  const answer =
+    (body: string | null, status: number, headers: HeadersInit = HEADERS, statusText = "Said") =>
+    () =>
+      new Response(body, { status, statusText, headers });
+  const library = (text: string, status: number, over: object = {}) =>
+    Object.assign(new LibraryResponse(Readable.from([Buffer.from(text)]), status), {
+      headers: new Headers(HEADERS),
+      ...over,
+    });
+  const factsOf = (r: Response) => ({
+    ok: r.ok,
+    status: r.status,
+    statusText: r.statusText,
+    url: r.url,
+    type: r.type,
+    redirected: r.redirected,
+    requestId: r.headers.get("X-Request-Id"),
+  });
+
+  it("has the address, type and headers of the runtime's own, and so has its clone", async () => {
     await withServer(
       (_request, response) => {
-        response.writeHead(201, { "Content-Type": "application/json" }).end(TEXT);
+        response.writeHead(201, { ...HEADERS, "Set-Cookie": ["a=1", "b=2"] }).end(TEXT);
       },
       async (baseUrl) => {
+        const plain = factsOf(await fetch(`${baseUrl}/v1/posts`));
+        expect(plain).toMatchObject({ url: `${baseUrl}/v1/posts`, type: "basic", ok: true });
         const beepy = createBeepy({ apiKey: API_KEY, baseUrl });
-        const seen: string[] = [];
+        const seen: Response[] = [];
         beepy.client.use({
           onResponse: ({ response }) => {
-            seen.push(response.url);
+            seen.push(response, response.clone(), response.clone().clone());
           },
         });
         await beepy.posts.create(POST);
-        expect(seen).toEqual([`${baseUrl}/v1/posts`]);
+        expect(seen.map(factsOf)).toEqual([plain, plain, plain]);
+        for (const { headers } of seen) expect(headers.getSetCookie()).toEqual(["a=1", "b=2"]);
       },
     );
+  });
+
+  it.each<[string, () => unknown, object]>([
+    ["an error", answer(PROBLEM, 401), { ok: false, status: 401, statusText: "Said" }],
+    [
+      "a status the runtime's own cannot have",
+      () => library(PROBLEM, 600),
+      { ok: false, status: 600 },
+    ],
+    [
+      "a statusText the runtime's own cannot have",
+      () => library(TEXT, 201, { statusText: "Создано" }),
+      { ok: true, status: 201, statusText: "Создано" },
+    ],
+    [
+      "an answer that was redirected",
+      () =>
+        Object.defineProperties(answer(TEXT, 201)(), {
+          redirected: { value: true },
+          url: { value: "https://proxy.example/" },
+        }),
+      { redirected: true, url: "https://proxy.example/", status: 201 },
+    ],
+  ])("says the same as its clones: %s", async (_what, make, facts) => {
+    const { seen } = await through((r) => [r, r.clone(), r.clone().clone()].map(factsOf), make);
+    const all = { requestId: "req_1", ...facts };
+    expect(seen).toMatchObject([all, all, all]);
+  });
+
+  it("keeps headers that only have get on a clone, and never reads them as a list", async () => {
+    const headers = { get: (name: string) => (name === "X-Request-Id" ? "req_1" : null) };
+    const { seen } = await through(
+      (r) => [r.clone().headers.get("X-Request-Id"), r.clone().headers.get("get")],
+      () => library(TEXT, 201, { headers }),
+    );
+    expect(seen).toEqual(["req_1", null]);
+  });
+
+  it.each<[string, See]>([
+    ["itself", (r) => r],
+    ["a clone", (r) => r.clone()],
+    ["a clone of a clone", (r) => r.clone().clone()],
+    [
+      "a clone, after it was read",
+      async (r) => {
+        const copy = r.clone();
+        await r.text();
+        return copy;
+      },
+    ],
+    [
+      "itself, after a clone was read",
+      async (r) => {
+        await r.clone().text();
+        return r;
+      },
+    ],
+    ["a new Response from it", (r) => new Response(r.body, r)],
+  ])("ends the call as without a middleware when it gives back %s", async (_what, see) => {
+    const refused = await through(see, answer(PROBLEM, 401));
+    expect(refused.end).toMatchObject({ code: "unauthorized", status: 401, requestId: "req_1" });
+    const sent = await through(see, answer(TEXT, 201));
+    expect(sent.end).toMatchObject({ data: CREATED });
+    let calls = 0;
+    const busyOnce = () => (++calls === 1 ? answer("{}", 503)() : answer(TEXT, 201)());
+    const again = await through(see, busyOnce);
+    expect(again).toMatchObject({ end: { data: CREATED }, calls: 2 });
+  });
+
+  it("has a clone of its own: what is done to one does not reach the other", async () => {
+    const { seen } = await through(
+      async (r) => {
+        const copy = r.clone();
+        copy.headers.set("X-Request-Id", "other");
+        await copy.text();
+        return [r.headers.get("X-Request-Id"), r.bodyUsed, copy.bodyUsed];
+      },
+      answer(TEXT, 201),
+    );
+    expect(seen).toEqual(["req_1", false, true]);
+  });
+
+  it("cannot be cloned or read again once it was read, also when it was empty", async () => {
+    for (const text of [TEXT, ""]) {
+      const { seen } = await through(
+        async (r) => {
+          const read = await r.text();
+          const cloned = await caught(Promise.resolve().then(() => r.clone()));
+          return [read, r.bodyUsed, cloned, await caught(r.text())];
+        },
+        answer(text, 201),
+      );
+      expect(seen).toEqual([text, true, expect.any(TypeError), expect.any(TypeError)]);
+    }
+  });
+
+  it("gives its body in every form", async () => {
+    const forms = async (r: Response) => [
+      (await r.clone().json()) as unknown,
+      (await r.clone().arrayBuffer()).byteLength,
+      (await r.clone().blob()).type,
+      (await r.blob()).type,
+    ];
+    const type = "application/json";
+    const size = Buffer.byteLength(TEXT);
+    expect((await through(forms, answer(TEXT, 201))).seen).toEqual([CREATED, size, type, type]);
+    const form = async (r: Response) => [
+      (await r.clone().formData()).get("a"),
+      (await r.formData()).get("a"),
+    ];
+    expect((await through(form, answer("a=1", 201, FORM))).seen).toEqual(["1", "1"]);
+  });
+
+  it("lets a middleware lay its own values over it", async () => {
+    const { seen } = await through(
+      (r) => {
+        Object.defineProperty(r, "url", { value: "https://other.example/" });
+        Object.defineProperty(r, "status", { value: 202 });
+        r.clone = () => new Response("mine");
+        return [r.url, r.status, r.clone().url, Object.keys(r), r instanceof Response];
+      },
+      answer(TEXT, 201),
+    );
+    expect(seen).toEqual(["https://other.example/", 202, "", [], true]);
+  });
+
+  it("still has the body of an answer that the call itself does not read", async () => {
+    for (const make of [answer('{"seq":4}', 202), () => library('{"seq":4}', 202)]) {
+      const seen: unknown[] = [];
+      const { beepy } = withFetch(make);
+      beepy.client.use({
+        onResponse: async ({ response }) => {
+          seen.push(await response.json(), response.status);
+        },
+      });
+      await beepy.runs.heartbeat(ASK_ID);
+      expect(seen).toEqual([{ seq: 4 }, 202]);
+    }
+  });
+
+  it("lets go of a body nobody read, also when a middleware gives back a clone", async () => {
+    for (const see of [(r: Response) => r, (r: Response) => r.clone()]) {
+      const cancel = vi.fn();
+      const { beepy } = withFetch(
+        () => new Response(new ReadableStream({ cancel }), { status: 202 }),
+      );
+      beepy.client.use({ onResponse: ({ response }) => see(response) });
+      await beepy.runs.heartbeat(ASK_ID);
+      await vi.waitFor(() => {
+        expect(cancel).toHaveBeenCalledTimes(1);
+      });
+    }
   });
 });

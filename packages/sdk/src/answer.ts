@@ -8,8 +8,11 @@ const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
 /** What a runtime calls an answer it cannot unpack (zlib, Brotli and Zstandard in Node.js and Bun). */
 const NOT_UNPACKED = /^(Z_|ERR__ERROR_FORMAT|ERR_BROTLI|ERR_ZSTD|Zlib|Brotli|Zstd)/;
 
+/** The statuses whose answer has no body: the runtime's own `Response` refuses even an empty one. */
+const BODYLESS = new Set([204, 205]);
+
 /** Lets go of what is still coming: `cancel` of a web stream, `destroy` of a Node.js stream, `return` of a generator. */
-function drop(source: unknown): void {
+export function drop(source: unknown): void {
   const { cancel, destroy, return: end } = (source ?? {}) as Record<string, unknown>;
   const stop = [cancel, destroy, end].find((method) => typeof method === "function");
   if (stop === undefined) return;
@@ -63,7 +66,7 @@ async function readAll(
   pieces: Pieces,
   response: Response,
   signal: AbortSignal,
-): Promise<Uint8Array<ArrayBuffer> | null> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const parts: Uint8Array[] = [];
   let size = 0;
   const stop = () => {
@@ -88,7 +91,6 @@ async function readAll(
   } finally {
     signal.removeEventListener("abort", stop);
   }
-  if (size === 0) return null;
   const whole = new Uint8Array(size);
   let at = 0;
   for (const part of parts) {
@@ -98,25 +100,54 @@ async function readAll(
   return whole;
 }
 
+/** What a response says about itself, next to its body. */
+const FACTS = ["ok", "status", "statusText", "url", "type", "redirected", "headers"] as const;
+type Facts = Pick<Response, (typeof FACTS)[number]>;
+
+/** `made` with those of `facts` laid over it that it does not have itself; a clone of it gets them too. */
+function withFacts(made: Response, facts: Facts): Response {
+  const own: PropertyDescriptorMap = {
+    // The runtime's `clone` copies only what `made` was built with.
+    clone: {
+      value: () => withFacts(Response.prototype.clone.call(made), facts),
+      configurable: true,
+      writable: true,
+    },
+  };
+  for (const name of FACTS) {
+    const same = name === "headers" ? facts.headers instanceof Headers : made[name] === facts[name];
+    if (!same) own[name] = { value: facts[name], configurable: true };
+  }
+  return Object.defineProperties(made, own);
+}
+
 /**
- * The response with this body. Its status, address and headers stay those it came with: a new `Response` has no address
- * and refuses some that an own `fetch` may give (a status above 599, a `statusText` that is not ASCII, headers that only
- * have `get`).
+ * The response with this body. It is built with the status, `statusText` and headers it came with, so whatever is done
+ * with it (a clone, `blob()`, `new Response(r.body, r)`) knows them. Only what a new `Response` cannot be given is laid
+ * over it: the address, and what an own `fetch` or a server may send but the runtime refuses (a status above 599, a
+ * `statusText` outside Latin-1, headers that only have `get`).
  */
 function withBody(response: Response, body: Uint8Array<ArrayBuffer> | null): Response {
-  const { ok, status, statusText, url, headers } = response;
-  return Object.defineProperties(new Response(body), {
-    ok: { value: ok },
-    status: { value: status },
-    statusText: { value: statusText },
-    url: { value: url },
-    headers: { value: headers },
-  });
+  const { ok, status, statusText, url, type, redirected, headers } = response;
+  const init: ResponseInit = {};
+  const listed = Symbol.iterator in ((headers as Headers | undefined) ?? {});
+  for (const part of [{ status }, { statusText }, listed ? { headers } : {}]) {
+    try {
+      // Tried without the bytes: each try would copy them.
+      new Response(body === null ? null : "", part);
+      Object.assign(init, part);
+    } catch {
+      // Refused: laid over it below.
+    }
+  }
+  const facts = { ok, status, statusText, url, type, redirected, headers };
+  return withFacts(new Response(body, init), facts);
 }
 
 /**
  * The answer with its body read. The status decides first: a redirect fails at once, and an answer with the status
- * `done` needs no body, so neither waits for one that is cut or never comes. A body that cannot be unpacked, or is too
+ * `done` needs no body, so neither waits for one that is cut or never comes. The latter goes on with its body unread, for
+ * a middleware that wants it; the caller has to {@link drop} it. A body that cannot be unpacked, or is too
  * large, is an API error with the answer's status: the call reached a server, so it is no lost connection.
  *
  * An own `fetch` may give less than a whole `Response`. One whose body does not come in pieces goes on as it is, and
@@ -138,9 +169,13 @@ export async function readAnswer(
     throw new BeepyNetworkError(origin, "redirect");
   }
   if (status === done) {
+    if (response.ok) return response;
+    // An object that does not say `ok`: its body would be read as that of an error.
     drop(response.body);
     return withBody(response, null);
   }
   const pieces = piecesOf(response);
-  return pieces === null ? response : withBody(response, await readAll(pieces, response, signal));
+  if (pieces === null) return response;
+  const body = await readAll(pieces, response, signal);
+  return withBody(response, body.byteLength === 0 && BODYLESS.has(status) ? null : body);
 }
