@@ -32,9 +32,9 @@
 
 ## What it is
 
-`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iOS, Android). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer and exit with it.
+`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iPhone and iPad; Android is coming soon). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer and exit with it.
 
-Beepy is not a push-notification service for your own app: it cannot reach your app's users. Everything goes to members of your Beepy workspace, in the Beepy mobile app.
+Beepy is not a push-notification service for your own app: it cannot reach your app's users. Everything goes to members of your Beepy workspace, in the Beepy mobile app. To reach your app's own users, with their consent, there is [Beepy Connect](https://docs.beepy.io/connect).
 
 ## Install
 
@@ -65,6 +65,8 @@ beepy send "Hello from my terminal"
 # 3. Ask, wait, use the answer
 beepy ask --confirm "Ship it?" && echo "Approved"
 ```
+
+Asks need a paid plan (Pro or higher).
 
 No browser (server, CI, AI agent)? Make an API key in the web dashboard and set `BEEPY_API_KEY` instead of step 1.
 

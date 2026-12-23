@@ -2,7 +2,7 @@
 
 Every detail behind the short [README](../README.md). For the options of one command, run `beepy <command> --help`.
 
-Beepy sends posts and asks to you and your team in the Beepy mobile app. It is not a push-notification service or SDK for your own app: it cannot reach your app's users.
+Beepy sends posts and asks to you and your team in the Beepy mobile app. It is not a push-notification service or SDK for your own app: it cannot reach your app's users. To reach your app's own users, with their consent, there is [Beepy Connect](https://docs.beepy.io/connect).
 
 - [Words used here](#words-used-here)
 - [Install](#install)
@@ -201,7 +201,7 @@ beepy send "Build failed" --body @build.log --body-type log
 
 - The same post (same title, text and options) sent again to the same channel with the same key within a minute is not sent again. The CLI prints `Not sent again` with the reason and exits 0. To send it anyway, wait a minute or change the title or text.
 - Every send carries an idempotency key. When the API cannot be reached or is busy, the CLI tries up to 3 times in all with the same key, so a retry never sends a second post.
-- `--idempotency-key <key>` reuses your own key across runs, for example in a CI job that is re-run.
+- `--idempotency-key <key>` reuses your own key across runs, for example in a CI job that is re-run. This is for `send`: with `ask`, a used key brings back the old ask with its old answer, so every decision needs a new key ([The same key again](#the-same-key-again)).
 
 **Test key.** With a test key the CLI prints `Test key: nothing is delivered.`
 
@@ -256,7 +256,7 @@ All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the
 
 ### Other options
 
-`--kind` (what the ask is about: one short word of `a-z 0-9 _`, up to 32, such as `deploy`, `delete`, `spend` or `access`; default `other`), `--ref <id>` (your own ID, sent back with the ask), `--channel`, `--priority`, `--tone`, `--tag`, `--url`, `--idempotency-key` and `--dry-run` work as in [Sending a post](#sending-a-post). Running again with the same `--idempotency-key` does not send a second ask.
+`--kind` (what the ask is about: one short word of `a-z 0-9 _`, up to 32, such as `deploy`, `delete`, `spend` or `access`; default `other`), `--ref <id>` (your own ID, sent back with the ask), `--channel`, `--priority`, `--tone`, `--tag`, `--url`, `--idempotency-key` and `--dry-run` work as in [Sending a post](#sending-a-post). Running again with the same `--idempotency-key` does not send a second ask: it brings back the old one with its old answer, so use a new key for every decision.
 
 ### The same key again
 
@@ -272,7 +272,7 @@ When the CLI itself tries again after a lost answer, that is the same run: an Ap
 ### Test keys and plans
 
 - With a test key nobody is asked and the CLI prints `TEST`. Without `--test-answer` nobody answers, and the ask expires. `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways (for `--confirm`: `approve` or `deny`).
-- Asks are not on the Free plan.
+- Asks need a paid plan (Pro or higher).
 
 ## Wrapping a command with run
 
