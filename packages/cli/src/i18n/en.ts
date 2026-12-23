@@ -523,6 +523,7 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
     sentOpen: (channel: string, dot: string) => `Sent to ${channel} ${dot} Answer in Beepy`,
     replayed: (channel: string) => `Already sent to ${channel} with this idempotency key`,
     askId: (id: string) => `Ask ${id}`,
+    maybeOpen: (id: string) => `The ask was sent and may still be open in Beepy: ${id}`,
     notWaiting: "Not waiting (--no-wait): nobody has approved yet, so the exit code is 4.",
     dryRunNotApproved: "Nobody approves a dry run, so the exit code is 4.",
     test: (dot: string) => `TEST ${dot} test key: nobody is asked, nothing is delivered.`,
@@ -809,6 +810,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     mismatch: (name: string, has: string, got: string) =>
       `Profile ${name} is ${has}, but the browser signed in as ${got}.`,
     mismatchAfter: "Nothing changed; the new key was revoked. Use another --profile name.",
+    mismatchKeyLeft: "Nothing changed on this computer. Use another --profile name.",
+    newKeyLeft: "The new key could not be revoked; revoke it in the web dashboard.",
     envKeyWins: (what: string) => `BEEPY_API_KEY is set, so ${what} is ignored.`,
     profiles: "Profiles:",
     options: "Options:",
@@ -839,6 +842,8 @@ function networkWords(reason: string): string | null {
   if (reason === "ECONNREFUSED")
     return "connection refused, nothing answers at that address and port";
   if (reason === "ENOTFOUND" || reason === "EAI_AGAIN") return "address not found in DNS";
+  if (reason === "redirect")
+    return "the address answered with a redirect, which beepy does not follow";
   if (reason === "timeout" || reason === "ETIMEDOUT" || reason === "UND_ERR_CONNECT_TIMEOUT")
     return "no answer in time";
   if (reason === "ECONNRESET" || reason === "EPIPE" || reason === "UND_ERR_SOCKET")

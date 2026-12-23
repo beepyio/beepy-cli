@@ -18,7 +18,7 @@ async function readAll(response: Response): Promise<Uint8Array<ArrayBuffer> | nu
   const parts: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    let part: ReadableStreamReadResult<Uint8Array>;
+    let part: Awaited<ReturnType<typeof reader.read>>;
     try {
       part = await reader.read();
     } catch (error) {

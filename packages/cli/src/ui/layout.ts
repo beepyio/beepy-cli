@@ -72,11 +72,12 @@ export function count(n: number): string {
 
 /**
  * Text from outside the CLI (titles, channel and key names from the API) made safe for one terminal line: control and
- * bidi characters are removed, so no escape sequence can act; line breaks and tabs become spaces.
+ * bidi characters are removed, so no escape sequence can act; line breaks and tabs become spaces. A text the API left
+ * out is an empty one.
  */
-export function clean(text: string): string {
+export function clean(text: string | null | undefined): string {
   return (
-    text
+    (text ?? "")
       .replace(/[\t\n\r]+/g, " ")
       // eslint-disable-next-line no-control-regex -- control characters are what this removes
       .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")

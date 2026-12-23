@@ -9,7 +9,7 @@ import { createOutput, levels, type Output } from "../ui/output.js";
 import type { Background } from "../ui/style.js";
 import { detectBackground } from "../ui/theme.js";
 import { messages } from "../i18n/index.js";
-import { keyInUse, renderError, type KeyInUse } from "./render.js";
+import { keyInUse, renderError, type ErrorAfter, type KeyInUse } from "./render.js";
 
 /** What every command gets: the streams, the machine, and the exit code it ends with. */
 export interface Context {
@@ -29,6 +29,8 @@ export interface Scope {
   key: KeyInUse | null;
   /** Advice by problem code, shown under the API's error. */
   hints: Readonly<Record<string, string>>;
+  /** What an error leaves behind, once the command knows: lines under the error, and fields for its `--json` object. */
+  after: ErrorAfter | null;
   /** The global `--profile`, when given. */
   readonly profile: string | undefined;
   /** One warning line on stderr. */
@@ -91,6 +93,7 @@ export async function runAction(
   const scope: Scope = {
     key: null,
     hints: {},
+    after: null,
     profile: globals.profile,
     warn: (text) => {
       if (!out.json) out.hint(`${out.err.paint("warning", out.err.sym("warn"))} ${text}`);
@@ -99,7 +102,7 @@ export async function runAction(
   try {
     ctx.exitCode = await body(out, scope);
   } catch (error) {
-    ctx.exitCode = renderError(loud, error, scope.key, scope.hints);
+    ctx.exitCode = renderError(loud, error, scope.key, scope.hints, scope.after);
   }
 }
 

@@ -390,6 +390,8 @@ async function ask(
 
   // From here a 404 is about the ask itself, not the channel it went to.
   scope.hints = { insufficient_scope: messages.errors.hints.insufficient_scope };
+  // And whatever fails, the ask is on somebody's phone.
+  scope.after = { lines: [t.maybeOpen(clean(created.id))], json: { ask_id: created.id } };
   const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
   const exit = askExitCode(result, question.key, confirm);
   if (out.json) {

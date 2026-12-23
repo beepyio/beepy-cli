@@ -109,7 +109,9 @@ describe("send --dry-run", () => {
         Authorization: "Bearer bpy_live_...x7Qd",
         "Idempotency-Key": "nightly-42",
         "Content-Type": "application/json",
-        "User-Agent": expect.stringMatching(/^beepy-cli\/\S+ beepy-sdk-ts\/\S+$/) as unknown,
+        "User-Agent": expect.stringMatching(
+          /^beepy-cli\/\S+ beepy-sdk-ts\/\S+ node\/\d+\.\d+$/,
+        ) as unknown,
       },
       body: {
         title: "Disk 91 %",

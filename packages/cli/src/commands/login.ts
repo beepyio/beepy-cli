@@ -258,14 +258,21 @@ async function keep(
   try {
     info = await createApi(rt, apiUrl, fresh.key).getKey();
   } catch (error) {
-    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    if (fresh.madeByLogin && (await revokeWith(rt, apiUrl, fresh.key)) === false)
+      scope.after = { lines: [messages.errors.newKeyLeft] };
     throw error;
   }
   const identity = identityOf(info);
   const host = await learnIdentities(rt, apiUrl);
   const decision = decide(host, requested, target, identity);
   if (decision.kind === "refuse") {
-    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    const e = messages.errors;
+    // `null`: it no longer works. A key the person gave (`--with-key`) is theirs and is left alone.
+    const left = fresh.madeByLogin && (await revokeWith(rt, apiUrl, fresh.key)) === false;
+    const revoked = fresh.madeByLogin && !left;
+    scope.after = {
+      lines: [...(left ? [e.newKeyLeft] : []), revoked ? e.mismatchAfter : e.mismatchKeyLeft],
+    };
     throw new CliError(
       "profile_identity_mismatch",
       messages.errors.mismatch(decision.name, who(decision.has), who(identity)),

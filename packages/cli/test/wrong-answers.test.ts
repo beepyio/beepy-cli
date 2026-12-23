@@ -131,7 +131,6 @@ describe("beepy ask, when what comes back is no answer", () => {
     for (const answers of [
       {},
       { other: { options: ["prod"] } },
-      { answer: null },
       { answer: {} },
       { answer: { options: [] } },
       { answer: { text: "" } },
@@ -141,7 +140,7 @@ describe("beepy ask, when what comes back is no answer", () => {
       expect(stderr).toMatch(/^! .*no answer/m);
     }
     // A field of another type did not come from Beepy at all.
-    for (const wrong of [{ options: "prod" }, { options: [null] }, { text: 7 }]) {
+    for (const wrong of [null, { options: "prod" }, { options: [null] }, { text: 7 }]) {
       const { code, stdout, stderr } = await runAsk(answered(answer({ answer: wrong })), OPTIONS);
       expect([code, stdout]).toEqual([1, ""]);
       expect(stderr).toMatch(/\(200 http_200\)/);

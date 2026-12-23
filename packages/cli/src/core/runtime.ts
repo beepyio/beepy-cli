@@ -6,7 +6,7 @@ import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
-import { followEnvProxy, proxyAwareFetch } from "./proxy.js";
+import { directFetchOptions, followEnvProxy, proxyAwareFetch } from "./proxy.js";
 import { queryBackground } from "./terminal-query.js";
 import { windowsSystemDir } from "./windows-store.js";
 
@@ -469,7 +469,11 @@ function isCompiled(): boolean {
 export function processRuntime(): Runtime {
   const compiled = isCompiled();
   const proxied = followEnvProxy(process.env, compiled) === "followed";
-  const plainFetch = (request: Request) => fetch(request);
+  const plainFetch = (request: Request) =>
+    fetch(
+      request,
+      compiled ? (directFetchOptions(new URL(request.url)) as RequestInit) : undefined,
+    );
   return {
     env: process.env,
     platform: process.platform,

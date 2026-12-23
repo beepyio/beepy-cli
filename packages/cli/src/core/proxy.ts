@@ -18,6 +18,25 @@ export type ProxyState =
 
 let state: ProxyState = "none";
 
+/** This computer: a proxy there would get the key in plain text, and could not reach the address meant. */
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** The variables with this computer added to the hosts that go past the proxy. */
+function withDirectLoopback(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const given = (env.no_proxy ?? env.NO_PROXY ?? "").trim();
+  // Alone it means no proxy at all; in a list it would be read as a host.
+  if (given === "*") return env;
+  const direct = [given, ...LOOPBACK_HOSTS, "::1"]
+    .filter((entry) => entry !== "")
+    .join(",");
+  return { ...env, no_proxy: direct, NO_PROXY: direct };
+}
+
+/** Bun's `fetch` follows the proxy variables by itself; these options keep a call to this computer away from the proxy. */
+export function directFetchOptions(url: URL): { readonly proxy: false } | undefined {
+  return LOOPBACK_HOSTS.includes(url.hostname) ? { proxy: false } : undefined;
+}
+
 interface ProxyHooks {
   readonly setGlobalProxyFromEnv?: (env?: NodeJS.ProcessEnv) => unknown;
 }
@@ -29,15 +48,18 @@ export function followEnvProxy(
   hooks: ProxyHooks = http as ProxyHooks,
 ): ProxyState {
   if (proxyVariable(env) === null) state = "none";
-  else if (compiled || (env.NODE_USE_ENV_PROXY ?? "") === "1") state = "followed";
-  else if (typeof hooks.setGlobalProxyFromEnv === "function") {
+  else if (compiled) state = "followed";
+  else {
+    // With the switch Node follows them already; the call again only adds the direct hosts.
+    const following = (env.NODE_USE_ENV_PROXY ?? "") === "1";
     try {
-      hooks.setGlobalProxyFromEnv(env);
-      state = "followed";
+      const { setGlobalProxyFromEnv } = hooks;
+      setGlobalProxyFromEnv?.(withDirectLoopback(env));
+      state = following || setGlobalProxyFromEnv !== undefined ? "followed" : "unsupported";
     } catch {
-      state = "unsupported";
+      state = following ? "followed" : "unsupported";
     }
-  } else state = "unsupported";
+  }
   return state;
 }
 
@@ -66,14 +88,14 @@ function exempt(env: NodeJS.ProcessEnv, url: URL): boolean {
     });
 }
 
-/** The proxy a request to `url` goes through, by the usual rule (https: HTTPS_PROXY, else HTTP_PROXY); null for none. */
+/** The proxy a request to `url` goes through, by the usual rule (https: HTTPS_PROXY, else HTTP_PROXY); null for none, as for this computer. */
 export function proxyFor(env: NodeJS.ProcessEnv, url: URL): string | null {
   const names =
     url.protocol === "https:"
       ? ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]
       : ["HTTP_PROXY", "http_proxy"];
   const name = names.find((n) => (env[n] ?? "").trim() !== "") ?? null;
-  return name === null || exempt(env, url) ? null : name;
+  return name === null || LOOPBACK_HOSTS.includes(url.hostname) || exempt(env, url) ? null : name;
 }
 
 /** Statuses a forwarding proxy answers with itself when it cannot reach the address, or wants a sign-in. */
