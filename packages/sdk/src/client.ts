@@ -22,7 +22,8 @@ export function checkedBaseUrl(raw: string = DEFAULT_BASE_URL): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new TypeError(`baseUrl is not a URL: ${raw}`);
+    // Never quote it: a key given as the address by mistake would end in logs.
+    throw new TypeError("baseUrl is not a URL");
   }
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
     throw new TypeError("baseUrl must not hold a user name, password, query or fragment");
