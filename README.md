@@ -104,17 +104,17 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 <details>
 <summary>Every exit code</summary>
 
-| Code | Meaning                                                                 |
-| ---- | ----------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm`: approved, and only then                      |
-| 1    | Error: not signed in, key refused, API not reachable, post not found …  |
-| 2    | `ask --wait`: the ask expired without an answer                         |
-| 3    | `ask --wait`: the ask was canceled                                      |
-| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open     |
-| 5    | `ask --confirm`: denied, or any answer that is not Approve              |
-| 64   | Usage error: unknown option, invalid value, no title, no channel chosen |
-| 75   | Paused by Beepy for a while; try again later                            |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                   |
+| Code | Meaning                                                                                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                                                                            |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was answered before this run |
+| 2    | `ask --wait`: the ask expired without an answer                                                                               |
+| 3    | `ask --wait`: the ask was canceled                                                                                            |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                           |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                    |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                                       |
+| 75   | Paused by Beepy for a while; try again later                                                                                  |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                         |
 
 `beepy run` exits with the wrapped command's own code. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
 

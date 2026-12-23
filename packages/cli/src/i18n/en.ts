@@ -501,6 +501,8 @@ Examples:
         "How long the ask stays open: 1m to 7d (default: as long as the wait, 1m to 1h; without a wait 1h)",
       kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
       ref: "Your own ID (a job, an order); sent back with the ask",
+      idempotencyKey:
+        "Send this key so a repeated run does not ask twice (kept 24 h); --confirm takes no answer from before the run",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
       body: "More text under the question (counts toward the 1,000-character text): - for stdin, @file, or the value",
     },
@@ -546,6 +548,8 @@ an --expires-in longer than the wait it stays open, but starts nothing.
     answered: (by: string | null, em = asIs) =>
       by === null ? em("Answered") : `${em("Answered")} ${by}`,
     after: (after: string) => `after ${after}`,
+    /** What was answered and when, for an answer from before this run. */
+    at: (what: string, time: string) => `${what} at ${time}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     unknownStatus: (status: string) =>
       `No answer: the ask ended with the status "${status}", which this version of beepy does not know.`,
@@ -756,6 +760,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ask_question_missing:
       "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
     ask_title_missing: "The ask needs a question.",
+    ask_already_answered: (what: string) => `This ask was answered before this run: ${what}.`,
+    ask_already_answered_hint: "Nobody was asked now. To ask again, use a new --idempotency-key.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",

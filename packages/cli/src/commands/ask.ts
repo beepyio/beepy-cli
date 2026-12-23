@@ -12,6 +12,7 @@ import {
   waitSeconds,
 } from "../core/ask-input.js";
 import {
+  answeredBefore,
   answerText,
   askExitCode,
   chosenOptions,
@@ -170,8 +171,8 @@ function header(
 
 /** "by Dana Whitfield", "by Sam Lee (stand-in)", "by Beepy (TEST)", or null when the API does not name the person. */
 function answeredBy(ask: Ask): string | null {
-  const answer = ask.answer;
-  if (answer === null) return null;
+  const answer = ask.answer as Ask["answer"] | undefined;
+  if (answer === null || answer === undefined) return null;
   if (answer.source === "test") return t.byTest;
   const person = answer.answered_by as typeof answer.answered_by | undefined;
   if (person === null || person === undefined) return null;
@@ -192,6 +193,26 @@ function chosenLabels(ask: Ask, question: AskQuestion): string[] {
 /** A field of the ask for a line; "?" when the server left it out, so the line that says what happened still comes. */
 const shown = (value: unknown): string => (typeof value === "string" ? clean(value) : "?");
 
+/** A time of the ask as the person reads it; null when it is missing or no date. */
+const timeText = (rt: Runtime, iso: unknown): string | null =>
+  typeof iso === "string"
+    ? timeOfDay(iso, rt.now(), { locale: messages.format.locale, timeZone: rt.env.TZ })
+    : null;
+
+/** "Approved by Dana Whitfield at 14:33": the answer of an ask that `--confirm` does not take. */
+function oldAnswer(rt: Runtime, ask: Ask, question: AskQuestion): string {
+  const by = answeredBy(ask);
+  const exit = askExitCode({ ask, end: "answered" }, question, true);
+  const what =
+    exit === ExitCode.Ok
+      ? t.approved(by)
+      : exit === ExitCode.AskDenied
+        ? t.denied(by)
+        : t.answered(by);
+  const time = timeText(rt, (ask.answer as Ask["answer"] | undefined)?.answered_at);
+  return time === null ? what : t.at(what, time);
+}
+
 /** The one line that says how the wait ended. */
 function resultLine(
   rt: Runtime,
@@ -201,11 +222,7 @@ function resultLine(
   o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode },
 ): string {
   const { ask } = result;
-  const until = () =>
-    timeOfDay(ask.expires_at, rt.now(), {
-      locale: messages.format.locale,
-      timeZone: rt.env.TZ,
-    }) ?? shown(ask.expires_at);
+  const until = () => timeText(rt, ask.expires_at) ?? shown(ask.expires_at);
   const lead = (role: Role, symbol: SymbolName, text: string) =>
     `${s.paint(role, s.sym(symbol))} ${text}`;
   const em = (text: string) => s.bold(text);
@@ -367,8 +384,15 @@ async function ask(
     out.json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey(), onRetry);
   const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, onRetry));
   const request = askBody(message, question, choice.channelId, o, extra, test);
+  const tries = { count: 0, firstAt: 0, lastAt: 0 };
+  const create = () => {
+    tries.lastAt = rt.now();
+    if (tries.count === 0) tries.firstAt = tries.lastAt;
+    tries.count += 1;
+    return api.createAsk(request, key);
+  };
   const { data: created, replayed } = await toChannel(wanted, () =>
-    withRetries(rt, () => api.createAsk(request, key), onRetry),
+    withRetries(rt, create, onRetry),
   );
 
   const lines = linesFor(out, waitS === null);
@@ -385,6 +409,16 @@ async function ask(
       },
     );
     tagWarnings(out, created.ignored_tags);
+  }
+  // `--confirm` with a key used before: a yes given to an earlier run is not a yes to this one.
+  if (
+    confirm &&
+    o.idempotencyKey !== undefined &&
+    answeredBefore(created, tries, api.serverTime())
+  ) {
+    const detail = messages.errors.ask_already_answered_hint;
+    scope.after = { lines: [], json: { detail, ask_id: created.id, ask: created } };
+    throw new CliError("ask_already_answered", oldAnswer(rt, created, question));
   }
   if (waitS === null) {
     if (out.json) out.data(created);
@@ -441,7 +475,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .option("--tag <tag>", messages.send.options.tag, collect)
     .option("--url <url>", messages.send.options.url)
     .option("--body <source>", t.options.body)
-    .option("--idempotency-key <key>", messages.send.options.idempotencyKey)
+    .option("--idempotency-key <key>", t.options.idempotencyKey)
     .optionsGroup(t.groups.testing)
     .option("--test-answer <answer>", t.options.testAnswer)
     .option("--dry-run", messages.dryRun.option)
