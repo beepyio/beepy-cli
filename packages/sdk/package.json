@@ -47,7 +47,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "generate": "openapi-typescript openapi/public.v1.yaml --output src/generated/public-v1.ts --root-types --root-types-no-schema-prefix",
+    "generate": "node scripts/generate-types.ts",
     "openapi:sync": "node scripts/openapi-sync.ts",
     "prepack": "node ../../scripts/pack-license.ts add",
     "postpack": "node ../../scripts/pack-license.ts remove"
