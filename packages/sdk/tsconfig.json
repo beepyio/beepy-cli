@@ -4,7 +4,11 @@
     "noEmit": true,
     "lib": ["ES2023", "DOM"],
     "types": ["node"],
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@beepyio/sdk": ["./src/index.ts"],
+      "@beepyio/sdk/testing": ["./src/testing.ts"]
+    }
   },
   "include": ["src", "test", "scripts"]
 }

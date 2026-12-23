@@ -136,6 +136,65 @@ Calls are tried up to 3 times, with the same idempotency key on every try, when 
 10 seconds is not waited for and the error is thrown. A quota (`limit_exceeded`) and other `4xx` are thrown at once. Set
 `maxTries: 1` to turn retries off, and `onRetry` to hear about each one.
 
+## Check a webhook signature
+
+Beepy signs every webhook event. Check the raw body before you parse it. An event can arrive more than once: skip an `event.id`
+you have already handled.
+
+```ts
+import { Webhook } from "@beepyio/sdk";
+
+const webhook = new Webhook(process.env.BEEPY_WEBHOOK_SECRET ?? "");
+const event = await webhook.verify(rawBody, request.headers); // throws BeepyWebhookError
+```
+
+`rawBody` is the body as received, in bytes or text: `await request.text()` of a `Request`, or `req.body` in Express with
+`express.raw({ type: "*/*" })`.
+
+## Test your code
+
+Test your code with no network, no API key and no real wait. Give it `fake.client` and say what the person answers.
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { approved, type Beepy } from "@beepyio/sdk";
+import { createFakeBeepy } from "@beepyio/sdk/testing";
+
+async function deploy(beepy: Beepy, version: string) {
+  const options = [
+    { key: "approve", label: "Approve", recommended: true },
+    { key: "deny", label: "Deny", recommended: false },
+  ];
+  const result = await beepy.asks.createAndWait({
+    title: `Ship ${version}?`,
+    kind: "deploy",
+    expires_in: 600,
+    questions: [{ key: "confirm", options, multi: false, allow_text: false }],
+  });
+  return approved(result);
+}
+
+test("approved", async () => {
+  const fake = createFakeBeepy();
+  fake.approve();
+  assert.equal(await deploy(fake.client, "v2.4.1"), true);
+  assert.equal(fake.sentAsks[0]?.title, "Ship v2.4.1?");
+});
+
+test("denied", async () => {
+  const fake = createFakeBeepy();
+  fake.deny();
+  assert.equal(await deploy(fake.client, "v2.4.1"), false);
+});
+```
+
+An ask without an answer in the script fails the test. A line of the script that no ask took is not reported, so check `fake.sentAsks`
+too. There are also `answer({ question: "option" })`, `expire()`, `noAnswer()`, `fail(status, code)` and `noNetwork()`. For the test of
+a webhook endpoint, `await signedEvent(secret, type, data)` gives the `payload` and `headers` of a signed event.
+
+To try the real API, use a [test key](#test-keys).
+
 ## Reference
 
 `createBeepy(options)`:
