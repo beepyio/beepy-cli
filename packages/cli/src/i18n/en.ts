@@ -545,7 +545,7 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     unknownStatus: (status: string) =>
       `No answer: the ask ended with the status "${status}", which this version of beepy does not know.`,
-    unreadable: "The ask counts as answered, but it holds no answer beepy can read.",
+    unreadable: "The ask counts as answered, but it holds no answer the question allows.",
     cancelledBy: {
       sender: "The ask was canceled by its sender.",
       member: "The ask was canceled by an Owner or Admin.",

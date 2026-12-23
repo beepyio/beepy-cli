@@ -241,10 +241,10 @@ An ask takes exactly one of these:
 | Ask                                | stdout with `--wait`                         | Exit code                                         |
 | ---------------------------------- | -------------------------------------------- | ------------------------------------------------- |
 | `--confirm`                        | a result line                                | 0 only on Approve, 5 on Deny or any other answer  |
-| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                   |
+| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 only on an answer the question allows           |
 | any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
 
-Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it, or a reply that is not about this ask.
+Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it or with one the question does not allow (another option, an empty text, a text without `--allow-text`), or a reply that is not about this ask.
 
 When a stand-in answers for the person asked, their answer counts like any other: `--confirm` exits 0 on their Approve too. The result line then says `(stand-in)`, and the ask in `--json` has `answer.answered_as: "stand_in"`.
 

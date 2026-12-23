@@ -393,14 +393,14 @@ async function ask(
   // And whatever fails, the ask is on somebody's phone.
   scope.after = { lines: [t.maybeOpen(clean(created.id))], json: { ask_id: created.id } };
   const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
-  const exit = askExitCode(result, question.key, confirm);
+  const exit = askExitCode(result, question, confirm);
   if (out.json) {
     out.data(result.ask);
     return exit;
   }
   const last = confirm ? linesFor(out, true) : lines;
   last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
-  if (!confirm && result.end === "answered") printAnswer(out, result.ask, question);
+  if (!confirm && exit === ExitCode.Ok) printAnswer(out, result.ask, question);
   return exit;
 }
 

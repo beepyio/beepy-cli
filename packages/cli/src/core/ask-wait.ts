@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { approved, type Ask } from "@beepyio/sdk";
+import { approved, type Ask, type AskQuestion } from "@beepyio/sdk";
 import { MAX_TRIES, type Api } from "./api.js";
 import { APPROVE, CONFIRM_KEY } from "./ask-input.js";
 import { ExitCode } from "./exit-codes.js";
@@ -64,13 +64,33 @@ export function answerText(ask: Ask, questionKey: string): string {
   return typeof text === "string" ? text : "";
 }
 
+/** A character a person can see: no space, no control character and no mark such as U+202E. */
+const VISIBLE = /[^\s\p{Cc}\p{Cf}]/u;
+
+/**
+ * Whether the ask holds an answer that this question allows: options it offers, each once and only one unless it is
+ * `multi`, and a text only with `allow_text`. A text with nothing to see is none. `question` is the one that was sent.
+ */
+function answersQuestion(ask: Ask, question: AskQuestion): boolean {
+  const chosen = chosenOptions(ask, question.key);
+  const text = answerText(ask, question.key);
+  if (text !== "" && !question.allow_text) return false;
+  if (chosen.length === 0) return VISIBLE.test(text);
+  const offered = new Set((question.options ?? []).map((option) => option.key));
+  return (
+    chosen.every((key) => offered.has(key)) &&
+    new Set(chosen).size === chosen.length &&
+    (chosen.length === 1 || question.multi)
+  );
+}
+
 /**
  * The exit code of a wait. `--confirm` exits 0 only on Approve (the SDK's `approved`): any other answer counts as
  * Deny (5), and every other end is non-zero, so `beepy ask --confirm … && deploy` never deploys on anything else.
- * Without it, 0 needs an answer to the question. An end or an answer this version does not know is a failure (1):
- * nothing may fall through to 0.
+ * Without it, 0 needs an answer that the question allows. An end or an answer this version does not know is a failure
+ * (1): nothing may fall through to 0.
  */
-export function askExitCode(result: WaitResult, questionKey: string, confirm: boolean): ExitCode {
+export function askExitCode(result: WaitResult, question: AskQuestion, confirm: boolean): ExitCode {
   const { ask } = result;
   switch (result.end) {
     case "answered":
@@ -79,9 +99,7 @@ export function askExitCode(result: WaitResult, questionKey: string, confirm: bo
         return approved(ask, { question: CONFIRM_KEY, option: APPROVE })
           ? ExitCode.Ok
           : ExitCode.AskDenied;
-      return chosenOptions(ask, questionKey).length > 0 || answerText(ask, questionKey) !== ""
-        ? ExitCode.Ok
-        : ExitCode.Failure;
+      return answersQuestion(ask, question) ? ExitCode.Ok : ExitCode.Failure;
     case "expired":
       return ExitCode.AskExpired;
     case "cancelled":

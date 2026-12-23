@@ -164,6 +164,47 @@ describe("beepy ask, when what comes back is no answer", () => {
     expect([good.code, good.stdout]).toEqual([0, "prod\n"]);
   });
 
+  const PICK = ["--option", "eu=Europe", "--option", "us=United States", "--wait"];
+  const EITHER = [...PICK, "--allow-text"];
+  const TEXT = ["--allow-text", "--wait"];
+
+  it.each<[string, readonly string[], unknown]>([
+    ["an option that was not offered", PICK, { options: ["asia"] }],
+    ["an option that was not offered, with a text allowed", EITHER, { options: ["asia"] }],
+    ["the label in place of the key", PICK, { options: ["Europe"] }],
+    ["an empty option", PICK, { options: [""] }],
+    ["an offered option and one that was not", PICK, { options: ["eu", "asia"] }],
+    ["two options where one is chosen", PICK, { options: ["eu", "us"] }],
+    ["the same option twice", PICK, { options: ["eu", "eu"] }],
+    ["a text where only options are allowed", PICK, { text: "somewhere" }],
+    ["an option and a text where only options are allowed", PICK, { options: ["eu"], text: "x" }],
+    ["an unknown option with a text that is allowed", EITHER, { options: ["asia"], text: "x" }],
+    ["an option where only a text is asked for", TEXT, { options: ["eu"] }],
+    ["an option beside the text that is asked for", TEXT, { options: ["eu"], text: "x" }],
+    ["a text of spaces", TEXT, { text: " \n " }],
+    ["a text with nothing to print", TEXT, { text: "\u0007\u202e" }],
+  ])("%s: exits 1 and prints no answer", async (_what, args, given) => {
+    const body = answered(answer({ answer: given }));
+    const { code, stdout, stderr } = await runAsk(body, args);
+    expect([code, stdout]).toEqual([1, ""]);
+    expect(stderr).toMatch(/^! .*no answer/m);
+    expect(stderr).not.toContain("Answered");
+    expect((await runAsk(body, [...args, "--json"])).code).toBe(1);
+  });
+
+  it.each<[string, readonly string[], unknown, string]>([
+    ["an option", PICK, { options: ["us"] }, "us\n"],
+    ["an option, the text left empty", PICK, { options: ["us"], text: "" }, "us\n"],
+    ["an option where a text is allowed too", EITHER, { options: ["eu"] }, "eu\n"],
+    ["a text in place of an option", EITHER, { options: [], text: "asia" }, "asia\n"],
+    ["an option and a text", EITHER, { options: ["eu"], text: "after lunch" }, "eu\nafter lunch\n"],
+    ["a text", TEXT, { options: [], text: "0" }, "0\n"],
+    ["a text, no options named", TEXT, { text: "none" }, "none\n"],
+  ])("%s: exits 0 and prints it", async (_what, args, given, printed) => {
+    const { code, stdout } = await runAsk(answered(answer({ answer: given })), args);
+    expect([code, stdout]).toEqual([0, printed]);
+  });
+
   it("an approve that says little about itself is still an approve", async () => {
     const bare = { answers: { confirm: { options: ["approve"] } } };
     const { code, stdout } = await runAsk(answered(bare), ["--confirm"]);
@@ -181,13 +222,33 @@ describe("beepy ask, when what comes back is no answer", () => {
 });
 
 describe("askExitCode", () => {
+  const TEXT = { key: "answer", multi: false, allow_text: true };
+
   it("is 1 for every end it does not know, whatever the ask says", () => {
     const yes = answered(answer({ confirm: { options: ["approve"] }, answer: { text: "yes" } }));
     for (const end of ["superseded", "pending", "", "toString", "__proto__", undefined, null, 0]) {
       const result = { ask: yes, end } as unknown as WaitResult;
-      expect(askExitCode(result, "confirm", true)).toBe(1);
-      expect(askExitCode(result, "answer", false)).toBe(1);
+      expect(askExitCode(result, { ...TEXT, key: "confirm" }, true)).toBe(1);
+      expect(askExitCode(result, TEXT, false)).toBe(1);
     }
+  });
+
+  it("takes several options only from a question that allows them", () => {
+    const options = ["eu", "us", "asia"].map((key) => ({ key, label: key, recommended: false }));
+    const question = { key: "answer", options, multi: true, allow_text: false };
+    const exit = (chosen: string[], multi: boolean) => {
+      const ask = answered(answer({ answer: { options: chosen } }));
+      return askExitCode(
+        { ask, end: "answered" } as unknown as WaitResult,
+        { ...question, multi },
+        false,
+      );
+    };
+    expect(exit(["eu", "us"], true)).toBe(0);
+    expect(exit(["eu"], true)).toBe(0);
+    expect(exit(["eu", "eu"], true)).toBe(1);
+    expect(exit(["eu", "mars"], true)).toBe(1);
+    expect(exit(["eu", "us"], false)).toBe(1);
   });
 });
 
