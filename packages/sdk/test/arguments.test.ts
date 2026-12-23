@@ -9,10 +9,16 @@ const QUESTION: AskCreate = { title: "Ship it?", kind: "deploy", expires_in: 600
 
 describe("a value no request can be made from is a TypeError before any request", () => {
   const calls: [string, (b: Beepy, id: string) => Promise<unknown>][] = [
+    ["posts.get", (b, id) => b.posts.get(id)],
     ["posts.resolve", (b, id) => b.posts.resolve(id)],
+    ["posts.retract", (b, id) => b.posts.retract(id)],
+    ["channels.get", (b, id) => b.channels.get(id)],
     ["asks.get", (b, id) => b.asks.get(id)],
+    ["asks.cancel", (b, id) => b.asks.cancel(id)],
     ["asks.wait", (b, id) => b.asks.wait(id)],
     ["asks.waitForAnswer", (b, id) => b.asks.waitForAnswer(id)],
+    ["runs.get", (b, id) => b.runs.get(id)],
+    ["runs.update", (b, id) => b.runs.update(id, { progress: 1 })],
     ["runs.heartbeat", (b, id) => b.runs.heartbeat(id)],
     ["runs.end", (b, id) => b.runs.end(id, { result: "succeeded" })],
   ];

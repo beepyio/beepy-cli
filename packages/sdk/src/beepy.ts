@@ -8,6 +8,7 @@ import {
   checkTimeLimit,
   checkWaitLimit,
   jsonBody,
+  jsonText,
 } from "./arguments.js";
 import {
   createBeepyClient,
@@ -25,23 +26,41 @@ import {
 import type {
   Ask,
   AskCreate,
+  AskPage,
+  AskStatus,
+  Channel,
   ChannelPage,
   ChannelType,
   KeyInfo,
   Post,
   PostCreate,
+  PostPage,
+  PostStatus,
   PostWriteResult,
   Run,
   RunEnd,
   RunStart,
+  RunUpdate,
+  Tone,
 } from "./generated/public-v1.js";
+import {
+  checkMethod,
+  checkPath,
+  queryText,
+  rawResponse,
+  type RawRequest,
+  type RawResponse,
+} from "./raw-request.js";
 import { defaultSleep, withRetries, type OnRetry, type Sleep } from "./retry.js";
 import {
   isAsk,
+  isAskPage,
+  isChannel,
   isChannelPage,
   isKeyInfo,
   isObject,
   isPost,
+  isPostPage,
   isPostWriteResult,
   isRun,
   type Guard,
@@ -109,6 +128,34 @@ export interface ChannelListParams {
   readonly cursor?: string | null;
 }
 
+/** Filters of {@link PostsResource.list}. Only those given are sent. */
+export interface PostListParams {
+  readonly channel_id?: string;
+  readonly status?: PostStatus;
+  /** `self`: only what this key sent. */
+  readonly sender?: "self" | "any";
+  readonly collapse_key?: string;
+  /** Only posts that carry every one of these tags. */
+  readonly tag?: readonly string[];
+  readonly tone?: Tone;
+  /** Posts per page. */
+  readonly limit?: number;
+  /** `next_cursor` of the page before. */
+  readonly cursor?: string | null;
+}
+
+/** Filters of {@link AsksResource.list}. Only those given are sent. */
+export interface AskListParams {
+  /** The `ref` you gave the ask. */
+  readonly ref?: string;
+  readonly status?: AskStatus;
+  readonly channel_id?: string;
+  /** Asks per page. */
+  readonly limit?: number;
+  /** `next_cursor` of the page before. */
+  readonly cursor?: string | null;
+}
+
 /** One answer of the wait call: the ask now, and while it is pending, when to call again. */
 export interface AskPoll {
   readonly ask: Ask;
@@ -152,11 +199,20 @@ export interface KeyResource {
 
 export interface PostsResource {
   create(post: PostCreate, o?: WriteOptions): Promise<Written<PostWriteResult>>;
+  get(postId: string, o?: CallOptions): Promise<Post>;
+  /** One page of posts; pass the page's `next_cursor` as `cursor` for the next. */
+  list(query?: PostListParams, o?: CallOptions): Promise<PostPage>;
   /** Marks a post as resolved (the problem it reported is over). Safe to repeat, so it takes no idempotency key. */
   resolve(postId: string, o?: CallOptions): Promise<Written<Post>>;
+  /**
+   * Takes back a post this key sent: it leaves every list, and a pending ask on it is cancelled. On the Free plan its
+   * content is gone for good. Safe to repeat. It is done only when the API says so (`204`).
+   */
+  retract(postId: string, o?: CallOptions): Promise<void>;
 }
 
 export interface ChannelsResource {
+  get(channelId: string, o?: CallOptions): Promise<Channel>;
   /**
    * One page of the API channels the key reaches; pass the page's `next_cursor` for the next. With an object, exactly
    * the filters it holds are sent: `list({})` lists channels of every type.
@@ -168,6 +224,13 @@ export interface AsksResource {
   create(ask: AskCreate, o?: WriteOptions): Promise<Written<Ask>>;
   /** An answer that is not this ask (another `id`, or no `id` or `status`) throws, here and in every wait. */
   get(askId: string, o?: CallOptions): Promise<Ask>;
+  /** One page of asks; pass the page's `next_cursor` as `cursor` for the next. */
+  list(query?: AskListParams, o?: CallOptions): Promise<AskPage>;
+  /**
+   * Cancels a pending ask this key made, and returns it. Safe to repeat. An ask that has ended is a `BeepyApiError` with
+   * the code `ask_already_answered` or `ask_expired`, and the ask in `problem.ask`.
+   */
+  cancel(askId: string, o?: CallOptions): Promise<Ask>;
   /** One wait call: held by the server while the ask is young, then the ask and when to call again. Not retried. */
   wait(askId: string, o?: CallOptions): Promise<AskPoll>;
   /**
@@ -190,6 +253,10 @@ export interface AsksResource {
 export interface RunsResource {
   /** Starts a run; an answer for a run already running with this key counts as `replayed`. */
   start(run: RunStart, o?: WriteOptions): Promise<Written<Run>>;
+  /** `run` is the run's ID or its `run_key`, here and below; a key that reaches several channels needs the ID. */
+  get(run: string, o?: CallOptions): Promise<Run>;
+  /** Reports a step or the progress. Only the fields given are sent. */
+  update(run: string, update: RunUpdate, o?: CallOptions): Promise<void>;
   /** Keeps a run from going stale (an empty update). */
   heartbeat(runId: string, o?: CallOptions): Promise<void>;
   /** The ended run, with `replayed` as in {@link Written}. */
@@ -203,7 +270,13 @@ export interface Beepy {
   readonly channels: ChannelsResource;
   readonly asks: AsksResource;
   readonly runs: RunsResource;
-  /** The typed HTTP client underneath, for calls without a resource method. */
+  /**
+   * Calls any operation of the API, also one without a method here, with the same key, time limit and errors. `path`
+   * starts with `/v1/`, its parts percent-encoded. A `GET` and a `DELETE` are tried again like every other call, any
+   * other method only with an `idempotencyKey`. What the answer holds is not checked.
+   */
+  request(method: string, path: string, o?: RawRequest): Promise<RawResponse>;
+  /** The typed HTTP client underneath. Unlike {@link Beepy.request} it does not try again or throw for an HTTP error. */
   readonly client: BeepyClient;
 }
 
@@ -220,6 +293,11 @@ interface CallLimits {
 interface Via {
   readonly signal: AbortSignal;
   readonly fetch: (request: Request) => Promise<Response>;
+}
+
+/** The client underneath, for a path and a method the contract's types need not know. */
+interface AnyClient {
+  request(method: string, path: string, init: object): Result<unknown>;
 }
 
 function isReplayed(response: Response): boolean {
@@ -381,6 +459,58 @@ export function createBeepy(options: BeepyOptions): Beepy {
       o,
     );
 
+  /** A page of what the filters let through. */
+  const page = <T>(
+    path: "/v1/posts" | "/v1/asks",
+    isPage: Guard<T>,
+    query: object = {},
+    o: CallOptions | undefined,
+  ) => {
+    const search = queryText(query);
+    return read(
+      (via) => client.GET(path, { ...via, params: { query }, querySerializer: () => search }),
+      (data, response) => checked(isPage, data, response),
+      o,
+    );
+  };
+
+  async function request(
+    method: string,
+    path: string,
+    { query, json, idempotencyKey, signal }: RawRequest = {},
+  ): Promise<RawResponse> {
+    checkMethod(method);
+    checkPath(path);
+    const search = queryText(query);
+    if (idempotencyKey !== undefined) checkIdempotencyKey(idempotencyKey);
+    const body = json === undefined || json === null ? undefined : jsonText(json);
+    if (body !== undefined && (method === "GET" || method === "HEAD")) {
+      throw new TypeError(`a ${method} cannot carry a body: use the option query`);
+    }
+    const o = signal === undefined ? {} : { signal };
+    const call = async () => {
+      const { data, error, response } = await send(
+        (via) =>
+          (client as unknown as AnyClient).request(method, path, {
+            ...via,
+            params: {
+              query,
+              header: idempotencyKey === undefined ? {} : { "Idempotency-Key": idempotencyKey },
+            },
+            querySerializer: () => search,
+            ...(body === undefined ? {} : { body: json, bodySerializer: () => body }),
+            parseAs: "text",
+          }),
+        o,
+      );
+      if (!response.ok) throw toBeepyApiError(response, error);
+      return rawResponse(response, data);
+    };
+    // Without a key, a second try of a write could do it twice.
+    const repeatable = method === "GET" || method === "DELETE" || idempotencyKey !== undefined;
+    return repeatable ? retrying(call, o) : call();
+  }
+
   const key: KeyResource = {
     get: (o) =>
       read(
@@ -423,6 +553,33 @@ export function createBeepy(options: BeepyOptions): Beepy {
         o,
       );
     },
+    async get(postId, o) {
+      checkId("postId", postId);
+      return read(
+        (via) =>
+          client.GET("/v1/posts/{post_id}", { ...via, params: { path: { post_id: postId } } }),
+        (data, response) => checked(isPost, data, response),
+        o,
+      );
+    },
+    list: async (query, o) => page("/v1/posts", isPostPage, query, o),
+    async retract(postId, o) {
+      checkId("postId", postId);
+      await retrying(
+        () =>
+          nothing(
+            204,
+            (via) =>
+              client.DELETE("/v1/posts/{post_id}", {
+                ...via,
+                params: { path: { post_id: postId } },
+                parseAs: "text",
+              }),
+            o,
+          ),
+        o,
+      );
+    },
     async resolve(postId, o) {
       checkId("postId", postId);
       // It takes no key, so its answer is never that of an earlier call.
@@ -439,6 +596,18 @@ export function createBeepy(options: BeepyOptions): Beepy {
   };
 
   const channels: ChannelsResource = {
+    async get(channelId, o) {
+      checkId("channelId", channelId);
+      return read(
+        (via) =>
+          client.GET("/v1/channels/{channel_id}", {
+            ...via,
+            params: { path: { channel_id: channelId } },
+          }),
+        (data, response) => checked(isChannel, data, response),
+        o,
+      );
+    },
     list(query, o) {
       const { cursor, ...filters }: ChannelListParams =
         typeof query === "object" && query !== null
@@ -601,6 +770,16 @@ export function createBeepy(options: BeepyOptions): Beepy {
       );
     },
     get: (askId, o) => retrying(() => getAsk(askId, o), o),
+    list: async (query, o) => page("/v1/asks", isAskPage, query, o),
+    async cancel(askId, o) {
+      checkId("askId", askId);
+      return read(
+        (via) =>
+          client.DELETE("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
+        (data, response) => checkedAsk(data, response, askId),
+        o,
+      );
+    },
     wait: (askId, o) => waitOnce(askId, o),
     waitForAnswer,
     async createAndWait(ask, o = {}) {
@@ -611,6 +790,28 @@ export function createBeepy(options: BeepyOptions): Beepy {
       return { ...result, replayed: created.replayed };
     },
   };
+
+  /** Done only on `202`. `name` is what the caller knows the ID as. */
+  async function updateRun(name: string, run: string, update: RunUpdate, o?: CallOptions) {
+    checkId(name, run);
+    const json = jsonBody(update);
+    await retrying(
+      () =>
+        nothing(
+          202,
+          (via) =>
+            client.PATCH("/v1/runs/{run}", {
+              ...via,
+              params: { path: { run } },
+              body: update,
+              bodySerializer: () => json,
+              parseAs: "text",
+            }),
+          o,
+        ),
+      o,
+    );
+  }
 
   const runs: RunsResource = {
     async start(run, o) {
@@ -633,24 +834,16 @@ export function createBeepy(options: BeepyOptions): Beepy {
         o,
       );
     },
-    async heartbeat(runId, o) {
-      checkId("runId", runId);
-      await retrying(
-        () =>
-          nothing(
-            202,
-            (via) =>
-              client.PATCH("/v1/runs/{run}", {
-                ...via,
-                params: { path: { run: runId } },
-                body: {},
-                parseAs: "text",
-              }),
-            o,
-          ),
+    async get(run, o) {
+      checkId("run", run);
+      return read(
+        (via) => client.GET("/v1/runs/{run}", { ...via, params: { path: { run } } }),
+        (data, response) => checked(isRun, data, response),
         o,
       );
     },
+    update: async (run, update, o) => updateRun("run", run, update, o),
+    heartbeat: async (runId, o) => updateRun("runId", runId, {}, o),
     async end(runId, end, o) {
       checkId("runId", runId);
       const idempotencyKey = keyOf(o);
@@ -670,5 +863,5 @@ export function createBeepy(options: BeepyOptions): Beepy {
     },
   };
 
-  return { key, posts, channels, asks, runs, client };
+  return { key, posts, channels, asks, runs, request, client };
 }

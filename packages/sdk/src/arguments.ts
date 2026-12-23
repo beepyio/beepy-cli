@@ -47,9 +47,14 @@ export function checkSignal(signal: AbortSignal | undefined): void {
   }
 }
 
-/** The JSON of a request body. Bytes have no JSON form of their own, so they are refused wherever they stand. */
+/** The JSON of a request body that is an object. */
 export function jsonBody(body: object): string {
   if (!isObject(body)) throw new TypeError("the request body must be an object");
+  return jsonText(body);
+}
+
+/** The JSON of any request body. Bytes have no JSON form of their own, so they are refused wherever they stand. */
+export function jsonText(body: unknown): string {
   let json: string;
   const found = { bytes: false };
   try {
@@ -63,5 +68,7 @@ export function jsonBody(body: object): string {
     throw new TypeError("the request body cannot be written as JSON");
   }
   if (found.bytes) throw new TypeError("the request body holds bytes; send text");
+  // A function or a symbol has none, whatever the type of `stringify` says.
+  if (typeof (json as unknown) !== "string") throw new TypeError("the request body cannot be written as JSON");
   return json;
 }

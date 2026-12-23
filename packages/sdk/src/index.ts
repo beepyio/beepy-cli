@@ -6,6 +6,7 @@ export { approved } from "./approval.js";
 export type { ApprovedOptions } from "./approval.js";
 export { createBeepy } from "./beepy.js";
 export type {
+  AskListParams,
   AskPoll,
   AsksResource,
   Beepy,
@@ -14,6 +15,7 @@ export type {
   ChannelListParams,
   ChannelsResource,
   KeyResource,
+  PostListParams,
   PostsResource,
   RunsResource,
   WaitEnd,
@@ -23,6 +25,7 @@ export type {
   Written,
 } from "./beepy.js";
 export { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "./errors.js";
+export type { RawRequest, RawResponse } from "./raw-request.js";
 export { defaultSleep, MAX_TRIES, retryDelayS, withRetries } from "./retry.js";
 export type { OnRetry, RetryOptions, Sleep } from "./retry.js";
 export { SDK_VERSION } from "./version.js";

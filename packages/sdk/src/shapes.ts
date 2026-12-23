@@ -5,6 +5,7 @@ import type {
   AskAnswer,
   AskEscalation,
   AskOption,
+  AskPage,
   AskQuestion,
   BodySummary,
   Channel,
@@ -13,6 +14,7 @@ import type {
   Pause,
   PersonName,
   Post,
+  PostPage,
   PostWriteResult,
   Problem,
   Run,
@@ -176,21 +178,20 @@ export const isRun = shape<Run>({
   ended_at: text,
 });
 
-export const isChannelPage = shape<ChannelPage>({
-  data: list(
-    shape<Channel>({
-      id: text,
-      code: text,
-      type: text,
-      recipients: text,
-      name: text,
-      description: text,
-      paused: shape<Pause>({ at: text, reason: text, until: text }),
-      created_at: text,
-    }),
-  ),
-  next_cursor: text,
+export const isChannel = shape<Channel>({
+  id: text,
+  code: text,
+  type: text,
+  recipients: text,
+  name: text,
+  description: text,
+  paused: shape<Pause>({ at: text, reason: text, until: text }),
+  created_at: text,
 });
+
+export const isPostPage = shape<PostPage>({ data: list(isPost), next_cursor: text });
+export const isAskPage = shape<AskPage>({ data: list(isAsk), next_cursor: text });
+export const isChannelPage = shape<ChannelPage>({ data: list(isChannel), next_cursor: text });
 
 export const isKeyInfo = shape<KeyInfo>({
   id: text,
