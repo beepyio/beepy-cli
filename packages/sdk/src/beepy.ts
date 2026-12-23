@@ -62,6 +62,11 @@ export interface WriteOptions extends CallOptions {
 /** The answer to a write: the object, and whether it is the stored answer of an earlier call with the same key. */
 export interface Written<T> {
   readonly data: T;
+  /**
+   * True when an earlier call with your own `idempotencyKey` already did this. Always false with the key the SDK makes:
+   * a second try of the same call is not an earlier call. With your own key, a first try whose answer was lost cannot be
+   * told from an earlier call, so it reads as true too. For `runs.start` it is also true when the run was already running.
+   */
   readonly replayed: boolean;
 }
 
@@ -96,7 +101,10 @@ export interface WaitForAnswerOptions extends CallOptions {
 export interface KeyResource {
   /** The key this client signs with: its workspace, channels and scopes. */
   get(o?: CallOptions): Promise<KeyInfo>;
-  /** Revokes the key this client signs with. Every later call with it fails with `401`. */
+  /**
+   * Revokes the key this client signs with. Every later call with it fails with `401`. It is done only when the API says
+   * so (`204`), or when a second try finds the key gone because the answer to the first was lost.
+   */
   revoke(o?: CallOptions): Promise<void>;
 }
 
@@ -113,6 +121,7 @@ export interface ChannelsResource {
 
 export interface AsksResource {
   create(ask: AskCreate, o?: WriteOptions): Promise<Written<Ask>>;
+  /** An answer that is not this ask (another `id`, or no `id` or `status`) throws, here and in every wait. */
   get(askId: string, o?: CallOptions): Promise<Ask>;
   /** One wait call: held by the server while the ask is young, then the ask and when to call again. Not retried. */
   wait(askId: string, o?: CallOptions): Promise<AskPoll>;
@@ -155,6 +164,22 @@ function isReplayed(response: Response): boolean {
   return response.headers.get("Idempotent-Replayed") === "true";
 }
 
+/**
+ * The ask of an answer. A final `http_<status>` error when the body is not an ask with an `id` and a `status`, or not
+ * the ask asked about (`askId`, null for a new ask; upper and lower case do not matter): else a wrong answer could read
+ * as an approval.
+ */
+function checkedAsk(body: unknown, response: Response, askId: string | null): Ask {
+  const { id, status } = (typeof body === "object" && body !== null ? body : {}) as {
+    readonly id?: unknown;
+    readonly status?: unknown;
+  };
+  const isAsk = typeof id === "string" && id !== "" && typeof status === "string" && status !== "";
+  if (!isAsk || (askId !== null && id.toLowerCase() !== askId.toLowerCase()))
+    throw toBeepyApiError(response, null);
+  return body as Ask;
+}
+
 function endOf(ask: Ask): WaitEnd | null {
   return ask.status === "pending" ? null : ask.status;
 }
@@ -192,38 +217,57 @@ export function createBeepy(options: BeepyOptions): Beepy {
     return { data: result.data, response: result.response };
   }
 
-  async function noContent(request: () => Result<unknown>): Promise<void> {
+  /**
+   * One HTTP call that gives nothing back: done only on the status of the contract. Any other 2xx (a sign-in page, a
+   * gateway's own JSON) did not come from the API. Call it with `parseAs: "text"`, so its body is never the reason.
+   */
+  async function nothing(done: 202 | 204, request: () => Result<unknown>): Promise<void> {
     let result: Awaited<Result<unknown>>;
     try {
       result = await request();
     } catch (error) {
       throw new BeepyNetworkError(origin, networkReason(error));
     }
-    if (!result.response.ok) throw toBeepyApiError(result.response, result.error);
+    if (result.response.status !== done) throw toBeepyApiError(result.response, result.error);
   }
 
   const read = <T>(request: () => Result<T>) =>
     withRetries(async () => (await once(request)).data, retry);
 
-  const write = <T>(request: () => Result<T>) =>
+  /** `callersKey`: only then can the stored answer be that of an earlier call, not of this call's own first try. */
+  const write = <T>(
+    callersKey: boolean,
+    request: () => Result<T>,
+    check: (data: T, response: Response) => T = (data) => data,
+  ) =>
     withRetries(async () => {
       const { data, response } = await once(request);
-      return { data, replayed: isReplayed(response) };
+      return { data: check(data, response), replayed: callersKey && isReplayed(response) };
     }, retry);
 
   const key: KeyResource = {
     get: (o) => read(() => client.GET("/v1/key", { signal: signalOf(o) })),
-    revoke: (o) =>
-      withRetries(
-        () => noContent(() => client.POST("/v1/key/revoke", { signal: signalOf(o) })),
-        retry,
-      ),
+    revoke(o) {
+      let tries = 0;
+      return withRetries(async () => {
+        tries += 1;
+        try {
+          await nothing(204, () =>
+            client.POST("/v1/key/revoke", { parseAs: "text", signal: signalOf(o) }),
+          );
+        } catch (error) {
+          // The first try did it and its answer was lost.
+          const gone = error instanceof BeepyApiError && error.code === "invalid_api_key";
+          if (!(gone && error.status === 401 && tries > 1)) throw error;
+        }
+      }, retry);
+    },
   };
 
   const posts: PostsResource = {
     create(post, o) {
       const idem = o?.idempotencyKey ?? newKey();
-      return write(() =>
+      return write(o?.idempotencyKey !== undefined, () =>
         client.POST("/v1/posts", {
           body: post,
           params: { header: { "Idempotency-Key": idem } },
@@ -232,7 +276,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
       );
     },
     resolve(postId, o) {
-      return write(() =>
+      return write(false, () =>
         client.POST("/v1/posts/{post_id}/resolve", {
           params: { path: { post_id: postId } },
           signal: signalOf(o),
@@ -264,16 +308,17 @@ export function createBeepy(options: BeepyOptions): Beepy {
         signal: signalOf(o, WAIT_TIMEOUT_MS),
       }),
     );
+    const ask = checkedAsk(data, response, askId);
     const header = Number(response.headers.get("Retry-After") ?? "");
     const retryAfterS =
-      data.retry_after_s ?? (Number.isInteger(header) && header > 0 ? header : null);
-    return { ask: data, retryAfterS };
+      ask.retry_after_s ?? (Number.isInteger(header) && header > 0 ? header : null);
+    return { ask, retryAfterS };
   }
 
   const getAsk = (askId: string, o?: CallOptions) =>
     once(() =>
       client.GET("/v1/asks/{ask_id}", { params: { path: { ask_id: askId } }, signal: signalOf(o) }),
-    ).then((r) => r.data);
+    ).then(({ data, response }) => checkedAsk(data, response, askId));
 
   async function waitForAnswer(
     start: Ask | string,
@@ -346,12 +391,15 @@ export function createBeepy(options: BeepyOptions): Beepy {
   const asks: AsksResource = {
     create(ask, o) {
       const idem = o?.idempotencyKey ?? newKey();
-      return write(() =>
-        client.POST("/v1/asks", {
-          body: ask,
-          params: { header: { "Idempotency-Key": idem } },
-          signal: signalOf(o),
-        }),
+      return write(
+        o?.idempotencyKey !== undefined,
+        () =>
+          client.POST("/v1/asks", {
+            body: ask,
+            params: { header: { "Idempotency-Key": idem } },
+            signal: signalOf(o),
+          }),
+        (data, response) => checkedAsk(data, response, null),
       );
     },
     get: (askId, o) => withRetries(() => getAsk(askId, o), retry),
@@ -375,16 +423,19 @@ export function createBeepy(options: BeepyOptions): Beepy {
             signal: signalOf(o),
           }),
         );
-        return { data, replayed: response.status === 200 || isReplayed(response) };
+        const replayed =
+          response.status === 200 || (o?.idempotencyKey !== undefined && isReplayed(response));
+        return { data, replayed };
       }, retry);
     },
     heartbeat: (runId, o) =>
       withRetries(
         () =>
-          noContent(() =>
+          nothing(202, () =>
             client.PATCH("/v1/runs/{run}", {
               params: { path: { run: runId } },
               body: {},
+              parseAs: "text",
               signal: signalOf(o),
             }),
           ),

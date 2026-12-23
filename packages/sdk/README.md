@@ -37,7 +37,7 @@ them).
 
 Every create call sends an `Idempotency-Key`: a new `crypto.randomUUID()`, or your own with
 `beepy.posts.create(post, { idempotencyKey })`. The same key on a second call returns the stored answer of the first, so
-nothing is made twice; `replayed` says when that happened.
+nothing is made twice; `replayed` says when that happened (only with your own key: the SDK's own second try is no earlier call).
 
 ## Ask and wait for the response
 

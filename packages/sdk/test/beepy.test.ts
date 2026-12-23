@@ -73,7 +73,7 @@ describe("resource methods", () => {
         : json(201, { id: "post-1" }, { "Idempotent-Replayed": "true" }),
     );
     const result = await beepy.posts.create({ title: "Deploy finished" });
-    expect(result).toEqual({ data: { id: "post-1" }, replayed: true });
+    expect(result).toEqual({ data: { id: "post-1" }, replayed: false });
     expect(requests.map((r) => r.headers.get("Idempotency-Key"))).toEqual([
       "generated-key",
       "generated-key",
@@ -136,7 +136,7 @@ describe("resource methods", () => {
     const { beepy, requests } = setup((request) => {
       const p = path(request);
       if (p === "/v1/runs") return json(200, { id: "run-1" });
-      if (request.method === "PATCH") return new Response(null, { status: 204 });
+      if (request.method === "PATCH") return json(202, { run_id: "run-1", seq: 1 });
       return json(200, { id: "run-1", status: "succeeded" });
     });
     expect(await beepy.runs.start({ title: "nightly", run_key: "k" })).toEqual({
