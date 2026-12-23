@@ -255,6 +255,14 @@ describe("an event that is not Beepy's, or was changed", () => {
   });
 });
 
+it("a signature or a secret of any length is only a wrong one", async () => {
+  const long = "A".repeat(20_000_000);
+  expect(await caught(verify(BODY, { "webhook-signature": `v1,${long}` }))).toMatchObject({
+    reason: "no_matching_signature",
+  });
+  expect(() => new Webhook(`${long}*`)).toThrow(/^bad_secret$/);
+});
+
 describe("a mistake in the calling code", () => {
   it("a parsed body, or headers that are none, are a TypeError that says so", async () => {
     const webhook = new Webhook(SECRET);

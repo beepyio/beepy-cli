@@ -33,12 +33,12 @@ export interface WebhookEvent {
   readonly run: Run | null;
 }
 
-/** Base64 with its padding. `atob` alone would also take white space and a text that was cut. */
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** `atob` alone would also take white space and a text that was cut. One simple loop: a long text cannot fill the stack. */
+const isBase64 = (text: string) => text.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(text);
 
 /** The bytes that base64 text stands for; none when it is something else. */
 const decoded = (text: string): Bytes =>
-  Uint8Array.from(BASE64.test(text) ? atob(text) : "", (character) => character.charCodeAt(0));
+  Uint8Array.from(isBase64(text) ? atob(text) : "", (character) => character.charCodeAt(0));
 
 function secretBytes(secret: unknown): Bytes {
   const bytes = decoded(typeof secret === "string" ? secret.trim().replace(/^whsec_/, "") : "");
