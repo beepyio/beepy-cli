@@ -26,9 +26,7 @@ function withDirectLoopback(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const given = (env.no_proxy ?? env.NO_PROXY ?? "").trim();
   // Alone it means no proxy at all; in a list it would be read as a host.
   if (given === "*") return env;
-  const direct = [given, ...LOOPBACK_HOSTS, "::1"]
-    .filter((entry) => entry !== "")
-    .join(",");
+  const direct = [given, ...LOOPBACK_HOSTS, "::1"].filter((entry) => entry !== "").join(",");
   return { ...env, no_proxy: direct, NO_PROXY: direct };
 }
 
