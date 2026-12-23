@@ -27,6 +27,14 @@ export interface RawResponse {
   readonly json: unknown;
 }
 
+export function checkRequest(options: RawRequest): void {
+  if (!isObject(options)) {
+    throw new TypeError(
+      "the options of request must be an object, such as { query: { limit: 25 } }",
+    );
+  }
+}
+
 /** Methods `fetch` never sends. */
 const NOT_SENT = new Set(["CONNECT", "TRACE", "TRACK"]);
 

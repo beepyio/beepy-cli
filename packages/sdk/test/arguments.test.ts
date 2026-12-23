@@ -68,6 +68,37 @@ describe("a value no request can be made from is a TypeError before any request"
     }
   });
 
+  it("a value of another type: the text names the argument and what it must be", async () => {
+    const { beepy, requests } = scripted([[200, {}]]);
+    const wrong = (value: unknown) => value as never;
+    const calls: [string, () => Promise<unknown>][] = [
+      [
+        "idempotencyKey must be a text",
+        () => beepy.posts.create(POST, wrong({ idempotencyKey: 5 })),
+      ],
+      ["askId must be a text", () => beepy.asks.get(wrong(5))],
+      ["post must be an object", () => beepy.posts.create(wrong("Deploy finished"))],
+      ["ask must be an object", () => beepy.asks.create(wrong(undefined))],
+      ["run must be an object", () => beepy.runs.start(wrong(null))],
+      ["update must be an object", () => beepy.runs.update("r", wrong(undefined))],
+      ["end must be an object", () => beepy.runs.end("r", wrong("succeeded"))],
+      [
+        "the options of request must be an object, such as { query: { limit: 25 } }",
+        () => beepy.request("GET", "/v1/key", wrong(null)),
+      ],
+      [
+        "the options of request must be an object, such as { query: { limit: 25 } }",
+        () => beepy.request("GET", "/v1/key", wrong("limit=25")),
+      ],
+    ];
+    for (const [text, call] of calls)
+      expect(await caught(Promise.resolve().then(call))).toEqual(new TypeError(text));
+    expect(() => createBeepy(wrong({ apiKey: API_KEY, userAgent: 5 }))).toThrow(
+      new TypeError("userAgent must be a text"),
+    );
+    expect(requests).toHaveLength(0);
+  });
+
   it("the product token; an empty one is none, as before", () => {
     for (const userAgent of ["a/1\r\nx: 1", "a\u0007", "приложение/1"])
       expect(() => createBeepy({ apiKey: API_KEY, userAgent })).toThrow(TypeError);

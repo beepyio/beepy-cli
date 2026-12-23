@@ -47,6 +47,7 @@ import type {
 import {
   checkMethod,
   checkPath,
+  checkRequest,
   queryText,
   rawResponse,
   type RawRequest,
@@ -485,8 +486,10 @@ export function createBeepy(options: BeepyOptions): Beepy {
   async function request(
     method: string,
     path: string,
-    { query, json, idempotencyKey, signal }: RawRequest = {},
+    options: RawRequest = {},
   ): Promise<RawResponse> {
+    checkRequest(options);
+    const { query, json, idempotencyKey, signal } = options;
     checkMethod(method);
     checkPath(path);
     const search = queryText(query);
@@ -548,7 +551,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
   const posts: PostsResource = {
     async create(post, o) {
       const idempotencyKey = keyOf(o);
-      const json = jsonBody(post);
+      const json = jsonBody("post", post);
       return write(
         (via) =>
           client.POST("/v1/posts", {
@@ -760,7 +763,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
   const asks: AsksResource = {
     async create(ask, o) {
       const idempotencyKey = keyOf(o);
-      const json = jsonBody(ask);
+      const json = jsonBody("ask", ask);
       return write(
         (via) =>
           client.POST("/v1/asks", {
@@ -802,7 +805,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
   /** Done only on `202`. `name` is what the caller knows the ID as. */
   async function updateRun(name: string, run: string, update: RunUpdate, o?: CallOptions) {
     checkId(name, run);
-    const json = jsonBody(update);
+    const json = jsonBody("update", update);
     await retrying(
       () =>
         nothing(
@@ -824,7 +827,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
   const runs: RunsResource = {
     async start(run, o) {
       const idempotencyKey = keyOf(o);
-      const json = jsonBody(run);
+      const json = jsonBody("run", run);
       return read(
         (via) =>
           client.POST("/v1/runs", {
@@ -855,7 +858,7 @@ export function createBeepy(options: BeepyOptions): Beepy {
     async end(runId, end, o) {
       checkId("runId", runId);
       const idempotencyKey = keyOf(o);
-      const json = jsonBody(end);
+      const json = jsonBody("end", end);
       const { data, replayed } = await write(
         (via) =>
           client.POST("/v1/runs/{run}/end", {

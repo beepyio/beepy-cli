@@ -4,9 +4,14 @@ import { isObject } from "./shapes.js";
 
 // What a caller gives is checked before any request. No text quotes the value: a key given by mistake would end in logs.
 
+function checkText(name: string, value: unknown): void {
+  if (typeof value !== "string") throw new TypeError(`${name} must be a text`);
+}
+
 /** An ID or run key becomes one part of the path. An empty one, `.` and `..` would make it the path of another call. */
 export function checkId(name: string, id: string): void {
-  if (typeof id !== "string" || id === "" || id === "." || id === "..") {
+  checkText(name, id);
+  if (id === "" || id === "." || id === "..") {
     throw new TypeError(`${name} must be an ID, not empty, "." or ".."`);
   }
 }
@@ -17,7 +22,8 @@ const NOT_IN_A_HEADER = /[\x00-\x1f\x7f]|[^\x00-\xff]/;
 
 /** A value a header can carry. */
 export function checkHeaderValue(name: string, value: string): void {
-  if (typeof value !== "string" || NOT_IN_A_HEADER.test(value)) {
+  checkText(name, value);
+  if (NOT_IN_A_HEADER.test(value)) {
     throw new TypeError(`${name} holds a line break or another character a header cannot carry`);
   }
 }
@@ -47,9 +53,9 @@ export function checkSignal(signal: AbortSignal | undefined): void {
   }
 }
 
-/** The JSON of a request body that is an object. */
-export function jsonBody(body: object): string {
-  if (!isObject(body)) throw new TypeError("the request body must be an object");
+/** The JSON of a request body that is an object. `name` is what the caller knows it as. */
+export function jsonBody(name: string, body: object): string {
+  if (!isObject(body)) throw new TypeError(`${name} must be an object`);
   return jsonText(body);
 }
 

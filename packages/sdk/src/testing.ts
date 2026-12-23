@@ -37,8 +37,8 @@ export interface SignedEvent {
  * be read. Posts, runs and the cancelling of an ask need no line.
  *
  * **Mistakes.** An ask nobody answers, an answer the ask does not have, a call the fake does not play: each is an `Error`
- * that is none of the SDK's, and its text names the fix. Every later use of the fake throws it again, so code that
- * catches every error cannot hide it.
+ * that is none of the SDK's, and its text names the fix. Every later use of the fake throws it again: when your code
+ * catches every error, a test that ends with a look at `sentAsks` still fails.
  *
  * **What it does not play.** The checks of the API (limits, permissions, channels, the fields of a request), lists, a
  * second call with the same `idempotencyKey`, `collapse_key` or `run_key`, and the answer of a stand-in. For these use a
@@ -200,7 +200,7 @@ export async function signedEvent(
   const id = `msg_${crypto.randomUUID()}`;
   const seconds = Math.floor(Date.now() / 1000);
   const timestamp = new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
-  const payload = jsonBody({ type, timestamp, data });
+  const payload = jsonBody("the event", { type, timestamp, data });
   const signed = signedBytes(id, String(seconds), new TextEncoder().encode(payload));
   const signature = btoa(String.fromCharCode(...(await hmacOf(key, signed))));
   return {
