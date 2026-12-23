@@ -246,6 +246,10 @@ An ask takes exactly one of these:
 
 Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it, or a reply that is not about this ask.
 
+When a stand-in answers for the person asked, their answer counts like any other: `--confirm` exits 0 on their Approve too. The result line then says `(stand-in)`, and the ask in `--json` has `answer.answered_as: "stand_in"`.
+
+When the wait fails after the ask was sent (exit code 1), the error names the ask, as it may still be open in Beepy; with `--json` the error holds its ID as `ask_id`. The last read, when the time of `--wait` is over, takes at most 10 seconds.
+
 All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the answer. With `--json`, stdout holds the ask as the API sent it last, answer included.
 
 ### Other options
@@ -254,7 +258,7 @@ All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the
 
 ### Test keys and plans
 
-- With a test key nobody is asked and the CLI prints `TEST`. `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways (for `--confirm`: `approve` or `deny`).
+- With a test key nobody is asked and the CLI prints `TEST`. Without `--test-answer` nobody answers, and the ask expires. `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways (for `--confirm`: `approve` or `deny`).
 - Asks are not on the Free plan.
 
 ## Wrapping a command with run
@@ -354,7 +358,7 @@ The script completes commands, sub-commands, options and the values an option ta
 
 ## Proxy
 
-`beepy` follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (lower case too). The single-file program does this by itself; under Node, `beepy` turns Node's own proxy support on when the Node version has it. On a Node version without it, set `NODE_USE_ENV_PROXY=1` (Node 22.21+ or 24.5+); an "unreachable" error says so when a proxy variable is set and not followed.
+`beepy` follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (lower case too). The single-file program does this by itself; under Node, `beepy` turns Node's own proxy support on when the Node version has it. On a Node version without it, set `NODE_USE_ENV_PROXY=1` (Node 22.21+ or 24.5+); an "unreachable" error says so when a proxy variable is set and not followed. A call to this computer (`localhost`, `127.0.0.1`, `[::1]`) never goes through a proxy.
 
 ## Dry run
 
