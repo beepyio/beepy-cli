@@ -99,15 +99,17 @@ async function readAll(
 }
 
 /**
- * The response with this body. Its status and headers stay those it came with: a new `Response` refuses some that an
- * own `fetch` may give (a status above 599, a `statusText` that is not ASCII, headers that only have `get`).
+ * The response with this body. Its status, address and headers stay those it came with: a new `Response` has no address
+ * and refuses some that an own `fetch` may give (a status above 599, a `statusText` that is not ASCII, headers that only
+ * have `get`).
  */
 function withBody(response: Response, body: Uint8Array<ArrayBuffer> | null): Response {
-  const { ok, status, statusText, headers } = response;
+  const { ok, status, statusText, url, headers } = response;
   return Object.defineProperties(new Response(body), {
     ok: { value: ok },
     status: { value: status },
     statusText: { value: statusText },
+    url: { value: url },
     headers: { value: headers },
   });
 }

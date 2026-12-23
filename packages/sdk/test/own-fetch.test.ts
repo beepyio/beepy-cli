@@ -299,3 +299,24 @@ describe("the reason of a call that failed", () => {
     );
   });
 });
+
+describe("the response a middleware sees", () => {
+  it("names the address of the call", async () => {
+    await withServer(
+      (_request, response) => {
+        response.writeHead(201, { "Content-Type": "application/json" }).end(TEXT);
+      },
+      async (baseUrl) => {
+        const beepy = createBeepy({ apiKey: API_KEY, baseUrl });
+        const seen: string[] = [];
+        beepy.client.use({
+          onResponse: ({ response }) => {
+            seen.push(response.url);
+          },
+        });
+        await beepy.posts.create(POST);
+        expect(seen).toEqual([`${baseUrl}/v1/posts`]);
+      },
+    );
+  });
+});
