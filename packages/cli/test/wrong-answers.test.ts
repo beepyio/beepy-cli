@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
 import { askExitCode, type WaitResult } from "../src/core/ask-wait.js";
 import { run } from "../src/program.js";
@@ -132,14 +134,17 @@ describe("beepy ask, when what comes back is no answer", () => {
       { answer: null },
       { answer: {} },
       { answer: { options: [] } },
-      { answer: { options: "prod" } },
-      { answer: { options: [null] } },
       { answer: { text: "" } },
-      { answer: { text: 7 } },
     ]) {
       const { code, stdout, stderr } = await runAsk(answered(answer(answers)), OPTIONS);
       expect([code, stdout]).toEqual([1, ""]);
       expect(stderr).toMatch(/^! .*no answer/m);
+    }
+    // A field of another type did not come from Beepy at all.
+    for (const wrong of [{ options: "prod" }, { options: [null] }, { text: 7 }]) {
+      const { code, stdout, stderr } = await runAsk(answered(answer({ answer: wrong })), OPTIONS);
+      expect([code, stdout]).toEqual([1, ""]);
+      expect(stderr).toMatch(/\(200 http_200\)/);
     }
     const good = await runAsk(answered(answer({ answer: { options: ["prod"] } })), OPTIONS);
     expect([good.code, good.stdout]).toEqual([0, "prod\n"]);

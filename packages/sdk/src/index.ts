@@ -11,6 +11,7 @@ export type {
   Beepy,
   BeepyOptions,
   CallOptions,
+  ChannelListParams,
   ChannelsResource,
   KeyResource,
   PostsResource,

@@ -28,8 +28,12 @@ export type { Written } from "@beepyio/sdk";
 /** Product token in front of the SDK's own. */
 export const USER_AGENT = `beepy-cli/${CLI_VERSION}`;
 
+/** What the SDK adds behind its own token: ` node/22.24`, or ` bun/1.3` in the single-file program. */
+const RUNTIME = process.versions.bun === undefined ? "node" : "bun";
+const RUNTIME_VERSION = /^\d+\.\d+/.exec(process.versions[RUNTIME] ?? "")?.[0] ?? "";
+
 /** The whole User-Agent the client sends: this token, then the SDK's (`--dry-run` shows it). */
-export const CLIENT_USER_AGENT = `${USER_AGENT} beepy-sdk-ts/${SDK_VERSION}`;
+export const CLIENT_USER_AGENT = `${USER_AGENT} beepy-sdk-ts/${SDK_VERSION} ${RUNTIME}/${RUNTIME_VERSION}`;
 
 const TIMEOUT_MS = 15_000;
 

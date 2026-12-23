@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
 import { approved, type Ask, type AskAnswer, type WaitResult } from "../src/index.js";
 

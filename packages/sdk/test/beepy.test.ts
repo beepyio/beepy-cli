@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
 import {
   BeepyApiError,
@@ -147,6 +149,7 @@ describe("resource methods", () => {
     expect(await beepy.runs.end("run-1", { result: "succeeded" })).toEqual({
       id: "run-1",
       status: "succeeded",
+      replayed: false,
     });
     expect(requests.map((r) => `${r.method} ${path(r)}`)).toEqual([
       "POST /v1/runs",

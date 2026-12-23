@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Problem } from "./generated/public-v1.js";
+import { problemOf } from "./shapes.js";
+
+/** The problem's `code`; `http_<status>` when there is no problem, or its code is empty. */
+const codeFrom = (status: number, problem: Problem | null): string => {
+  const code: string = problem?.code ?? "";
+  return code === "" ? `http_${String(status)}` : code;
+};
 
 /** The API answered with an error: a problem response (RFC 9457) or, rarely, a bare HTTP status. */
 export class BeepyApiError extends Error {
@@ -19,7 +26,7 @@ export class BeepyApiError extends Error {
     requestId: string | null,
     retryAfterS: number | null = null,
   ) {
-    super(problem?.code ?? `http_${String(status)}`);
+    super(codeFrom(status, problem));
     this.name = "BeepyApiError";
     this.status = status;
     this.problem = problem;
@@ -29,15 +36,18 @@ export class BeepyApiError extends Error {
 
   /** The stable error code of the API (`validation_failed`, `rate_limited` …), or `http_<status>` without a problem body. */
   get code(): string {
-    return this.problem?.code ?? `http_${String(this.status)}`;
+    return codeFrom(this.status, this.problem);
   }
 }
 
-/** The request never got an HTTP answer: DNS, refused connection, TLS, timeout. */
+/** The request never got an answer of the API: DNS, refused connection, TLS, timeout, or a redirect (never followed). */
 export class BeepyNetworkError extends Error {
   /** The address called (its origin). */
   readonly url: string;
-  /** A short reason: a system error code (`ECONNREFUSED`, `ENOTFOUND` …), `timeout`, or the message. */
+  /**
+   * A short reason: a system error code (`ECONNREFUSED`, `ENOTFOUND` …), `timeout`, `redirect`, `aborted` (your own
+   * signal), or the message.
+   */
   readonly reason: string;
 
   constructor(url: string, reason: string) {
@@ -48,21 +58,17 @@ export class BeepyNetworkError extends Error {
   }
 }
 
-function isProblem(body: unknown): body is Problem {
-  if (typeof body !== "object" || body === null) return false;
-  const p = body as Record<string, unknown>;
-  return typeof p.code === "string" && typeof p.title === "string";
+/** The seconds of a `Retry-After` header: digits only, a very long number cut; null for a date or anything else. */
+export function retryAfterHeader(headers: Headers): number | null {
+  const value = headers.get("Retry-After") ?? "";
+  return /^[0-9]+$/.test(value) ? Math.min(Number(value), Number.MAX_SAFE_INTEGER) : null;
 }
 
 /** Turns a non-2xx answer into a {@link BeepyApiError}; `body` is the parsed JSON (or text) of the answer. */
 export function toBeepyApiError(response: Response, body: unknown): BeepyApiError {
-  const problem = isProblem(body) ? body : null;
+  const problem = problemOf(body);
   const requestId = response.headers.get("X-Request-Id") ?? problem?.request_id ?? null;
-  const header = Number(response.headers.get("Retry-After") ?? "");
-  const retryAfterS =
-    response.headers.has("Retry-After") && Number.isInteger(header) && header >= 0
-      ? header
-      : (problem?.retry_after_s ?? null);
+  const retryAfterS = retryAfterHeader(response.headers) ?? problem?.retry_after_s ?? null;
   return new BeepyApiError(response.status, problem, requestId, retryAfterS);
 }
 
@@ -78,6 +84,12 @@ function codeOf(value: unknown): string | null {
     }
   }
   return null;
+}
+
+/** The system error code of a failed request, from its cause or the error itself; null when there is none. */
+export function systemCode(error: unknown): string | null {
+  const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+  return codeOf(cause) ?? codeOf(error);
 }
 
 /** The deepest message in a cause chain ("bad port" under Node's bare "fetch failed"); null when there is none. */
@@ -101,12 +113,15 @@ const FETCH_FAILED = new Set([
   "NetworkError when attempting to fetch resource.",
 ]);
 
+/** What a runtime says of a redirect, which no request here follows (Node.js, Bun, Deno, node-fetch). */
+const REDIRECTED = /unexpected ?redirect|redirect mode/i;
+
 /** The reason for a request that could not even be built. */
 const NOT_BUILT = "the request could not be built";
 
 /**
  * A short reason for a failed `fetch`: the system error code (ECONNREFUSED, ENOTFOUND, CERT_HAS_EXPIRED …), `timeout`,
- * or the deepest message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
+ * `redirect`, or the deepest message. Reads Node's `cause` (also an AggregateError when every address of a name refused) and Bun's `code`.
  * A `TypeError` with neither is not about the network: the request could not be built, and its text may quote a header
  * (the key), so that text is never passed on.
  */
@@ -114,7 +129,8 @@ export function networkReason(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
     const cause = (error as Error & { cause?: unknown }).cause;
-    const code = codeOf(cause) ?? codeOf(error);
+    const code = systemCode(error);
+    if (REDIRECTED.test(code ?? causeMessage(error) ?? "")) return "redirect";
     if (code !== null && !VAGUE_CODES.has(code)) return code;
     const reason = causeMessage(cause) ?? code;
     if (reason !== null) return reason;

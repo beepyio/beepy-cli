@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import createFetchClient, { type Client, type ClientOptions } from "openapi-fetch";
 import type { paths } from "./generated/public-v1.js";
+import { checkHeaderValue } from "./arguments.js";
 import { SDK_VERSION } from "./version.js";
 
 /** Address of the Beepy public API. */
@@ -33,6 +34,19 @@ export function checkedBaseUrl(raw: string = DEFAULT_BASE_URL): string {
     throw new TypeError("baseUrl must use https (http only for 127.0.0.1, ::1 or localhost)");
   }
   return raw.replace(/\/+$/, "");
+}
+
+/** ` node/22.24`: what this runs on, so it is known when a version is no longer in use; empty where it has no name. */
+function runtimeToken(): string {
+  const { process } = globalThis as {
+    readonly process?: { readonly versions?: Readonly<Record<string, string | undefined>> };
+  };
+  // Bun and Deno name a Node.js version too, so they come first.
+  for (const name of ["bun", "deno", "node"]) {
+    const version = /^\d+\.\d+/.exec(process?.versions?.[name] ?? "")?.[0];
+    if (version !== undefined) return ` ${name}/${version}`;
+  }
+  return "";
 }
 
 export interface BeepyClientOptions {
@@ -67,7 +81,8 @@ export function createBeepyClient(options: BeepyClientOptions): BeepyClient {
       "apiKey holds a space, a line break or another character a Beepy API key never has",
     );
   }
-  const sdkToken = `beepy-sdk-ts/${SDK_VERSION}`;
+  if (options.userAgent !== undefined) checkHeaderValue("userAgent", options.userAgent);
+  const sdkToken = `beepy-sdk-ts/${SDK_VERSION}${runtimeToken()}`;
   const clientOptions: ClientOptions = {
     baseUrl: checkedBaseUrl(options.baseUrl),
     // The API never redirects: a redirect means something in between answered, so the call fails instead of
