@@ -429,15 +429,18 @@ describe("beepy ask: the question", () => {
 describe("beepy ask --confirm without --wait: it waits, and exits 0 only on Approve", () => {
   const confirm = ["ask", "Deploy?", "--confirm"];
 
-  it("waits 10m and exits 4 when nobody answers", async () => {
+  it("waits 10m and exits 4 when nobody answers and --expires-in keeps the ask open", async () => {
     const api = asksApi({
       waits: [json(200, pending({ retry_after_s: 60 }), { "Retry-After": "60" })],
       final: json(200, pending()),
     });
     const io = recordingIo();
-    expect(await run(confirm, io, clockSetup(api.handler).rt)).toBe(4);
+    const argv = [...confirm, "--expires-in=1h"];
+    expect(await run(argv, io, clockSetup(api.handler).rt)).toBe(4);
     expect(io.stderr()).toContain("... Waiting for an answer (up to 10m)\n");
-    expect(io.stdout()).toBe("! No answer in 10m. The ask stays open in Beepy until 14:52.\n");
+    expect(io.stdout()).toBe(
+      "! No answer in 10m. The ask stays open in Beepy until 14:52, but a later answer starts nothing.\n",
+    );
     expect(api.calls.paths).toContain(`GET /v1/asks/${ASK_ID}/wait`);
   });
 
@@ -556,7 +559,9 @@ describe("beepy ask --wait: exit codes", () => {
     expect(io.stderr()).toContain(
       "... Waiting for an answer (up to 2m)\nStill waiting · 1m left\n",
     );
-    expect(io.stdout()).toBe("! No answer in 2m. The ask stays open in Beepy until 14:52.\n");
+    expect(io.stdout()).toBe(
+      "! No answer in 2m. The ask stays open in Beepy until 14:52, but a later answer starts nothing.\n",
+    );
     expect(api.calls.paths.at(-1)).toBe(`GET /v1/asks/${ASK_ID}`);
   });
 
@@ -611,7 +616,9 @@ describe("beepy ask --wait: exit codes", () => {
     stop = setup.interrupt;
     const io = recordingIo();
     expect(await run(confirmWait, io, setup.rt)).toBe(130);
-    expect(io.stdout()).toContain("! Stopped waiting. The ask stays open in Beepy until 14:52.\n");
+    expect(io.stdout()).toContain(
+      "! Stopped waiting. The ask stays open in Beepy until 14:52, but a later answer starts nothing.\n",
+    );
     expect(setup.slept).toEqual([]);
   });
 
@@ -624,7 +631,7 @@ describe("beepy ask --wait: exit codes", () => {
     expect(
       await run(["ask", "Deploy?", "--confirm", "--wait=1m"], io, clockSetup(api.handler).rt),
     ).toBe(4);
-    expect(io.stdout()).toContain("until 10 Dec, 09:05.\n");
+    expect(io.stdout()).toContain("until 10 Dec, 09:05, but a later answer starts nothing.\n");
   });
 });
 

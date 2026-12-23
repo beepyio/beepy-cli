@@ -497,7 +497,8 @@ Examples:
       allowText: "Let the person answer in their own words (up to 280 characters)",
       wait: "Wait for the answer (default 10m), such as --wait=30m",
       noWait: "Send the ask and exit without waiting; with --confirm exits 4, never 0",
-      expiresIn: "How long the ask stays open: 1m to 7d (default 1h)",
+      expiresIn:
+        "How long the ask stays open: 1m to 7d (default: as long as the wait, 1m to 1h; without a wait 1h)",
       kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
       ref: "Your own ID (a job, an order); sent back with the ask",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
@@ -515,6 +516,9 @@ Approve. With --wait, an --option or --allow-text ask prints only the answer on
 stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
 Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
 (--confirm --no-wait and --confirm --dry-run: always 4).
+
+The ask ends when the wait ends, so a late Approve cannot look like a yes. With
+an --expires-in longer than the wait it stays open, but starts nothing.
 `,
     approve: "Approve",
     deny: "Deny",
@@ -553,8 +557,9 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
     } as Readonly<Record<string, string>>,
     cancelled: "The ask was canceled.",
     noAnswer: (wait: string, until: string) =>
-      `No answer in ${wait}. The ask stays open in Beepy until ${until}.`,
-    stopped: (until: string) => `Stopped waiting. The ask stays open in Beepy until ${until}.`,
+      `No answer in ${wait}. The ask stays open in Beepy until ${until}, but a later answer starts nothing.`,
+    stopped: (until: string) =>
+      `Stopped waiting. The ask stays open in Beepy until ${until}, but a later answer starts nothing.`,
   },
   run: {
     args: {

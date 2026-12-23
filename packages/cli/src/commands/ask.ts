@@ -3,7 +3,14 @@
 import { Option, type Command } from "commander";
 import type { Ask, AskCreate, AskQuestion, KeyInfo, Priority, Tone } from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";
-import { buildQuestion, checkKind, checkRef, testOutcome, waitSeconds } from "../core/ask-input.js";
+import {
+  buildQuestion,
+  checkKind,
+  checkRef,
+  defaultExpiresIn,
+  testOutcome,
+  waitSeconds,
+} from "../core/ask-input.js";
 import {
   answerText,
   askExitCode,
@@ -50,9 +57,8 @@ import {
 } from "./post-shared.js";
 
 const t = messages.ask;
-/** The API's own defaults; the generated request type wants them written out. */
+/** The API's own default; the generated request type wants it written out. */
 const DEFAULT_KIND = "other";
-const DEFAULT_EXPIRES_IN_S = 3_600;
 
 interface AskOptions {
   readonly confirm?: boolean;
@@ -116,7 +122,7 @@ function askBody(
   question: AskQuestion,
   channelId: string | undefined,
   o: AskOptions,
-  extra: { url?: string; expiresIn?: number; kind?: string; ref?: string },
+  extra: { url?: string; expiresIn: number; kind?: string; ref?: string },
   test: AskCreate["test_outcome"],
 ): AskCreate {
   return {
@@ -128,7 +134,7 @@ function askBody(
     ...(o.tone === undefined ? {} : { tone: o.tone }),
     ...(o.tag === undefined ? {} : { tags: [...o.tag] }),
     ...(extra.url === undefined ? {} : { url: extra.url }),
-    expires_in: extra.expiresIn ?? DEFAULT_EXPIRES_IN_S,
+    expires_in: extra.expiresIn,
     kind: extra.kind ?? DEFAULT_KIND,
     ...(extra.ref === undefined ? {} : { ref: extra.ref }),
     ...(test === undefined ? {} : { test_outcome: test }),
@@ -309,7 +315,8 @@ async function ask(
   );
   checkTags(o.tag ?? []);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
-  const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
+  const expiresIn =
+    o.expiresIn === undefined ? defaultExpiresIn(waitS) : expiresInSeconds(o.expiresIn);
   const kind = o.kind === undefined ? undefined : checkKind(o.kind);
   const ref = o.ref === undefined ? undefined : checkRef(o.ref);
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
@@ -319,7 +326,7 @@ async function ask(
   const message = composeMessage(args.title, args.text, body);
   const extra = {
     ...(url === undefined ? {} : { url }),
-    ...(expiresIn === undefined ? {} : { expiresIn }),
+    expiresIn,
     ...(kind === undefined ? {} : { kind }),
     ...(ref === undefined ? {} : { ref }),
   };
@@ -394,12 +401,17 @@ async function ask(
   scope.after = { lines: [t.maybeOpen(clean(created.id))], json: { ask_id: created.id } };
   const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
   const exit = askExitCode(result, question, confirm);
+  const last = confirm && !out.json ? linesFor(out, true) : lines;
+  const writeResult = () => {
+    last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
+  };
   if (out.json) {
+    // The ask alone does not say that nothing waits for its answer anymore: that line goes to stderr.
+    if (result.end === "open" || result.end === "interrupted") writeResult();
     out.data(result.ask);
     return exit;
   }
-  const last = confirm ? linesFor(out, true) : lines;
-  last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
+  writeResult();
   if (!confirm && exit === ExitCode.Ok) printAnswer(out, result.ask, question);
   return exit;
 }
