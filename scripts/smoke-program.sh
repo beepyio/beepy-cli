@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Joystery Ltd
 # Runs a built beepy program as the release smoke test does: version, help, a dry run without a key or network, a usage error,
 # a .env file in the working folder that must be ignored, and `beepy mcp` with messages sent the moment it starts (needs Node.js).
 # Usage: scripts/smoke-program.sh <path to beepy> <expected version> [runner, e.g. "arch -x86_64"]

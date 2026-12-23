@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 // Loaded with `node --import`: runs the command from its TypeScript sources, so a test can start it without a build.
 import { registerHooks } from "node:module";
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MCP_CASES, MESSAGES, runMcp } from "../lib/mcp-smoke.ts";

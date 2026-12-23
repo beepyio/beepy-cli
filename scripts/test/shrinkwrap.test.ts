@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Joystery Ltd
 # Installs the beepy command line tool (macOS and Linux) from its GitHub release, after checking the SHA-256 of the download
 # and, when the GitHub CLI (gh) is here and signed in, that this repository's own release run built it.
 #

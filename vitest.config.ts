@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
