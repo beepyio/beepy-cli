@@ -58,6 +58,28 @@ export class BeepyNetworkError extends Error {
   }
 }
 
+/** A webhook request is not an event of Beepy, or the signing secret cannot be used. */
+export class BeepyWebhookError extends Error {
+  /**
+   * `missing_header`, `bad_timestamp`, `timestamp_out_of_tolerance` (too old, or a clock that is wrong),
+   * `no_matching_signature` (another secret, or not the raw body), `bad_payload` (signed, but no event), or `bad_secret`
+   * when the `Webhook` is made.
+   */
+  readonly reason:
+    | "missing_header"
+    | "bad_timestamp"
+    | "timestamp_out_of_tolerance"
+    | "no_matching_signature"
+    | "bad_secret"
+    | "bad_payload";
+
+  constructor(reason: BeepyWebhookError["reason"]) {
+    super(reason);
+    this.name = "BeepyWebhookError";
+    this.reason = reason;
+  }
+}
+
 /** The seconds of a `Retry-After` header: digits only, a very long number cut; null for a date or anything else. */
 export function retryAfterHeader(headers: Headers): number | null {
   const value = headers.get("Retry-After") ?? "";

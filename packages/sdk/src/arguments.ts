@@ -69,6 +69,7 @@ export function jsonText(body: unknown): string {
   }
   if (found.bytes) throw new TypeError("the request body holds bytes; send text");
   // A function or a symbol has none, whatever the type of `stringify` says.
-  if (typeof (json as unknown) !== "string") throw new TypeError("the request body cannot be written as JSON");
+  if (typeof (json as unknown) !== "string")
+    throw new TypeError("the request body cannot be written as JSON");
   return json;
 }

@@ -155,18 +155,38 @@ Every request is sent with `redirect: "error"`: the API never redirects, so a re
 With `NODE_USE_ENV_PROXY=1`, Node.js sends calls to `http://localhost` through your proxy too, key included. If you use a local
 `baseUrl` there, add `localhost,127.0.0.1,[::1]` to `NO_PROXY`.
 
-| Resource         | Methods                                                                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `beepy.key`      | `get()`, `revoke()`                                                                                                                 |
-| `beepy.posts`    | `create(post, { idempotencyKey? })`, `resolve(postId)` (safe to repeat, no key)                                                     |
-| `beepy.channels` | `list(cursor?)` (API channels), `list({ type?, limit?, cursor? })`                                                                  |
-| `beepy.asks`     | `create(ask, { idempotencyKey? })`, `get(askId)`, `wait(askId)`, `waitForAnswer(askOrId, options?)`, `createAndWait(ask, options?)` |
-| `beepy.runs`     | `start(run, { idempotencyKey? })`, `heartbeat(runId)`, `end(runId, end, { idempotencyKey? })`                                       |
+| Resource         | Methods                                                                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beepy.key`      | `get()`, `revoke()`                                                                                                                                                               |
+| `beepy.posts`    | `create(post, { idempotencyKey? })`, `get(postId)`, `list(filters?)`, `resolve(postId)`, `retract(postId)`                                                                        |
+| `beepy.channels` | `get(channelId)`, `list(cursor?)` (API channels), `list({ type?, limit?, cursor? })`                                                                                              |
+| `beepy.asks`     | `create(ask, { idempotencyKey? })`, `get(askId)`, `list(filters?)`, `cancel(askId)`, `wait(askId)`, `waitForAnswer(askOrId, options?)`, `createAndWait(ask, options?)`            |
+| `beepy.runs`     | `start(run, { idempotencyKey? })`, `get(run)`, `update(run, { step_index?, step_count?, step_label?, text?, progress? })`, `heartbeat(run)`, `end(run, end, { idempotencyKey? })` |
+| `beepy.request`  | `request(method, path, { query?, json?, idempotencyKey? })`: any other operation                                                                                                  |
+| `Webhook`        | `new Webhook(secret, { toleranceS? })`, `await webhook.verify(rawBody, headers)`: the event, or a `BeepyWebhookError`                                                             |
 
-Every method takes a `signal` in its options. Writes return `{ data, replayed }`, `runs.end` the run with `replayed`; reads return the object. For any other
-operation, `beepy.client` is the typed HTTP client underneath (`createBeepyClient` makes one on its own):
-`beepy.client.GET("/v1/posts/{post_id}", { params: { path: { post_id } } })` returns `{ data, error, response }` and does not
-throw for an HTTP error.
+Every method of `beepy` takes a `signal` in its last options. `create`, `start` and `resolve` return `{ data, replayed }`, `runs.end` the run with
+`replayed`; every other method returns the object itself, and `revoke`, `retract`, `update` and `heartbeat` return nothing.
+`resolve`, `retract` and `cancel` are safe to repeat and take no key.
+
+A list is one page: pass its `next_cursor` as `cursor` for the next, until it is null. In `beepy.runs`, `run` is the run's ID or
+its `run_key`; a key that reaches several channels needs the ID.
+
+`beepy.request` calls an operation that has no method here, with the same key, time limit and errors:
+
+```ts
+const { json } = await beepy.request("GET", `/v1/posts/${post.id}/delivery`, {
+  query: { limit: 50 },
+});
+```
+
+It returns `{ status, headers, json }` and does not check what `json` holds. A `GET` and a `DELETE` are tried again like every other
+call, any other method only with an `idempotencyKey`. Put each part of the path through `encodeURIComponent` when it can hold more than
+letters, digits and dashes.
+
+`beepy.client` is the typed HTTP client underneath (`createBeepyClient` makes one on its own):
+`beepy.client.GET("/v1/posts/{post_id}", { params: { path: { post_id } } })` returns `{ data, error, response }`. It does not try
+again and does not throw for an HTTP error.
 
 - [API reference](https://docs.beepy.io/api): every path, field and error code.
 - Keep the API key in a secret store or an environment variable, never in code.

@@ -24,11 +24,19 @@ export type {
   WriteOptions,
   Written,
 } from "./beepy.js";
-export { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "./errors.js";
+export {
+  BeepyApiError,
+  BeepyNetworkError,
+  BeepyWebhookError,
+  networkReason,
+  toBeepyApiError,
+} from "./errors.js";
 export type { RawRequest, RawResponse } from "./raw-request.js";
 export { defaultSleep, MAX_TRIES, retryDelayS, withRetries } from "./retry.js";
 export type { OnRetry, RetryOptions, Sleep } from "./retry.js";
 export { SDK_VERSION } from "./version.js";
+export { Webhook } from "./webhook.js";
+export type { WebhookEvent, WebhookOptions } from "./webhook.js";
 /**
  * The API's schema types by name. 0.x: these names follow the API contract (`openapi/public.v1.yaml`), so a rename
  * there is a rename here. The raw `components` / `operations` maps and the parameter and header types stay internal.
