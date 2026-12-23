@@ -168,12 +168,13 @@ export class Webhook {
 
     // What is checked is what is read below, whatever happens to the caller's buffer meanwhile.
     const signed = signedBytes(id, time, body);
+    const start = signed.length - body.length;
     const expected = await hmacOf(this.#secret, signed);
     // Two entries while the secret of the endpoint is changed: one of the new secret, one of the old.
     const isSigned = signatures
       .split(" ")
       .some((entry) => entry.startsWith("v1,") && isEqual(decoded(entry.slice(3)), expected));
     if (!isSigned) throw new BeepyWebhookError("no_matching_signature");
-    return eventOf(id, signed.subarray(signed.length - body.length));
+    return eventOf(id, signed.subarray(start));
   }
 }

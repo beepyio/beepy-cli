@@ -51,6 +51,14 @@ describe("an event that Beepy signed", () => {
     expect(await verify(BODY)).toEqual({ id: ID, ...EVENT, ask: null, run: null });
   });
 
+  it("is read as it was checked, also when the caller's buffer is handed on meanwhile", async () => {
+    const payload = new TextEncoder().encode(BODY).buffer;
+    const checked = new Webhook(SECRET).verify(payload, headersFor(BODY));
+    structuredClone(payload, { transfer: [payload] });
+    expect(payload.byteLength).toBe(0);
+    expect(await checked).toMatchObject(EVENT);
+  });
+
   it("is accepted with a signature made elsewhere", async () => {
     const headers = headersFor("", {
       "webhook-signature": "v1,CfTijSqw1BXhPhDpYepvv77Xl3ScWuVJloXYL58cxZ4=",
