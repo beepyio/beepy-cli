@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import type { KeyInfo, Problem } from "@beepyio/sdk";
 import { ExitCode } from "../core/exit-codes.js";
-import { ApiError, CliError, NetworkError, SignInError } from "../core/errors.js";
+import { ApiError, CliError, isKeyGone, NetworkError, SignInError } from "../core/errors.js";
 import { proxyIgnored } from "../core/proxy.js";
 import { apiHost } from "../core/api-url.js";
 import { keyHint } from "../core/key-mask.js";
@@ -140,7 +140,6 @@ const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   title_missing: t.errors.title_missing_hint,
   ask_title_missing: ASK_EXAMPLE,
   ask_question_missing: ASK_EXAMPLE,
-  profile_identity_mismatch: t.errors.mismatchAfter,
   channel_needs_id: t.errors.channel_needs_id_hint,
   key_has_no_channels: t.errors.key_has_no_channels_hint,
   channel_default_gone: t.errors.channel_default_gone_hint,
@@ -169,6 +168,12 @@ function exitFor(error: unknown): ExitCode {
   return ExitCode.Failure;
 }
 
+/** What an error leaves behind, such as an ask that is still open: its lines, and fields for `--json`. */
+export interface ErrorAfter {
+  readonly lines: readonly string[];
+  readonly json?: Readonly<Record<string, string>>;
+}
+
 /**
  * The error screen: what happened → which key → what to do → Request ID. `hints` adds a command's own advice by problem
  * code (`not_found` means something else for send and for resolve). Returns the exit code.
@@ -178,11 +183,25 @@ export function renderError(
   error: unknown,
   key: KeyInUse | null,
   hints: Readonly<Record<string, string>> = {},
+  after: ErrorAfter | null = null,
+): ExitCode {
+  const exit = renderProblem(out, error, key, hints, after?.json);
+  if (!out.json)
+    for (const line of after?.lines ?? []) out.hint(`  ${out.err.paint("muted", line)}`);
+  return exit;
+}
+
+function renderProblem(
+  out: Output,
+  error: unknown,
+  key: KeyInUse | null,
+  hints: Readonly<Record<string, string>>,
+  fields: Readonly<Record<string, string>> | undefined,
 ): ExitCode {
   const paused = error instanceof ApiError && error.problem?.code === "feature_paused";
   const exit = exitFor(error);
   if (out.json) {
-    out.data(problemJson(error));
+    out.data({ ...problemJson(error), ...fields });
     return exit;
   }
   const s = out.err;
@@ -201,7 +220,7 @@ export function renderError(
         "",
         s.paint("accent", s.sym("pause")),
       );
-    } else if (error.status === 401 && key !== null && key.profile !== null) {
+    } else if (isKeyGone(error) && key !== null && key.profile !== null) {
       lead(t.errors.invalidProfileKey(key.profile), code);
       more(s.paint("muted", t.errors.invalidProfileWhy));
       more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));

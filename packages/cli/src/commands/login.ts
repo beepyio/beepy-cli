@@ -5,7 +5,7 @@ import { InvalidArgumentError, type Command } from "commander";
 import { createApi } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
 import { isCi } from "../core/ci.js";
-import { ApiError, CliError } from "../core/errors.js";
+import { ApiError, CliError, isKeyGone } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { isApiKeyShape, keyHint } from "../core/key-mask.js";
 import { hostProfiles, type HostProfiles, type Identity, type Storage } from "../core/key-store.js";
@@ -159,13 +159,13 @@ function printAfter(out: Output, rt: Runtime, profile: string, after: After): vo
     out.hint(`${s.paint("warning", s.sym("warn"))} ${t.envWins}`);
 }
 
-/** Revokes a key with itself. `true` done, `null` it was already gone (401), `false` it could not be revoked. */
+/** Revokes a key with itself. `true` done, `null` it was already gone, `false` it could not be revoked. */
 async function revokeWith(rt: Runtime, apiUrl: string, key: string): Promise<boolean | null> {
   try {
     await createApi(rt, apiUrl, key).revokeKey();
     return true;
   } catch (error) {
-    return error instanceof ApiError && error.status === 401 ? null : false;
+    return isKeyGone(error) ? null : false;
   }
 }
 
@@ -258,14 +258,21 @@ async function keep(
   try {
     info = await createApi(rt, apiUrl, fresh.key).getKey();
   } catch (error) {
-    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    if (fresh.madeByLogin && (await revokeWith(rt, apiUrl, fresh.key)) === false)
+      scope.after = { lines: [messages.errors.newKeyLeft] };
     throw error;
   }
   const identity = identityOf(info);
   const host = await learnIdentities(rt, apiUrl);
   const decision = decide(host, requested, target, identity);
   if (decision.kind === "refuse") {
-    if (fresh.madeByLogin) await revokeWith(rt, apiUrl, fresh.key);
+    const e = messages.errors;
+    // `null`: it no longer works. A key the person gave (`--with-key`) is theirs and is left alone.
+    const left = fresh.madeByLogin && (await revokeWith(rt, apiUrl, fresh.key)) === false;
+    const revoked = fresh.madeByLogin && !left;
+    scope.after = {
+      lines: [...(left ? [e.newKeyLeft] : []), revoked ? e.mismatchAfter : e.mismatchKeyLeft],
+    };
     throw new CliError(
       "profile_identity_mismatch",
       messages.errors.mismatch(decision.name, who(decision.has), who(identity)),

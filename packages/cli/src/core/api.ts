@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import {
+  BeepyApiError,
   createBeepy,
   networkReason,
   SDK_VERSION,
@@ -28,8 +29,12 @@ export type { Written } from "@beepyio/sdk";
 /** Product token in front of the SDK's own. */
 export const USER_AGENT = `beepy-cli/${CLI_VERSION}`;
 
+/** What the SDK adds behind its own token: ` node/22.24`, or ` bun/1.3` in the single-file program. */
+const RUNTIME = process.versions.bun === undefined ? "node" : "bun";
+const RUNTIME_VERSION = /^\d+\.\d+/.exec(process.versions[RUNTIME] ?? "")?.[0] ?? "";
+
 /** The whole User-Agent the client sends: this token, then the SDK's (`--dry-run` shows it). */
-export const CLIENT_USER_AGENT = `${USER_AGENT} beepy-sdk-ts/${SDK_VERSION}`;
+export const CLIENT_USER_AGENT = `${USER_AGENT} beepy-sdk-ts/${SDK_VERSION} ${RUNTIME}/${RUNTIME_VERSION}`;
 
 const TIMEOUT_MS = 15_000;
 
@@ -72,11 +77,20 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
   });
   return {
     beepy,
-    getKey: () => beepy.key.get(),
+    async getKey() {
+      const info: Partial<KeyInfo> = await beepy.key.get();
+      // JSON with 200 that names no key came from something in front of the API.
+      if ((info.id ?? "") === "") throw new BeepyApiError(200, null, null);
+      return info as KeyInfo;
+    },
     revokeKey: () => beepy.key.revoke(),
     createPost: (post, idempotencyKey) => beepy.posts.create(post, { idempotencyKey }),
     resolvePost: (postId) => beepy.posts.resolve(postId),
-    listChannels: (cursor) => beepy.channels.list(cursor),
+    async listChannels(cursor) {
+      const page: Partial<ChannelPage> = await beepy.channels.list(cursor);
+      if (!Array.isArray(page.data)) throw new BeepyApiError(200, null, null);
+      return { data: page.data, next_cursor: page.next_cursor ?? null };
+    },
     createAsk: (ask, idempotencyKey) => beepy.asks.create(ask, { idempotencyKey }),
     waitForAsk: (askId, signal) => beepy.asks.wait(askId, { signal }),
     getAsk: (askId) => beepy.asks.get(askId),

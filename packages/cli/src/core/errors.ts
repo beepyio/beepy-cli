@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import type { OAuthError } from "@beepyio/sdk";
+import { BeepyApiError, type OAuthError } from "@beepyio/sdk";
 
 export type CliErrorCode =
   | "not_signed_in"
@@ -135,6 +135,11 @@ export class CliError extends Error {
 
 /** The API answered with a problem (RFC 9457), and the API could not be reached: the SDK's error classes. */
 export { BeepyApiError as ApiError, BeepyNetworkError as NetworkError } from "@beepyio/sdk";
+
+/** The API itself says that the key no longer works. A bare 401 is not that: a proxy or gateway sends those too. */
+export function isKeyGone(error: unknown): boolean {
+  return error instanceof BeepyApiError && error.status === 401 && error.code === "invalid_api_key";
+}
 
 /** `/oauth/*` answered with an OAuth error, or the browser came back with one. */
 export class SignInError extends Error {

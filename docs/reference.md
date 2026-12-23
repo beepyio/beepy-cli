@@ -89,7 +89,7 @@ When the macOS Keychain does not take the key within 10 seconds (it is locked, o
 
 On Windows, a key that an older beepy kept in the file moves into the Credential Manager the first time it is used. `beepy whoami` and `beepy status` show where the key in use is stored.
 
-`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use. The `beepy mcp` connection of a profile you sign out of ends with it, on the server and on this computer (with `--all`: every connection).
+`beepy login` again, when you are already signed in, only checks the key in use. `beepy logout` revokes the key that `beepy login` made and removes it from this computer; `beepy logout --all` signs out of every profile of the API address in use. When Beepy cannot be told, the key stays on this computer and the command exits 1, as the key may still work: run it again. The `beepy mcp` connection of a profile you sign out of ends with it, on the server and on this computer (with `--all`: every connection).
 
 `beepy login` needs a browser on this computer. It fails in CI (when `CI` is set).
 
@@ -241,8 +241,14 @@ An ask takes exactly one of these:
 | Ask                                | stdout with `--wait`                         | Exit code                                         |
 | ---------------------------------- | -------------------------------------------- | ------------------------------------------------- |
 | `--confirm`                        | a result line                                | 0 only on Approve, 5 on Deny or any other answer  |
-| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 when answered                                   |
+| `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 only on an answer the question allows           |
 | any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
+
+Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it or with one the question does not allow (another option, an empty text, a text without `--allow-text`), or a reply that is not about this ask.
+
+When a stand-in answers for the person asked, their answer counts like any other: `--confirm` exits 0 on their Approve too. The result line then says `(stand-in)`, and the ask in `--json` has `answer.answered_as: "stand_in"`.
+
+When the wait fails after the ask was sent (exit code 1), the error names the ask, as it may still be open in Beepy; with `--json` the error holds its ID as `ask_id`. The last read, when the time of `--wait` is over, takes at most 10 seconds.
 
 All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the answer. With `--json`, stdout holds the ask as the API sent it last, answer included.
 
@@ -252,7 +258,7 @@ All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the
 
 ### Test keys and plans
 
-- With a test key nobody is asked and the CLI prints `TEST`. `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways (for `--confirm`: `approve` or `deny`).
+- With a test key nobody is asked and the CLI prints `TEST`. Without `--test-answer` nobody answers, and the ask expires. `--test-answer <option key or text>` makes Beepy answer, so a pipeline can test both ways (for `--confirm`: `approve` or `deny`).
 - Asks are not on the Free plan.
 
 ## Wrapping a command with run
@@ -288,7 +294,7 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 ## MCP server for AI agents: `beepy mcp`
 
-`beepy mcp` runs a local MCP server on stdin and stdout for an AI agent (any MCP client that starts a stdio server). It passes every message to the hosted Beepy MCP server (`https://mcp.beepy.io/mcp`) and every answer back unchanged: the agent sees Beepy's own tools, prompts and resources.
+`beepy mcp` runs a local MCP server on stdin and stdout for an AI agent (any MCP client that starts a stdio server). It passes every message to the hosted Beepy MCP server (`https://mcp.beepy.io/mcp`) and every response back unchanged: the agent sees Beepy's own tools, prompts and resources.
 
 Add it to your agent as a stdio server with the command `beepy mcp`. For example, in a JSON MCP config:
 
@@ -300,11 +306,11 @@ Add it to your agent as a stdio server with the command `beepy mcp`. For example
 - **Kept and reused.** The connection's tokens are kept in the OS keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows; an owner-only file when there is none) and refreshed on their own. Later runs need no browser.
 - **For whom the agent acts.** Every start says it on stderr: `beepy mcp: the agent acts for <e-mail> · <workspace>`. If the profile was signed in to another account or workspace since you approved the connection, `beepy mcp` refuses every call until you run `beepy mcp --disconnect`; the next start then asks for a fresh consent.
 - **Disconnect.** `beepy mcp --disconnect` ends the profile's connection on the server, removes its tokens and record from this computer, then stops; `--json` prints `{"status":"disconnected"|"not_connected","profile","mcp_host","revoked"}`. `revoked` is `false` when the server could not be told: the connection is gone from this computer, and you end it in the web dashboard. `beepy logout` and `beepy profiles remove` do the same for the profile they sign out (`mcp_connections` in their `--json`). A `beepy mcp` that is still running stops acting for you.
-- **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call answers a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
+- **Revoked or expired.** Revoke the connection in the web dashboard. The next time the agent calls, `beepy mcp` says so on stderr and opens a fresh consent. If a consent is denied or not given within 10 minutes, every call returns a "not connected" error until `beepy mcp` starts again (it never opens tabs in a loop).
 - **Profiles.** `--profile <name>` (or `BEEPY_PROFILE`) keeps a separate connection under that name, so two agents or two workspaces can each have their own. Without it, the active profile's name is used, else `default`. `beepy mcp` does not need `beepy login`.
 - **No browser.** In CI (when `CI` is set) `beepy mcp` cannot ask for consent. A tool that cannot open a browser uses an API key with `beepy ask` and `beepy send` instead.
-- **At most 8 calls at a time.** `beepy mcp` sends up to 8 messages to the hosted server at once; it reads the next message from the agent when one of them is answered.
-- **Errors.** When the hosted server cannot answer a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
+- **At most 8 calls at a time.** `beepy mcp` sends up to 8 messages to the hosted server at once; it reads the next message from the agent when one of them has its response.
+- **Errors.** When the hosted server cannot respond to a call itself, the agent gets a JSON-RPC error: `-32001` not connected, `-32002` too many calls (`data.retry_after_s`), `-32003` the server could not be reached, `-32600` a message the server did not take, `-32603` any other server failure (`data.status`). stderr carries one short line per event and never a token.
 - `BEEPY_MCP_URL` points `beepy mcp` at another MCP address (`https://` only; `http://` for `localhost`).
 
 ## Coding agents: `beepy agent setup`
@@ -352,7 +358,7 @@ The script completes commands, sub-commands, options and the values an option ta
 
 ## Proxy
 
-`beepy` follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (lower case too). The single-file program does this by itself; under Node, `beepy` turns Node's own proxy support on when the Node version has it. On a Node version without it, set `NODE_USE_ENV_PROXY=1` (Node 22.21+ or 24.5+); an "unreachable" error says so when a proxy variable is set and not followed.
+`beepy` follows `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (lower case too). The single-file program does this by itself; under Node, `beepy` turns Node's own proxy support on when the Node version has it. On a Node version without it, set `NODE_USE_ENV_PROXY=1` (Node 22.21+ or 24.5+); an "unreachable" error says so when a proxy variable is set and not followed. A call to this computer (`localhost`, `127.0.0.1`, `[::1]`) never goes through a proxy.
 
 ## Dry run
 
@@ -447,5 +453,6 @@ At most once a day, in an interactive terminal, the CLI says when a newer versio
 
 - The CLI sends no telemetry.
 - It talks only to the Beepy API, to the Beepy MCP server (`mcp.beepy.io`) when you run `beepy mcp`, and to the web dashboard in your browser when you sign in with `beepy login`.
+- Each request to the Beepy API names the versions of the CLI, its SDK and Node.js or Bun in its `User-Agent`.
 - At most once a day, in an interactive terminal, it checks for a newer version by reading this repository's public release list on GitHub. Beepy does not see that request. When there is a newer version, the CLI prints one line with the update command for the way you installed it.
 - Turn the check off with `BEEPY_NO_UPDATE_CHECK=1`. It is always off in CI and with `--json`.

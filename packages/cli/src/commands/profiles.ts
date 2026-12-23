@@ -3,7 +3,7 @@
 import type { Command } from "commander";
 import { createApi } from "../core/api.js";
 import { apiHost, resolveApiUrl } from "../core/api-url.js";
-import { ApiError, CliError } from "../core/errors.js";
+import { CliError, isKeyGone } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { hostProfiles, updateHost, type HostProfiles, type Profile } from "../core/key-store.js";
 import {
@@ -36,7 +36,7 @@ function named(host: HostProfiles, apiUrl: string, name: string): Selected {
   return { name, profile, source: "option" };
 }
 
-/** `ok`, `revoked` (401), `unreachable`, or `missing` (the key is gone from the store); refreshes what is shown. */
+/** `ok`, `revoked` (the API says the key no longer works), `unreachable`, or `missing` (the key is gone from the store); refreshes what is shown. */
 async function checkOne(
   rt: Runtime,
   apiUrl: string,
@@ -49,7 +49,7 @@ async function checkOne(
     await rememberIdentity(rt, apiUrl, name, await createApi(rt, apiUrl, key).getKey());
     return "ok";
   } catch (error) {
-    return error instanceof ApiError && error.status === 401 ? "revoked" : "unreachable";
+    return isKeyGone(error) ? "revoked" : "unreachable";
   }
 }
 
@@ -241,10 +241,14 @@ async function remove(rt: Runtime, out: Output, scope: Scope, name: string): Pro
     const s = out.out;
     const key = maskedKey(s, done.key);
     const where = storageText(rt, done.removedFrom, "where");
-    const text = done.madeByLogin
-      ? t.removedRevoked(done.name, key, where)
-      : t.removedOnly(done.name, key, where);
-    out.line(`${s.paint("success", s.sym("ok"))} ${text}`);
+    const text = !done.madeByLogin
+      ? t.removedOnly
+      : done.revoked
+        ? t.removedRevoked
+        : done.keyMissing
+          ? t.removedNotFound
+          : t.removedGone;
+    out.line(`${s.paint("success", s.sym("ok"))} ${text(done.name, key, where)}`);
   }
   printMcpSignOut(out, mcp);
   printNextActive(out, host.active, done.active, Object.keys(host.profiles).length - 1);

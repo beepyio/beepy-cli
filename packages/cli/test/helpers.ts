@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -229,4 +231,12 @@ export function fakeWindows(o: { credentialManager?: boolean; icacls?: boolean }
     return result(1);
   };
   return { exec, credentials, calls, state };
+}
+
+/** The API's answer to a new ask: `answer`, with the title and the questions of the ask that was sent. */
+export async function asSent(request: Request, answer: Response): Promise<Response> {
+  if (!answer.ok) return answer;
+  const { title, questions } = (await request.clone().json()) as Record<string, unknown>;
+  const ask = (await answer.json()) as Record<string, unknown>;
+  return new Response(JSON.stringify({ ...ask, title, questions }), answer);
 }

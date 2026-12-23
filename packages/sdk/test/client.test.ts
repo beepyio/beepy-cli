@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
@@ -8,6 +10,8 @@ import {
   DEFAULT_BASE_URL,
   SDK_VERSION,
 } from "../src/index.js";
+
+const RUNTIME = `node/${/^\d+\.\d+/.exec(process.versions.node)?.[0] ?? ""}`;
 
 function recordingFetch(body: unknown = {}) {
   const requests: Request[] = [];
@@ -36,7 +40,7 @@ describe("createBeepyClient", () => {
     const [request] = requests;
     expect(request?.url).toBe(`${DEFAULT_BASE_URL}/v1/key`);
     expect(request?.headers.get("Authorization")).toBe("Bearer bpy_test_example");
-    expect(request?.headers.get("User-Agent")).toBe(`beepy-sdk-ts/${SDK_VERSION}`);
+    expect(request?.headers.get("User-Agent")).toBe(`beepy-sdk-ts/${SDK_VERSION} ${RUNTIME}`);
   });
 
   it("uses an own address without a trailing slash and puts the caller's product token first", async () => {
@@ -53,7 +57,9 @@ describe("createBeepyClient", () => {
     const [request] = requests;
     expect(request?.url).toBe("http://localhost:8000/v1/key");
     expect(request?.headers.get("Authorization")).toBe("Bearer bpy_test_example");
-    expect(request?.headers.get("User-Agent")).toBe(`beepy-cli/1.2.3 beepy-sdk-ts/${SDK_VERSION}`);
+    expect(request?.headers.get("User-Agent")).toBe(
+      `beepy-cli/1.2.3 beepy-sdk-ts/${SDK_VERSION} ${RUNTIME}`,
+    );
   });
 
   it("refuses an empty key", () => {

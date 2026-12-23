@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
@@ -298,7 +300,8 @@ describe("key store", () => {
 });
 
 describe("proxy failures read as network reasons", () => {
-  const HTTP_API = "http://127.0.0.1:19443";
+  // Not this computer: a call to that never goes through a proxy.
+  const HTTP_API = "http://10.0.0.7:19443";
 
   it("proxyFor: https takes HTTPS_PROXY then HTTP_PROXY, http only HTTP_PROXY; NO_PROXY exempts hosts", async () => {
     const { proxyFor } = await import("../src/core/proxy.js");
@@ -309,11 +312,13 @@ describe("proxy failures read as network reasons", () => {
     expect(proxyFor({ https_proxy: "http://p:1" }, https)).toBe("https_proxy");
     expect(proxyFor({ HTTPS_PROXY: "http://p:1" }, http)).toBeNull();
     expect(proxyFor({ HTTP_PROXY: "http://p:1" }, http)).toBe("HTTP_PROXY");
-    for (const NO_PROXY of ["*", "127.0.0.1", "127.0.0.1:19443", "a.b, 127.0.0.1"])
+    for (const NO_PROXY of ["*", "10.0.0.7", "10.0.0.7:19443", "a.b, 10.0.0.7"])
       expect(proxyFor({ HTTP_PROXY: "http://p:1", NO_PROXY }, http)).toBeNull();
-    expect(proxyFor({ HTTP_PROXY: "http://p:1", NO_PROXY: "127.0.0.1:80" }, http)).toBe(
+    expect(proxyFor({ HTTP_PROXY: "http://p:1", NO_PROXY: "10.0.0.7:80" }, http)).toBe(
       "HTTP_PROXY",
     );
+    for (const host of ["127.0.0.1:19443", "localhost", "[::1]:8000"])
+      expect(proxyFor({ HTTP_PROXY: "http://p:1" }, new URL(`http://${host}/`))).toBeNull();
     for (const no_proxy of [".beepy.io", "beepy.io", "*.beepy.io"])
       expect(proxyFor({ HTTPS_PROXY: "http://p:1", no_proxy }, https)).toBeNull();
     expect(proxyFor({ HTTPS_PROXY: "http://p:1", NO_PROXY: "eepy.io" }, https)).toBe("HTTPS_PROXY");
@@ -336,7 +341,7 @@ describe("proxy failures read as network reasons", () => {
     ).toBe(503);
     expect((await answer(500)(get(`${HTTP_API}/v1/key`))).status).toBe(500);
     expect((await answer(502)(get("https://api.beepy.io/v1/key"))).status).toBe(502);
-    const exempted = proxyAwareFetch({ ...env, NO_PROXY: "127.0.0.1" }, () =>
+    const exempted = proxyAwareFetch({ ...env, NO_PROXY: "10.0.0.7" }, () =>
       Promise.resolve(new Response("", { status: 502 })),
     );
     expect((await exempted(get(`${HTTP_API}/v1/key`))).status).toBe(502);
@@ -351,14 +356,9 @@ describe("proxy failures read as network reasons", () => {
     });
     const cases = [
       {
-        env: { HTTPS_PROXY: "http://127.0.0.1:18142", BEEPY_API_URL: "https://127.0.0.1:19443" },
+        env: { HTTPS_PROXY: "http://127.0.0.1:18142", BEEPY_API_URL: "https://10.0.0.7:19443" },
         api: () => Promise.reject(tunnel),
         detail: "Proxy response (502) !== 200 when HTTP Tunneling",
-      },
-      {
-        env: { HTTP_PROXY: "http://127.0.0.1:18142", BEEPY_API_URL: HTTP_API },
-        api: () => new Response("Bad Gateway", { status: 502 }),
-        detail: "Proxy answered 502 (HTTP proxy)",
       },
     ];
     for (const c of cases) {
@@ -368,7 +368,7 @@ describe("proxy failures read as network reasons", () => {
       const words = "the proxy could not open the connection (HTTP 502)";
       const human = recordingIo();
       expect(await run(["whoami"], human, rt)).toBe(1);
-      expect(human.stderr()).toContain(`Could not reach the Beepy API at 127.0.0.1:19443.`);
+      expect(human.stderr()).toContain(`Could not reach the Beepy API at 10.0.0.7:19443.`);
       expect(human.stderr()).toContain(`(${words})`);
       expect(human.stderr()).not.toMatch(/Tunneling|answered with an error|Proxy answered/);
       const json = recordingIo();
@@ -461,7 +461,10 @@ describe("proxy variables", () => {
     expect(calls).toEqual([]);
     const env = { HTTPS_PROXY: "http://proxy:8080" };
     expect(followEnvProxy(env, false, hooks)).toBe("followed");
-    expect(calls).toEqual([env]);
+    const NO_PROXY = "localhost,127.0.0.1,[::1],::1";
+    expect(calls).toEqual([{ ...env, NO_PROXY, no_proxy: NO_PROXY }]);
+    followEnvProxy({ ...env, NO_PROXY: "*" }, false, hooks);
+    expect(calls[1]).toEqual({ ...env, NO_PROXY: "*" });
     expect(followEnvProxy(env, true, hooks)).toBe("followed");
     expect(followEnvProxy({ ...env, NODE_USE_ENV_PROXY: "1" }, false, {})).toBe("followed");
     expect(proxyIgnored()).toBe(false);

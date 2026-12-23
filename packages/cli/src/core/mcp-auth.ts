@@ -332,8 +332,9 @@ export async function revokeMcpTokens(
   } catch (error) {
     throw new NetworkError(new URL(p.endpoint).origin, networkReason(error));
   }
-  await response.body?.cancel();
-  if (!response.ok) throw toApiError(response, null);
+  // The API answers 200 with nothing in it. A page or JSON came from something in front of it, which ended nothing.
+  const text = await response.text().catch(() => "unread");
+  if (response.status !== 200 || text !== "") throw toApiError(response, null);
 }
 
 /** The token is near its end (or past it) and is refreshed before use. */

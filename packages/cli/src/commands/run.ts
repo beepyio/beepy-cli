@@ -280,9 +280,9 @@ function reporter(out: Output, title: string) {
           : ended.state === "already"
             ? t.alreadyEnded(ended.run.status)
             : t.postNotPosted;
-      const postId = started.ok
-        ? s.paint("subtle", ` ${dot} ${messages.send.post(started.run.post_id)}`)
-        : "";
+      // The API may leave the ID of the post out.
+      const shownId: string | undefined = started.ok ? started.run.post_id : undefined;
+      const postId = shownId ? s.paint("subtle", ` ${dot} ${messages.send.post(shownId)}`) : "";
       const failedExit = outcome.signal !== null || outcome.code !== 0;
       const exitPart = s.paint(
         failedExit ? "error" : "muted",

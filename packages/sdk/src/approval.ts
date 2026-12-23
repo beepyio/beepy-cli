@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { WaitResult } from "./beepy.js";
-import type { Ask } from "./generated/public-v1.js";
+import type { Ask, AskAnswer } from "./generated/public-v1.js";
 
 /** Which question and option mean "approved". */
 export interface ApprovedOptions {
@@ -11,9 +11,10 @@ export interface ApprovedOptions {
   readonly option?: string;
 }
 
-function isWaitResult(value: Ask | WaitResult): value is WaitResult {
-  return "end" in value;
-}
+/** What an answer or a caller without types may hold in place of the real thing. */
+type Loose<T> = { readonly [K in keyof T]?: unknown } | null | undefined;
+
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
 /**
  * True only when the ask was answered and the person chose Approve (or the option you name), and nothing else, on that
@@ -28,10 +29,16 @@ export function approved(
   askOrResult: Ask | WaitResult | null | undefined,
   o: ApprovedOptions = {},
 ): boolean {
-  if (askOrResult === null || askOrResult === undefined) return false;
-  if (isWaitResult(askOrResult) && askOrResult.end !== "answered") return false;
-  const ask = isWaitResult(askOrResult) ? askOrResult.ask : askOrResult;
-  if (ask.status !== "answered") return false;
-  const chosen = ask.answer?.answers[o.question ?? "confirm"]?.options;
+  if (!isObject(askOrResult)) return false;
+  // Told apart by `status`, which only an ask has: the API may give an ask new fields, `end` and `ask` among them.
+  const result: Loose<WaitResult> = "status" in askOrResult ? null : askOrResult;
+  if (result !== null && result.end !== "answered") return false;
+  const ask = (result === null ? askOrResult : result.ask) as Loose<Ask>;
+  if (ask?.status !== "answered") return false;
+  const answers = (ask.answer as Loose<AskAnswer>)?.answers;
+  if (!isObject(answers)) return false;
+  const question = o.question ?? "confirm";
+  const answer = (answers as Record<string, Loose<{ options: unknown }>>)[question];
+  const chosen = answer?.options;
   return Array.isArray(chosen) && chosen.length === 1 && chosen[0] === (o.option ?? "approve");
 }

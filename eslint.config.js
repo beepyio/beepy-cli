@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 // ESLint flat config: typescript-eslint strict + stylistic (type-checked), plus the import direction of each package.
 import { builtinModules } from "node:module";
 import js from "@eslint/js";
@@ -105,7 +107,7 @@ const sdkRuntime = {
   },
 };
 
-/** Every hand-written source file starts with the licence header (after a shebang, if any). */
+/** Every hand-written source file, tests included, starts with the licence header (after a shebang, if any). */
 const LICENCE_HEADER = "// SPDX-License-Identifier: MIT\n// Copyright (c) 2026 Joystery Ltd\n";
 const licence = {
   rules: {
@@ -163,12 +165,7 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
-    files: [
-      "packages/*/src/**/*.{ts,js,mjs}",
-      "packages/*/scripts/**/*.{ts,js,mjs}",
-      "scripts/**/*.{ts,js,mjs}",
-    ],
-    ignores: ["scripts/test/**"],
+    files: ["**/*.{ts,js,mjs}"],
     plugins: { licence },
     rules: { "licence/header": "error" },
   },

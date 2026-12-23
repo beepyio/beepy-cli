@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
 import { run } from "../src/program.js";
 import { fakeRuntime, recordingIo } from "./helpers.js";

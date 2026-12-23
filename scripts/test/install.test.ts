@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 // Runs install/install.sh with stand-ins for curl, wget and gh on a PATH that holds nothing else: no network.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

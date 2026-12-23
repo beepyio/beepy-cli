@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import type { KeyInfo, PostWriteResult } from "@beepyio/sdk";
 import { describe, expect, it } from "vitest";
 import { readConfig } from "../src/core/key-store.js";

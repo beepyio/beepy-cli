@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, CliError, NetworkError, SignInError } from "../src/core/errors.js";
 import { ExitCode } from "../src/core/exit-codes.js";

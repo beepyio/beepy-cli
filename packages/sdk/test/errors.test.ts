@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
 import { createServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "../src/index.js";

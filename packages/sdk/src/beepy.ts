@@ -1,27 +1,76 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
+import { drop, readAnswer } from "./answer.js";
+import {
+  checkId,
+  checkIdempotencyKey,
+  checkSignal,
+  checkTimeLimit,
+  checkWaitLimit,
+  jsonBody,
+  jsonText,
+} from "./arguments.js";
 import {
   createBeepyClient,
   checkedBaseUrl,
   type BeepyClient,
   type BeepyClientOptions,
 } from "./client.js";
-import { BeepyApiError, BeepyNetworkError, networkReason, toBeepyApiError } from "./errors.js";
+import {
+  BeepyApiError,
+  BeepyNetworkError,
+  reasonOf,
+  retryAfterHeader,
+  toBeepyApiError,
+  UNCLEAR,
+} from "./errors.js";
 import type {
   Ask,
   AskCreate,
+  AskPage,
+  AskStatus,
+  Channel,
   ChannelPage,
+  ChannelType,
   KeyInfo,
   Post,
   PostCreate,
+  PostPage,
+  PostStatus,
   PostWriteResult,
   Run,
   RunEnd,
   RunStart,
+  RunUpdate,
+  Tone,
 } from "./generated/public-v1.js";
+import {
+  checkMethod,
+  checkPath,
+  checkRequest,
+  queryText,
+  rawResponse,
+  type RawRequest,
+  type RawResponse,
+} from "./raw-request.js";
 import { defaultSleep, withRetries, type OnRetry, type Sleep } from "./retry.js";
+import {
+  isAsk,
+  isAskPage,
+  isChannel,
+  isChannelPage,
+  isKeyInfo,
+  isObject,
+  isPost,
+  isPostPage,
+  isPostWriteResult,
+  isRun,
+  type Guard,
+} from "./shapes.js";
+import { isSameAsk } from "./same-ask.js";
+import { startLimit, untilAbort } from "./timer.js";
 
-/** Time limit of one call (the wait call has its own, longer one). */
+/** Time limit of one try of a call (the wait call has its own, longer one). */
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** The server holds a wait call up to 20 s; this leaves room for a slow network on top. */
 const WAIT_TIMEOUT_MS = 35_000;
@@ -32,9 +81,11 @@ const BUSY_PAUSE_MS = 5_000;
 /** A pending answer without `retry_after_s` (the contract always sends one): never call again at once. */
 const FALLBACK_PAUSE_MS = 1_000;
 const PROGRESS_EVERY_MS = 60_000;
+/** The read at the end of a wait, all its tries together: a wait ends at most this long after its time limit. */
+const LAST_READ_MS = 10_000;
 
 export interface BeepyOptions extends BeepyClientOptions {
-  /** Time limit of one call in milliseconds; 15 000 when left out. */
+  /** Time limit of one try of a call in milliseconds; 15 000 when left out. Each try has the whole limit. */
   readonly timeoutMs?: number;
   /** Tries of one call in all (retries on network errors, 5xx, `429 rate_limited`); 3 when left out, 1 for none. */
   readonly maxTries?: number;
@@ -50,7 +101,7 @@ export interface BeepyOptions extends BeepyClientOptions {
 
 /** Options of a read. */
 export interface CallOptions {
-  /** Ends the call early. */
+  /** Ends the call at once, without another try: it throws a `BeepyNetworkError` with the reason `aborted`. */
   readonly signal?: AbortSignal;
 }
 
@@ -62,7 +113,49 @@ export interface WriteOptions extends CallOptions {
 /** The answer to a write: the object, and whether it is the stored answer of an earlier call with the same key. */
 export interface Written<T> {
   readonly data: T;
+  /**
+   * True when an earlier call with your own `idempotencyKey` already did this. Always false with the key the SDK makes:
+   * a second try of the same call is not an earlier call. With your own key, a first try whose answer was lost cannot be
+   * told from an earlier call, so it reads as true too. For `runs.start` it is also true when the run was already running.
+   */
   readonly replayed: boolean;
+}
+
+/** Filters of {@link ChannelsResource.list}. */
+export interface ChannelListParams {
+  readonly type?: ChannelType;
+  /** Channels per page. */
+  readonly limit?: number;
+  /** `next_cursor` of the page before. */
+  readonly cursor?: string | null;
+}
+
+/** Filters of {@link PostsResource.list}. Only those given are sent. */
+export interface PostListParams {
+  readonly channel_id?: string;
+  readonly status?: PostStatus;
+  /** `self`: only what this key sent. */
+  readonly sender?: "self" | "any";
+  readonly collapse_key?: string;
+  /** Only posts that carry every one of these tags. */
+  readonly tag?: readonly string[];
+  readonly tone?: Tone;
+  /** Posts per page. */
+  readonly limit?: number;
+  /** `next_cursor` of the page before. */
+  readonly cursor?: string | null;
+}
+
+/** Filters of {@link AsksResource.list}. Only those given are sent. */
+export interface AskListParams {
+  /** The `ref` you gave the ask. */
+  readonly ref?: string;
+  readonly status?: AskStatus;
+  readonly channel_id?: string;
+  /** Asks per page. */
+  readonly limit?: number;
+  /** `next_cursor` of the page before. */
+  readonly cursor?: string | null;
 }
 
 /** One answer of the wait call: the ask now, and while it is pending, when to call again. */
@@ -81,13 +174,16 @@ export interface WaitResult {
 }
 
 export interface WaitForAnswerOptions extends CallOptions {
-  /** How long to wait in milliseconds; 10 minutes when left out. The ask stays open in Beepy after it. */
+  /**
+   * How long to wait in milliseconds; 10 minutes when left out. The ask stays open in Beepy after it. With 0 or less the
+   * ask is read once; `Infinity` waits until the ask ends.
+   */
   readonly timeoutMs?: number;
   /** Called every `progressEveryMs` of waiting with the time left (a progress line that keeps a CI log alive). */
   readonly onProgress?: (leftMs: number) => void;
   /** 60 000 when left out. */
   readonly progressEveryMs?: number;
-  /** Tries of the final read at the deadline; the client's `maxTries` when left out. */
+  /** Tries of the final read at the deadline, all within 10 s; 1 when left out. */
   readonly maxTries?: number;
   /** Hears about each retry of the final read; the client's `onRetry` when left out. */
   readonly onRetry?: OnRetry;
@@ -96,34 +192,60 @@ export interface WaitForAnswerOptions extends CallOptions {
 export interface KeyResource {
   /** The key this client signs with: its workspace, channels and scopes. */
   get(o?: CallOptions): Promise<KeyInfo>;
-  /** Revokes the key this client signs with. Every later call with it fails with `401`. */
+  /**
+   * Revokes the key this client signs with. Every later call with it fails with `401`. It is done only when the API says
+   * so (`204`), or when a second try finds the key gone because the answer to the first was lost.
+   */
   revoke(o?: CallOptions): Promise<void>;
 }
 
 export interface PostsResource {
   create(post: PostCreate, o?: WriteOptions): Promise<Written<PostWriteResult>>;
+  get(postId: string, o?: CallOptions): Promise<Post>;
+  /** One page of posts; pass the page's `next_cursor` as `cursor` for the next. */
+  list(query?: PostListParams, o?: CallOptions): Promise<PostPage>;
   /** Marks a post as resolved (the problem it reported is over). Safe to repeat, so it takes no idempotency key. */
   resolve(postId: string, o?: CallOptions): Promise<Written<Post>>;
+  /**
+   * Takes back a post this key sent: it leaves every list, and a pending ask on it is cancelled. On the Free plan its
+   * content is gone for good. Safe to repeat. It is done only when the API says so (`204`).
+   */
+  retract(postId: string, o?: CallOptions): Promise<void>;
 }
 
 export interface ChannelsResource {
-  /** One page of the API channels the key reaches; pass the page's `next_cursor` for the next. */
-  list(cursor?: string | null, o?: CallOptions): Promise<ChannelPage>;
+  get(channelId: string, o?: CallOptions): Promise<Channel>;
+  /**
+   * One page of the API channels the key reaches; pass the page's `next_cursor` for the next. With an object, exactly
+   * the filters it holds are sent: `list({})` lists channels of every type.
+   */
+  list(query?: ChannelListParams | string | null, o?: CallOptions): Promise<ChannelPage>;
 }
 
 export interface AsksResource {
   create(ask: AskCreate, o?: WriteOptions): Promise<Written<Ask>>;
+  /** An answer that is not this ask (another `id`, or no `id` or `status`) throws, here and in every wait. */
   get(askId: string, o?: CallOptions): Promise<Ask>;
+  /** One page of asks; pass the page's `next_cursor` as `cursor` for the next. */
+  list(query?: AskListParams, o?: CallOptions): Promise<AskPage>;
+  /**
+   * Cancels a pending ask this key made, and returns it. Safe to repeat. An ask that has ended is a `BeepyApiError` with
+   * the code `ask_already_answered` or `ask_expired`, and the ask in `problem.ask`.
+   */
+  cancel(askId: string, o?: CallOptions): Promise<Ask>;
   /** One wait call: held by the server while the ask is young, then the ask and when to call again. Not retried. */
   wait(askId: string, o?: CallOptions): Promise<AskPoll>;
   /**
    * Waits for the answer, paced by the server: call the wait, and while the ask is pending sleep the `retry_after_s` it
    * sends, then call again. A busy API (429, 5xx, no answer) counts as pending with a 5 s pause. At the deadline one
-   * plain read gives the final state (an answer that came in the last second still counts). A refused call (401, 403,
-   * 404 …) throws.
+   * plain read of at most 10 s gives the final state (an answer that came in the last second still counts); its error is
+   * thrown. A refused call (401, 403, 404 …) or a redirect throws at once.
    */
   waitForAnswer(ask: Ask | string, o?: WaitForAnswerOptions): Promise<WaitResult>;
-  /** {@link create} and then {@link waitForAnswer}. */
+  /**
+   * {@link create} and then {@link waitForAnswer}. When it throws, the ask may have been made and still be open in
+   * Beepy, and the error does not name it. To keep its ID, call `create` and then `waitForAnswer`.
+   */
   createAndWait(
     ask: AskCreate,
     o?: WriteOptions & WaitForAnswerOptions,
@@ -133,9 +255,14 @@ export interface AsksResource {
 export interface RunsResource {
   /** Starts a run; an answer for a run already running with this key counts as `replayed`. */
   start(run: RunStart, o?: WriteOptions): Promise<Written<Run>>;
+  /** `run` is the run's ID or its `run_key`, here and below; a key that reaches several channels needs the ID. */
+  get(run: string, o?: CallOptions): Promise<Run>;
+  /** Reports a step or the progress. Only the fields given are sent. */
+  update(run: string, update: RunUpdate, o?: CallOptions): Promise<void>;
   /** Keeps a run from going stale (an empty update). */
   heartbeat(runId: string, o?: CallOptions): Promise<void>;
-  end(runId: string, end: RunEnd, o?: WriteOptions): Promise<Run>;
+  /** The ended run, with `replayed` as in {@link Written}. */
+  end(runId: string, end: RunEnd, o?: WriteOptions): Promise<Run & { readonly replayed: boolean }>;
 }
 
 /** The Beepy API with resource methods, idempotency keys, retries and waiting for answers. */
@@ -145,14 +272,68 @@ export interface Beepy {
   readonly channels: ChannelsResource;
   readonly asks: AsksResource;
   readonly runs: RunsResource;
-  /** The typed HTTP client underneath, for calls without a resource method. */
+  /**
+   * Calls any operation of the API, also one without a method here, with the same key, time limit and errors. `path`
+   * starts with `/v1/`, its parts percent-encoded. A `GET` and a `DELETE` are tried again like every other call, any
+   * other method only with an `idempotencyKey`. What the answer holds is not checked.
+   */
+  request(method: string, path: string, o?: RawRequest): Promise<RawResponse>;
+  /** The typed HTTP client underneath. Unlike {@link Beepy.request} it does not try again or throw for an HTTP error. */
   readonly client: BeepyClient;
 }
 
 type Result<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
 
+/** The limits of one try of a call: its own time, a limit around it, and the status that alone tells its end. */
+interface CallLimits {
+  readonly ms?: number;
+  readonly within?: AbortSignal | undefined;
+  readonly done?: number | null;
+}
+
+/** What each call hands to the client: its signal, and the `fetch` that reads the answer. */
+interface Via {
+  readonly signal: AbortSignal;
+  readonly fetch: (request: Request) => Promise<Response>;
+}
+
+/** The client underneath, for a path and a method the contract's types need not know. */
+interface AnyClient {
+  request(method: string, path: string, init: object): Result<unknown>;
+}
+
 function isReplayed(response: Response): boolean {
   return response.headers.get("Idempotent-Replayed") === "true";
+}
+
+/** The body of an answer when it is what the call returns; else a final `http_<status>` error: Beepy did not send it. */
+function checked<T>(isType: Guard<T>, body: unknown, response: Response): T {
+  if (!isType(body)) throw toBeepyApiError(response, null);
+  return body;
+}
+
+const isFilled = (value: unknown) => typeof value === "string" && value !== "";
+
+/** An answer about one thing names it: without an `id` a gateway's own JSON would read as done. */
+function checkedWithId<T extends { readonly id: string }>(
+  isType: Guard<T>,
+  body: unknown,
+  response: Response,
+): T {
+  const data = checked(isType, body, response);
+  if (!isFilled(data.id)) throw toBeepyApiError(response, null);
+  return data;
+}
+
+/**
+ * The ask of an answer. It needs a `status`, and must be the ask asked about (`askId`, null for a new ask; upper and
+ * lower case do not matter): else a wrong answer could read as an approval.
+ */
+function checkedAsk(body: unknown, response: Response, askId: string | null): Ask {
+  const ask = checkedWithId(isAsk, body, response);
+  const other = askId !== null && ask.id.toLowerCase() !== askId.toLowerCase();
+  if (other || !isFilled(ask.status)) throw toBeepyApiError(response, null);
+  return ask;
 }
 
 function endOf(ask: Ask): WaitEnd | null {
@@ -160,128 +341,370 @@ function endOf(ask: Ask): WaitEnd | null {
 }
 
 function busy(error: unknown): boolean {
-  if (error instanceof BeepyNetworkError) return true;
+  // A redirect answers the same every time.
+  if (error instanceof BeepyNetworkError) return error.reason !== "redirect";
   return error instanceof BeepyApiError && (error.status === 429 || error.status >= 500);
+}
+
+/** The client's options that have no other check, each a `TypeError` before any request. */
+function checkOptions(options: BeepyOptions): void {
+  if (options.timeoutMs !== undefined) checkTimeLimit("timeoutMs", options.timeoutMs);
 }
 
 /** Creates the Beepy API client with resource methods. */
 export function createBeepy(options: BeepyOptions): Beepy {
+  checkOptions(options);
   const client = createBeepyClient(options);
   const origin = checkedBaseUrl(options.baseUrl);
+  const apiKey = options.apiKey.trim();
+  const plainFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? (() => Date.now());
   const newKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());
-  const retry = { maxTries: options.maxTries, sleep, onRetry: options.onRetry };
 
-  const signalOf = (o: CallOptions | undefined, ms = timeoutMs) =>
-    o?.signal === undefined
-      ? AbortSignal.timeout(ms)
-      : AbortSignal.any([AbortSignal.timeout(ms), o.signal]);
+  const retrying = <T>(action: () => Promise<T>, o: CallOptions | undefined) =>
+    withRetries(action, {
+      maxTries: options.maxTries,
+      sleep,
+      onRetry: options.onRetry,
+      signal: o?.signal,
+    });
 
-  /** One HTTP call: a network failure becomes a {@link BeepyNetworkError}, a non-2xx a `BeepyApiError`. */
-  async function once<T>(request: () => Result<T>): Promise<{ data: T; response: Response }> {
-    let result: Awaited<Result<T>>;
+  /** The key of one write: the caller's own, or a new one, the same on every try. */
+  const keyOf = (o: WriteOptions | undefined): string => {
+    const idempotencyKey = o?.idempotencyKey ?? newKey();
+    checkIdempotencyKey(idempotencyKey);
+    return idempotencyKey;
+  };
+
+  /**
+   * One HTTP call: no answer becomes a {@link BeepyNetworkError}. `done` is the status that alone tells the end of a call
+   * that gives nothing back; its body is not read, but let go of at the end. `within` is the signal of a limit around
+   * several calls.
+   */
+  async function send<T>(
+    request: (via: Via) => Result<T>,
+    o: CallOptions | undefined,
+    { ms = timeoutMs, within, done = null }: CallLimits = {},
+  ): Promise<{ data?: T; error?: unknown; response: Response }> {
+    checkSignal(o?.signal);
+    const stopped = () => o?.signal?.aborted === true;
+    if (stopped()) throw new BeepyNetworkError(origin, "aborted");
+    const seen: { answer?: Response; step: keyof typeof UNCLEAR } = { step: "building" };
+    const limit = startLimit(ms, o?.signal, within);
     try {
-      result = await request();
+      const call = request({
+        signal: limit.signal,
+        fetch: async (r) => {
+          seen.step = "sending";
+          const response = await plainFetch(r);
+          seen.step = "reading";
+          return (seen.answer = await readAnswer(response, origin, done, limit.signal));
+        },
+      });
+      const result = await untilAbort(limit.signal, call);
+      // A middleware may have put a clone, with a body of its own, in its place.
+      if (result.response.status === done) drop(result.response.body);
+      return result;
     } catch (error) {
-      throw new BeepyNetworkError(origin, networkReason(error));
+      if (error instanceof BeepyApiError || error instanceof BeepyNetworkError) throw error;
+      // The answer is there, but it is no JSON: a sign-in page, or a gateway's text.
+      if (seen.answer !== undefined && error instanceof SyntaxError)
+        throw toBeepyApiError(seen.answer, null);
+      // An own `fetch` may quote the header it was given.
+      const reason = stopped()
+        ? "aborted"
+        : reasonOf(error, UNCLEAR[seen.step]).replaceAll(apiKey, "<key>");
+      throw new BeepyNetworkError(origin, reason);
+    } finally {
+      if (seen.answer?.status === done) drop(seen.answer.body);
+      limit.end();
     }
-    if (!result.response.ok) throw toBeepyApiError(result.response, result.error);
-    if (result.data === undefined) throw toBeepyApiError(result.response, null);
-    return { data: result.data, response: result.response };
   }
 
-  async function noContent(request: () => Result<unknown>): Promise<void> {
-    let result: Awaited<Result<unknown>>;
-    try {
-      result = await request();
-    } catch (error) {
-      throw new BeepyNetworkError(origin, networkReason(error));
-    }
-    if (!result.response.ok) throw toBeepyApiError(result.response, result.error);
+  /** One HTTP call that gives an object back: anything but a 2xx with one is a `BeepyApiError`. */
+  async function once(
+    request: (via: Via) => Result<unknown>,
+    o: CallOptions | undefined,
+    limits?: CallLimits,
+  ): Promise<{ data: unknown; response: Response }> {
+    const { data, error, response } = await send(request, o, limits);
+    if (!response.ok) throw toBeepyApiError(response, error);
+    if (!isObject(data)) throw toBeepyApiError(response, null);
+    return { data, response };
   }
 
-  const read = <T>(request: () => Result<T>) =>
-    withRetries(async () => (await once(request)).data, retry);
+  /**
+   * One HTTP call that gives nothing back: done only on the status of the contract. Any other 2xx (a sign-in page, a
+   * gateway's own JSON) did not come from the API. Call it with `parseAs: "stream"`, so its body is never read.
+   */
+  async function nothing(
+    done: 202 | 204,
+    request: (via: Via) => Result<unknown>,
+    o: CallOptions | undefined,
+  ): Promise<void> {
+    const { error, response } = await send(request, o, { done });
+    if (response.status !== done) throw toBeepyApiError(response, error);
+  }
 
-  const write = <T>(request: () => Result<T>) =>
-    withRetries(async () => {
-      const { data, response } = await once(request);
-      return { data, replayed: isReplayed(response) };
-    }, retry);
+  const read = <T>(
+    request: (via: Via) => Result<unknown>,
+    check: (data: unknown, response: Response) => T,
+    o: CallOptions | undefined,
+  ) =>
+    retrying(async () => {
+      const { data, response } = await once(request, o);
+      return check(data, response);
+    }, o);
+
+  /** Only with the caller's own key can the stored answer be that of an earlier call, not of this call's first try. */
+  const write = <T>(
+    request: (via: Via) => Result<unknown>,
+    check: (data: unknown, response: Response) => T,
+    o: WriteOptions | undefined,
+  ) =>
+    read(
+      request,
+      (data, response) => ({
+        data: check(data, response),
+        replayed: o?.idempotencyKey !== undefined && isReplayed(response),
+      }),
+      o,
+    );
+
+  /** A page of what the filters let through. */
+  const page = <T>(
+    path: "/v1/posts" | "/v1/asks",
+    isPage: Guard<T>,
+    query: object = {},
+    o: CallOptions | undefined,
+  ) => {
+    const search = queryText(query);
+    return read(
+      (via) => client.GET(path, { ...via, params: { query }, querySerializer: () => search }),
+      (data, response) => checked(isPage, data, response),
+      o,
+    );
+  };
+
+  async function request(
+    method: string,
+    path: string,
+    options: RawRequest = {},
+  ): Promise<RawResponse> {
+    checkRequest(options);
+    const { query, json, idempotencyKey, signal } = options;
+    checkMethod(method);
+    checkPath(path);
+    const search = queryText(query);
+    if (idempotencyKey !== undefined) checkIdempotencyKey(idempotencyKey);
+    const body = json === undefined || json === null ? undefined : jsonText(json);
+    if (body !== undefined && (method === "GET" || method === "HEAD")) {
+      throw new TypeError(`a ${method} cannot carry a body: use the option query`);
+    }
+    const o = signal === undefined ? {} : { signal };
+    const call = async () => {
+      const { data, error, response } = await send(
+        (via) =>
+          (client as unknown as AnyClient).request(method, path, {
+            ...via,
+            params: {
+              query,
+              header: idempotencyKey === undefined ? {} : { "Idempotency-Key": idempotencyKey },
+            },
+            querySerializer: () => search,
+            ...(body === undefined ? {} : { body: json, bodySerializer: () => body }),
+            parseAs: "text",
+          }),
+        o,
+      );
+      if (!response.ok) throw toBeepyApiError(response, error);
+      return rawResponse(response, data);
+    };
+    // Without a key, a second try of a write could do it twice.
+    const repeatable = method === "GET" || method === "DELETE" || idempotencyKey !== undefined;
+    return repeatable ? retrying(call, o) : call();
+  }
 
   const key: KeyResource = {
-    get: (o) => read(() => client.GET("/v1/key", { signal: signalOf(o) })),
-    revoke: (o) =>
-      withRetries(
-        () => noContent(() => client.POST("/v1/key/revoke", { signal: signalOf(o) })),
-        retry,
+    get: (o) =>
+      read(
+        (via) => client.GET("/v1/key", { ...via }),
+        (data, response) => checked(isKeyInfo, data, response),
+        o,
       ),
+    revoke(o) {
+      let tries = 0;
+      return retrying(async () => {
+        tries += 1;
+        try {
+          await nothing(
+            204,
+            (via) => client.POST("/v1/key/revoke", { ...via, parseAs: "stream" }),
+            o,
+          );
+        } catch (error) {
+          // The first try did it and its answer was lost.
+          const gone = error instanceof BeepyApiError && error.code === "invalid_api_key";
+          if (!(gone && error.status === 401 && tries > 1)) throw error;
+        }
+      }, o);
+    },
   };
 
   const posts: PostsResource = {
-    create(post, o) {
-      const idem = o?.idempotencyKey ?? newKey();
-      return write(() =>
-        client.POST("/v1/posts", {
-          body: post,
-          params: { header: { "Idempotency-Key": idem } },
-          signal: signalOf(o),
-        }),
+    async create(post, o) {
+      const idempotencyKey = keyOf(o);
+      const json = jsonBody("post", post);
+      return write(
+        (via) =>
+          client.POST("/v1/posts", {
+            ...via,
+            body: post,
+            bodySerializer: () => json,
+            params: { header: { "Idempotency-Key": idempotencyKey } },
+          }),
+        (data, response) => checkedWithId(isPostWriteResult, data, response),
+        o,
       );
     },
-    resolve(postId, o) {
-      return write(() =>
-        client.POST("/v1/posts/{post_id}/resolve", {
-          params: { path: { post_id: postId } },
-          signal: signalOf(o),
-        }),
+    async get(postId, o) {
+      checkId("postId", postId);
+      return read(
+        (via) =>
+          client.GET("/v1/posts/{post_id}", { ...via, params: { path: { post_id: postId } } }),
+        (data, response) => checked(isPost, data, response),
+        o,
+      );
+    },
+    list: async (query, o) => page("/v1/posts", isPostPage, query, o),
+    async retract(postId, o) {
+      checkId("postId", postId);
+      await retrying(
+        () =>
+          nothing(
+            204,
+            (via) =>
+              client.DELETE("/v1/posts/{post_id}", {
+                ...via,
+                params: { path: { post_id: postId } },
+                parseAs: "stream",
+              }),
+            o,
+          ),
+        o,
+      );
+    },
+    async resolve(postId, o) {
+      checkId("postId", postId);
+      // It takes no key, so its answer is never that of an earlier call.
+      return write(
+        (via) =>
+          client.POST("/v1/posts/{post_id}/resolve", {
+            ...via,
+            params: { path: { post_id: postId } },
+          }),
+        (data, response) => checkedWithId(isPost, data, response),
+        o?.signal === undefined ? {} : { signal: o.signal },
       );
     },
   };
 
   const channels: ChannelsResource = {
-    list: (cursor, o) =>
-      read(() =>
-        client.GET("/v1/channels", {
-          params: {
-            query: {
-              type: "api",
-              limit: 100,
-              ...(cursor === null || cursor === undefined ? {} : { cursor }),
+    async get(channelId, o) {
+      checkId("channelId", channelId);
+      return read(
+        (via) =>
+          client.GET("/v1/channels/{channel_id}", {
+            ...via,
+            params: { path: { channel_id: channelId } },
+          }),
+        (data, response) => checked(isChannel, data, response),
+        o,
+      );
+    },
+    list(query, o) {
+      const { cursor, ...filters }: ChannelListParams =
+        typeof query === "object" && query !== null
+          ? query
+          : { type: "api", limit: 100, cursor: query ?? null };
+      return read(
+        (via) =>
+          client.GET("/v1/channels", {
+            ...via,
+            params: {
+              query: { ...filters, ...(cursor === null || cursor === undefined ? {} : { cursor }) },
             },
-          },
-          signal: signalOf(o),
-        }),
-      ),
+          }),
+        (data, response) => checked(isChannelPage, data, response),
+        o,
+      );
+    },
   };
 
-  async function waitOnce(askId: string, o?: CallOptions): Promise<AskPoll> {
-    const { data, response } = await once(() =>
-      client.GET("/v1/asks/{ask_id}/wait", {
-        params: { path: { ask_id: askId } },
-        signal: signalOf(o, WAIT_TIMEOUT_MS),
-      }),
+  async function waitOnce(askId: string, o?: CallOptions, within?: AbortSignal): Promise<AskPoll> {
+    checkId("askId", askId);
+    const { data, response } = await once(
+      (via) =>
+        client.GET("/v1/asks/{ask_id}/wait", { ...via, params: { path: { ask_id: askId } } }),
+      o,
+      { ms: WAIT_TIMEOUT_MS, within },
     );
-    const header = Number(response.headers.get("Retry-After") ?? "");
-    const retryAfterS =
-      data.retry_after_s ?? (Number.isInteger(header) && header > 0 ? header : null);
-    return { ask: data, retryAfterS };
+    const ask = checkedAsk(data, response, askId);
+    const header = retryAfterHeader(response.headers);
+    const retryAfterS = ask.retry_after_s ?? (header !== null && header > 0 ? header : null);
+    return { ask, retryAfterS };
   }
 
-  const getAsk = (askId: string, o?: CallOptions) =>
-    once(() =>
-      client.GET("/v1/asks/{ask_id}", { params: { path: { ask_id: askId } }, signal: signalOf(o) }),
-    ).then((r) => r.data);
+  const getAsk = async (askId: string, o?: CallOptions, within?: AbortSignal): Promise<Ask> => {
+    checkId("askId", askId);
+    const { data, response } = await once(
+      (via) => client.GET("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
+      o,
+      { within },
+    );
+    return checkedAsk(data, response, askId);
+  };
+
+  /** The read at the end of a wait: one try unless the caller asks for more, all of them within one time limit. */
+  async function lastRead(
+    askId: string,
+    o: WaitForAnswerOptions,
+    current: Ask | null,
+  ): Promise<WaitResult> {
+    // Stopped before any answer came: this read is what gives the caller the ask, so the signal does not end it.
+    const stop = o.signal?.aborted === true ? undefined : o.signal;
+    const limit = startLimit(Math.min(timeoutMs, LAST_READ_MS), stop);
+    try {
+      const ask = await withRetries(
+        () => getAsk(askId, stop === undefined ? {} : { signal: stop }, limit.signal),
+        {
+          maxTries: o.maxTries ?? 1,
+          sleep,
+          onRetry: o.onRetry ?? options.onRetry,
+          signal: limit.signal,
+        },
+      );
+      return { ask, end: endOf(ask) ?? (o.signal?.aborted === true ? "aborted" : "open") };
+    } catch (error) {
+      if (stop?.aborted === true && current !== null) return { ask: current, end: "aborted" };
+      throw error;
+    } finally {
+      limit.end();
+    }
+  }
 
   async function waitForAnswer(
     start: Ask | string,
     o: WaitForAnswerOptions = {},
   ): Promise<WaitResult> {
+    const limitMs = o.timeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS;
+    checkWaitLimit("timeoutMs", limitMs);
     const startedAt = now();
-    const deadline = startedAt + (o.timeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS);
-    const every = o.progressEveryMs ?? PROGRESS_EVERY_MS;
+    const deadline = startedAt + limitMs;
+    const wanted = o.progressEveryMs ?? PROGRESS_EVERY_MS;
+    const every = wanted > 0 ? wanted : PROGRESS_EVERY_MS;
     const stop = o.signal;
     const stopped = () => stop?.aborted === true;
     const askId = typeof start === "string" ? start : start.id;
@@ -318,89 +741,143 @@ export function createBeepy(options: BeepyOptions): Beepy {
         if (end !== null) return { ask: current, end };
       }
       const left = deadline - now();
-      if (left <= 0 || stopped()) break;
-      const deadlineSignal = AbortSignal.timeout(left);
-      const signal = stop === undefined ? deadlineSignal : AbortSignal.any([stop, deadlineSignal]);
+      if (left <= 0 || stopped()) return lastRead(askId, o, current);
+      const limit = startLimit(left);
       let pauseMs: number;
       try {
-        const answer = await waitOnce(askId, { signal });
+        const own = stop === undefined ? {} : { signal: stop };
+        const answer = await waitOnce(askId, own, limit.signal);
         current = answer.ask;
-        pauseMs = answer.retryAfterS === null ? FALLBACK_PAUSE_MS : answer.retryAfterS * 1000;
+        const { retryAfterS } = answer;
+        // 0 or less would call again without a pause.
+        pauseMs = retryAfterS !== null && retryAfterS > 0 ? retryAfterS * 1000 : FALLBACK_PAUSE_MS;
       } catch (error) {
         if (stopped() && current !== null) return { ask: current, end: "aborted" };
-        if (deadlineSignal.aborted || stopped()) break;
+        if (error instanceof TypeError) throw error;
+        if (limit.signal.aborted || stopped()) return await lastRead(askId, o, current);
         if (!busy(error)) throw error;
         pauseMs = BUSY_PAUSE_MS;
+      } finally {
+        limit.end();
       }
       tick();
       if (current === null || endOf(current) === null) await pause(pauseMs);
     }
-    const final = await withRetries(() => getAsk(askId), {
-      maxTries: o.maxTries ?? options.maxTries,
-      sleep,
-      onRetry: o.onRetry ?? options.onRetry,
-    });
-    return { ask: final, end: endOf(final) ?? (stopped() ? "aborted" : "open") };
   }
 
   const asks: AsksResource = {
-    create(ask, o) {
-      const idem = o?.idempotencyKey ?? newKey();
-      return write(() =>
-        client.POST("/v1/asks", {
-          body: ask,
-          params: { header: { "Idempotency-Key": idem } },
-          signal: signalOf(o),
-        }),
+    async create(ask, o) {
+      const idempotencyKey = keyOf(o);
+      const json = jsonBody("ask", ask);
+      return write(
+        (via) =>
+          client.POST("/v1/asks", {
+            ...via,
+            body: ask,
+            bodySerializer: () => json,
+            params: { header: { "Idempotency-Key": idempotencyKey } },
+          }),
+        (data, response) => {
+          const created = checkedAsk(data, response, null);
+          if (!isSameAsk(JSON.parse(json), created)) throw toBeepyApiError(response, null);
+          return created;
+        },
+        o,
       );
     },
-    get: (askId, o) => withRetries(() => getAsk(askId, o), retry),
-    wait: waitOnce,
+    get: (askId, o) => retrying(() => getAsk(askId, o), o),
+    list: async (query, o) => page("/v1/asks", isAskPage, query, o),
+    async cancel(askId, o) {
+      checkId("askId", askId);
+      return read(
+        (via) =>
+          client.DELETE("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
+        (data, response) => checkedAsk(data, response, askId),
+        o,
+      );
+    },
+    wait: (askId, o) => waitOnce(askId, o),
     waitForAnswer,
     async createAndWait(ask, o = {}) {
+      // Before the ask is made: a wait that cannot start would leave it open on a phone.
+      if (o.timeoutMs !== undefined) checkWaitLimit("timeoutMs", o.timeoutMs);
       const created = await asks.create(ask, o);
       const result = await waitForAnswer(created.data, o);
       return { ...result, replayed: created.replayed };
     },
   };
 
-  const runs: RunsResource = {
-    start(run, o) {
-      const idem = o?.idempotencyKey ?? newKey();
-      return withRetries(async () => {
-        const { data, response } = await once(() =>
-          client.POST("/v1/runs", {
-            body: run,
-            params: { header: { "Idempotency-Key": idem } },
-            signal: signalOf(o),
-          }),
-        );
-        return { data, replayed: response.status === 200 || isReplayed(response) };
-      }, retry);
-    },
-    heartbeat: (runId, o) =>
-      withRetries(
-        () =>
-          noContent(() =>
+  /** Done only on `202`. `name` is what the caller knows the ID as. */
+  async function updateRun(name: string, run: string, update: RunUpdate, o?: CallOptions) {
+    checkId(name, run);
+    const json = jsonBody("update", update);
+    await retrying(
+      () =>
+        nothing(
+          202,
+          (via) =>
             client.PATCH("/v1/runs/{run}", {
-              params: { path: { run: runId } },
-              body: {},
-              signal: signalOf(o),
+              ...via,
+              params: { path: { run } },
+              body: update,
+              bodySerializer: () => json,
+              parseAs: "stream",
             }),
-          ),
-        retry,
-      ),
-    end(runId, end, o) {
-      const idem = o?.idempotencyKey ?? newKey();
-      return read(() =>
-        client.POST("/v1/runs/{run}/end", {
-          body: end,
-          params: { path: { run: runId }, header: { "Idempotency-Key": idem } },
-          signal: signalOf(o),
-        }),
+          o,
+        ),
+      o,
+    );
+  }
+
+  const runs: RunsResource = {
+    async start(run, o) {
+      const idempotencyKey = keyOf(o);
+      const json = jsonBody("run", run);
+      return read(
+        (via) =>
+          client.POST("/v1/runs", {
+            ...via,
+            body: run,
+            bodySerializer: () => json,
+            params: { header: { "Idempotency-Key": idempotencyKey } },
+          }),
+        (body, response) => {
+          const data = checkedWithId(isRun, body, response);
+          const replayed =
+            response.status === 200 || (o?.idempotencyKey !== undefined && isReplayed(response));
+          return { data, replayed };
+        },
+        o,
       );
+    },
+    async get(run, o) {
+      checkId("run", run);
+      return read(
+        (via) => client.GET("/v1/runs/{run}", { ...via, params: { path: { run } } }),
+        (data, response) => checked(isRun, data, response),
+        o,
+      );
+    },
+    update: async (run, update, o) => updateRun("run", run, update, o),
+    heartbeat: async (runId, o) => updateRun("runId", runId, {}, o),
+    async end(runId, end, o) {
+      checkId("runId", runId);
+      const idempotencyKey = keyOf(o);
+      const json = jsonBody("end", end);
+      const { data, replayed } = await write(
+        (via) =>
+          client.POST("/v1/runs/{run}/end", {
+            ...via,
+            body: end,
+            bodySerializer: () => json,
+            params: { path: { run: runId }, header: { "Idempotency-Key": idempotencyKey } },
+          }),
+        (body, response) => checkedWithId(isRun, body, response),
+        o,
+      );
+      return { ...data, replayed };
     },
   };
 
-  return { key, posts, channels, asks, runs, client };
+  return { key, posts, channels, asks, runs, request, client };
 }
