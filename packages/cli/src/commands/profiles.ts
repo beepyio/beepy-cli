@@ -241,10 +241,14 @@ async function remove(rt: Runtime, out: Output, scope: Scope, name: string): Pro
     const s = out.out;
     const key = maskedKey(s, done.key);
     const where = storageText(rt, done.removedFrom, "where");
-    const text = done.madeByLogin
-      ? t.removedRevoked(done.name, key, where)
-      : t.removedOnly(done.name, key, where);
-    out.line(`${s.paint("success", s.sym("ok"))} ${text}`);
+    const text = !done.madeByLogin
+      ? t.removedOnly
+      : done.revoked
+        ? t.removedRevoked
+        : done.keyMissing
+          ? t.removedNotFound
+          : t.removedGone;
+    out.line(`${s.paint("success", s.sym("ok"))} ${text(done.name, key, where)}`);
   }
   printMcpSignOut(out, mcp);
   printNextActive(out, host.active, done.active, Object.keys(host.profiles).length - 1);

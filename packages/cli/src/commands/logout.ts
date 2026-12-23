@@ -5,7 +5,7 @@ import { apiHost, mcpGoesWithApi, resolveApiUrl, resolveMcpUrl } from "../core/a
 import { endConnection } from "../core/mcp-end.js";
 import { connectionProfiles } from "../core/mcp-store.js";
 import { createApi } from "../core/api.js";
-import { ApiError } from "../core/errors.js";
+import { isKeyGone } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { keyHint } from "../core/key-mask.js";
 import { hostProfiles, type Profile, type Storage } from "../core/key-store.js";
@@ -30,6 +30,8 @@ export interface SignedOut {
   readonly name: string;
   readonly revoked: boolean;
   readonly madeByLogin: boolean;
+  /** The key was no longer in the store, so nobody could be told to end it. */
+  readonly keyMissing: boolean;
   readonly key: { readonly prefix: string; readonly last4: string };
   readonly removedFrom: Storage;
   /** The active profile after. */
@@ -53,8 +55,9 @@ export async function signOut(
         await createApi(rt, apiUrl, key).revokeKey();
         revoked = true;
       } catch (error) {
-        // 401: the key is already revoked (web dashboard), so there is nothing left to end.
-        if (!(error instanceof ApiError && error.status === 401)) throw error;
+        // The key is already revoked (web dashboard), so there is nothing left to end. Any other end keeps the copy here:
+        // it may be the only one, and the key may still work.
+        if (!isKeyGone(error)) throw error;
       }
     }
   }
@@ -64,6 +67,7 @@ export async function signOut(
     name,
     revoked,
     madeByLogin: profile.made_by_login,
+    keyMissing: key === null,
     key: hint,
     removedFrom: profile.storage,
     active,
@@ -120,7 +124,14 @@ function printSignedOut(out: Output, rt: Runtime, done: SignedOut, many: boolean
   const key = maskedKey(s, done.key);
   const where = storageText(rt, done.removedFrom, "where");
   out.line(`${s.paint("success", s.sym("ok"))} ${many ? t.profileGone(done.name) : t.signedOut}`);
-  out.line(`  ${done.madeByLogin ? t.revokedAndRemoved(key, where) : t.removedOnly(key, where)}`);
+  const text = !done.madeByLogin
+    ? t.removedOnly
+    : done.revoked
+      ? t.revokedAndRemoved
+      : done.keyMissing
+        ? t.notFound
+        : t.goneAndRemoved;
+  out.line(`  ${text(key, where)}`);
   if (!done.madeByLogin) out.line(`  ${t.stillWorks}`);
 }
 

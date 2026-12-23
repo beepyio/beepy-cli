@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import type { KeyInfo, Problem } from "@beepyio/sdk";
 import { ExitCode } from "../core/exit-codes.js";
-import { ApiError, CliError, NetworkError, SignInError } from "../core/errors.js";
+import { ApiError, CliError, isKeyGone, NetworkError, SignInError } from "../core/errors.js";
 import { proxyIgnored } from "../core/proxy.js";
 import { apiHost } from "../core/api-url.js";
 import { keyHint } from "../core/key-mask.js";
@@ -201,7 +201,7 @@ export function renderError(
         "",
         s.paint("accent", s.sym("pause")),
       );
-    } else if (error.status === 401 && key !== null && key.profile !== null) {
+    } else if (isKeyGone(error) && key !== null && key.profile !== null) {
       lead(t.errors.invalidProfileKey(key.profile), code);
       more(s.paint("muted", t.errors.invalidProfileWhy));
       more(s.paint("muted", t.errors.keyLine(maskedKey(s, key), key.from)));

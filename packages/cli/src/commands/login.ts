@@ -5,7 +5,7 @@ import { InvalidArgumentError, type Command } from "commander";
 import { createApi } from "../core/api.js";
 import { resolveApiUrl } from "../core/api-url.js";
 import { isCi } from "../core/ci.js";
-import { ApiError, CliError } from "../core/errors.js";
+import { ApiError, CliError, isKeyGone } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { isApiKeyShape, keyHint } from "../core/key-mask.js";
 import { hostProfiles, type HostProfiles, type Identity, type Storage } from "../core/key-store.js";
@@ -159,13 +159,13 @@ function printAfter(out: Output, rt: Runtime, profile: string, after: After): vo
     out.hint(`${s.paint("warning", s.sym("warn"))} ${t.envWins}`);
 }
 
-/** Revokes a key with itself. `true` done, `null` it was already gone (401), `false` it could not be revoked. */
+/** Revokes a key with itself. `true` done, `null` it was already gone, `false` it could not be revoked. */
 async function revokeWith(rt: Runtime, apiUrl: string, key: string): Promise<boolean | null> {
   try {
     await createApi(rt, apiUrl, key).revokeKey();
     return true;
   } catch (error) {
-    return error instanceof ApiError && error.status === 401 ? null : false;
+    return isKeyGone(error) ? null : false;
   }
 }
 
