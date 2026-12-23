@@ -22,6 +22,7 @@ const APPROVE = {
 const approvedAsk = (over: Record<string, unknown> = {}) => ({
   id: MINE,
   title: "Ship it?",
+  questions: [],
   status: "answered",
   answer: APPROVE,
   ...over,

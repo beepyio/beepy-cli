@@ -115,7 +115,7 @@ A call that fails throws:
 - `TypeError`: a value no request can be made from, such as an empty ID. It is thrown before anything is sent.
 
 A `2xx` that is not Beepy's answer (a sign-in page, a gateway's own JSON, an answer over 32 MB) is a `BeepyApiError` with
-the code `http_<status>`.
+the code `http_<status>`. So does an answer to a new ask that is not that ask (another title, question or option).
 
 ```ts
 import { BeepyApiError } from "@beepyio/sdk";

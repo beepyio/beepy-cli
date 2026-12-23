@@ -8,6 +8,7 @@ import { directFetchOptions, followEnvProxy } from "../src/core/proxy.js";
 import { run } from "../src/program.js";
 import {
   approveInBrowser,
+  asSent,
   fakeRuntime,
   json,
   keyInfo,
@@ -37,7 +38,7 @@ describe("beepy ask, when the wait fails after the ask was made", () => {
   const refused: Handler = (request) => {
     if (pathOf(request) === "/v1/key") return json(200, oneChannel());
     return request.method === "POST"
-      ? json(201, PENDING)
+      ? asSent(request, json(201, PENDING))
       : problem(403, "insufficient_scope", "The key lacks a scope.");
   };
 

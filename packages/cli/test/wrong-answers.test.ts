@@ -5,6 +5,7 @@ import { askExitCode, type WaitResult } from "../src/core/ask-wait.js";
 import { run } from "../src/program.js";
 import {
   approveInBrowser,
+  asSent,
   fakeRuntime,
   json,
   keyInfo,
@@ -60,7 +61,10 @@ const NOT_ANSWERED: [string, unknown][] = [
   ["answered, answers is a text", answered(answer("approve"))],
 ];
 
-async function runAsk(body: unknown, args: readonly string[], create: unknown = ask()) {
+/** The ask as it comes back when nothing is wrong with the create. */
+const asked = ask();
+
+async function runAsk(body: unknown, args: readonly string[], create: unknown = asked) {
   const io = recordingIo();
   const { rt } = fakeRuntime({
     env: { BEEPY_API_KEY: LIVE_KEY },
@@ -68,7 +72,8 @@ async function runAsk(body: unknown, args: readonly string[], create: unknown = 
       const path = new URL(request.url).pathname;
       if (path === "/v1/key")
         return json(200, keyInfo({ channels: [{ id: CHANNEL, name: "Deploys" }] }));
-      return request.method === "POST" ? json(201, create) : json(200, body);
+      if (request.method !== "POST") return json(200, body);
+      return create === asked ? asSent(request, json(201, create)) : json(201, create);
     },
   });
   const code = await run(["ask", "Ship it?", ...args], io, rt);
@@ -107,6 +112,16 @@ describe("beepy ask, when what comes back is no answer", () => {
       expect(code).toBe(1);
       expect(stderr).toContain("http_200");
     }
+  });
+
+  it("the approve of another ask in the answer to the new one is not a yes", async () => {
+    const yes = answered(answer({ confirm: { options: ["approve"] } }));
+    const { code, stdout, stderr } = await runAsk(yes, ["--confirm"], {
+      ...yes,
+      title: "Order lunch?",
+    });
+    expect({ code, stdout }).toEqual({ code: 1, stdout: "" });
+    expect(stderr).toContain("http_201");
   });
 
   it("names the status it does not know", async () => {

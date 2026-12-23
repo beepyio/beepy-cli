@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Runtime } from "../src/core/runtime.js";
 import { run } from "../src/program.js";
 import {
+  asSent,
   fakeRuntime,
   json,
   keyInfo,
@@ -97,9 +98,9 @@ function asksApi(o: {
       return problem(401, "invalid_api_key", "The API key is not valid.");
     if (path === "/v1/key") return json(200, o.info ?? ONE_CHANNEL);
     if (path === "/v1/asks" && request.method === "POST") {
-      const body = (await request.json()) as Record<string, unknown>;
+      const body = (await request.clone().json()) as Record<string, unknown>;
       calls.created.push({ body, idempotencyKey: request.headers.get("Idempotency-Key") });
-      return o.create === undefined ? json(201, pending()) : o.create(body);
+      return asSent(request, o.create === undefined ? json(201, pending()) : o.create(body));
     }
     if (path === `/v1/asks/${ASK_ID}/wait`) {
       const waits = o.waits ?? [];
@@ -709,9 +710,11 @@ describe("beepy ask --json", () => {
   it("prints the created ask with --no-wait (--confirm: exit 4)", async () => {
     const api = asksApi({});
     const io = recordingIo();
-    const argv = ["ask", "Deploy?", "--confirm", "--no-wait", "--json"];
+    const { title } = pending();
+    const argv = ["ask", title, "--confirm", "--no-wait", "--json"];
     expect(await run(argv, io, clockSetup(api.handler).rt)).toBe(4);
-    expect(JSON.parse(io.stdout())).toEqual(pending());
+    const { questions } = api.calls.created[0]?.body ?? {};
+    expect(JSON.parse(io.stdout())).toEqual({ ...pending(), questions });
     expect(io.stderr()).toBe("");
   });
 
@@ -740,7 +743,8 @@ describe("beepy ask in a colour terminal", () => {
     const api = asksApi({ waits: [json(200, answered())] });
     const { rt } = clockSetup(api.handler, { COLORTERM: "truecolor", COLORFGBG: "0;15" });
     const io = recordingIo(true);
-    expect(await run(["ask", "Deploy?", "--confirm", "--wait"], io, rt)).toBe(0);
+    const argv = ["ask", "Deploy web-panel@main to prod?", "--confirm", "--wait"];
+    expect(await run(argv, io, rt)).toBe(0);
     expect(io.stderr()).toContain(
       "\x1b[38;2;84;91;101mWaiting for an answer\x1b[39m  \x1b[38;2;110;118;130m10:00 left\x1b[39m",
     );

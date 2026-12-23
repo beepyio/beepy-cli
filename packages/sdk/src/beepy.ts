@@ -46,6 +46,7 @@ import {
   isRun,
   type Guard,
 } from "./shapes.js";
+import { isSameAsk } from "./same-ask.js";
 import { startLimit, untilAbort } from "./timer.js";
 
 /** Time limit of one call (the wait call has its own, longer one). */
@@ -591,7 +592,11 @@ export function createBeepy(options: BeepyOptions): Beepy {
             bodySerializer: () => json,
             params: { header: { "Idempotency-Key": idempotencyKey } },
           }),
-        (data, response) => checkedAsk(data, response, null),
+        (data, response) => {
+          const created = checkedAsk(data, response, null);
+          if (!isSameAsk(JSON.parse(json), created)) throw toBeepyApiError(response, null);
+          return created;
+        },
         o,
       );
     },
