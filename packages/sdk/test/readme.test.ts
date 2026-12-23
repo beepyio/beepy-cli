@@ -33,6 +33,7 @@ test("denied", async () => {
   const fake = createFakeBeepy();
   fake.deny();
   assert.equal(await deploy(fake.client, "v2.4.1"), false);
+  assert.equal(fake.sentAsks.length, 1);
 });
 // The end of the example.
 

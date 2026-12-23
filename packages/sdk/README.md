@@ -116,8 +116,9 @@ A call that fails throws:
   something in between redirects the call; `aborted` when your `signal` ended it).
 - `TypeError`: a value no request can be made from, such as an empty ID. It is thrown before anything is sent.
 
-A `2xx` that is not Beepy's response (a sign-in page, a gateway's own JSON, a response over 32 MB) is a `BeepyApiError` with
-the code `http_<status>`. So is a new ask that comes back as another ask (another title, question or option).
+A `2xx` that is not Beepy's response (a sign-in page, a response over 32 MB, a gateway's own JSON in place of the response of a
+write) is a `BeepyApiError` with the code `http_<status>`. So is a new ask that comes back as another ask (another title,
+question or option).
 
 ```ts
 import { BeepyApiError } from "@beepyio/sdk";
@@ -188,12 +189,14 @@ test("denied", async () => {
   const fake = createFakeBeepy();
   fake.deny();
   assert.equal(await deploy(fake.client, "v2.4.1"), false);
+  assert.equal(fake.sentAsks.length, 1);
 });
 ```
 
-An ask without an answer in the script fails the test. A line of the script that no ask took is not reported, so check `fake.sentAsks`
-too. There are also `answer({ question: "option" })`, `expire()`, `noAnswer()`, `fail(status, code)` and `noNetwork()`. For the test of
-a webhook endpoint, `await signedEvent(secret, type, data)` gives the `payload` and `headers` of a signed event.
+An ask without an answer in the script fails the test. If your code catches that error, the last line of `denied` still reports it.
+A line of the script that no ask took is not reported, so check `fake.sentAsks` too. There are also `answer({ question: "option" })`,
+`expire()`, `noAnswer()`, `fail(status, code)` and `noNetwork()`. For the test of a webhook endpoint,
+`await signedEvent(secret, type, data)` gives the `payload` and `headers` of a signed event.
 
 To try the real API, use a [test key](#test-keys).
 
