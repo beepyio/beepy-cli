@@ -502,7 +502,7 @@ Examples:
       kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
       ref: "Your own ID (a job, an order); sent back with the ask",
       idempotencyKey:
-        "Send this key so a repeated run does not ask twice (kept 24 h); --confirm takes no answer from before the run",
+        "Send this key so a repeated run does not ask twice (kept 24 h); use a new key for every decision: --confirm takes no earlier answer",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
       body: "More text under the question (counts toward the 1,000-character text): - for stdin, @file, or the value",
     },
