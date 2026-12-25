@@ -99,24 +99,24 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/beepy-cli-exit-codes-dark.png">
-    <img alt="What beepy ask prints for each exit code: 0 Approved by Dana Whitfield; 1 Not signed in, run beepy login or set BEEPY_API_KEY; 2 the ask expired; 3 the ask was canceled by its sender; 4 no answer in 10m, the ask stays open in Beepy; 5 Denied by Dana Whitfield." src=".github/assets/beepy-cli-exit-codes-light.png" width="854">
+    <img alt="What beepy ask prints for each exit code: 0 Approved by Dana Whitfield; 1 Not signed in, run beepy login or set BEEPY_API_KEY; 2 no answer, the ask expired at 14:30; 3 the ask was canceled by its sender; 4 no answer in 30s, the ask stays open in Beepy until 14:30, but a later answer starts nothing; 5 Denied by Dana Whitfield." src=".github/assets/beepy-cli-exit-codes-light.png" width="854">
   </picture>
 </p>
 
 <details>
 <summary>Every exit code</summary>
 
-| Code | Meaning                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm`: approved, and only then                                                                            |
-| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was answered before this run |
-| 2    | `ask --wait`: the ask expired without an answer                                                                               |
-| 3    | `ask --wait`: the ask was canceled                                                                                            |
-| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                           |
-| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                    |
-| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                                       |
-| 75   | Paused by Beepy for a while; try again later                                                                                  |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                         |
+| Code | Meaning                                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                                                                    |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered |
+| 2    | `ask --wait`: the ask expired without an answer                                                                       |
+| 3    | `ask --wait`: the ask was canceled                                                                                    |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                   |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                            |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                               |
+| 75   | Paused by Beepy for a while; try again later                                                                          |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                 |
 
 `beepy run` exits with the wrapped command's own code. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
 
