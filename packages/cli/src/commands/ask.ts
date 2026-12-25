@@ -12,7 +12,6 @@ import {
   waitSeconds,
 } from "../core/ask-input.js";
 import {
-  answeredBefore,
   answerText,
   askExitCode,
   chosenOptions,
@@ -384,15 +383,8 @@ async function ask(
     out.json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey(), onRetry);
   const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, onRetry));
   const request = askBody(message, question, choice.channelId, o, extra, test);
-  const tries = { count: 0, firstAt: 0, lastAt: 0 };
-  const create = () => {
-    tries.lastAt = rt.now();
-    if (tries.count === 0) tries.firstAt = tries.lastAt;
-    tries.count += 1;
-    return api.createAsk(request, key);
-  };
   const { data: created, replayed } = await toChannel(wanted, () =>
-    withRetries(rt, create, onRetry),
+    withRetries(rt, () => api.createAsk(request, key), onRetry),
   );
 
   const lines = linesFor(out, waitS === null);
@@ -410,12 +402,10 @@ async function ask(
     );
     tagWarnings(out, created.ignored_tags);
   }
-  // `--confirm` with a key used before: a yes given to an earlier run is not a yes to this one.
-  if (
-    confirm &&
-    o.idempotencyKey !== undefined &&
-    answeredBefore(created, tries, api.serverTime())
-  ) {
+  // `--confirm` with a key of the caller's: an ask that comes back answered may be an earlier run's, and that yes is not
+  // a yes to this one. On a later try it may also be this run's own, but only clocks could tell, and a clock can be
+  // wrong: so it never counts. A key made for this run alone has no earlier answer.
+  if (confirm && o.idempotencyKey !== undefined && created.status === "answered") {
     const detail = messages.errors.ask_already_answered_hint;
     scope.after = { lines: [], json: { detail, ask_id: created.id, ask: created } };
     throw new CliError("ask_already_answered", oldAnswer(rt, created, question));

@@ -548,7 +548,7 @@ an --expires-in longer than the wait it stays open, but starts nothing.
     answered: (by: string | null, em = asIs) =>
       by === null ? em("Answered") : `${em("Answered")} ${by}`,
     after: (after: string) => `after ${after}`,
-    /** What was answered and when, for an answer from before this run. */
+    /** What was answered and when, for an answer that does not count for this run. */
     at: (what: string, time: string) => `${what} at ${time}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     unknownStatus: (status: string) =>
@@ -760,8 +760,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ask_question_missing:
       "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
     ask_title_missing: "The ask needs a question.",
-    ask_already_answered: (what: string) => `This ask was answered before this run: ${what}.`,
-    ask_already_answered_hint: "Nobody was asked now. To ask again, use a new --idempotency-key.",
+    ask_already_answered: (what: string) => `This ask was already answered: ${what}.`,
+    ask_already_answered_hint:
+      "That answer does not count now. To ask again, use a new --idempotency-key.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",

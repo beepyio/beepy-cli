@@ -56,8 +56,6 @@ export interface Api {
   /** An empty body is a heartbeat: it keeps the run from going stale. */
   heartbeatRun(runId: string): Promise<void>;
   endRun(runId: string, end: RunEnd, idempotencyKey: string): Promise<Run>;
-  /** The server's clock in the last answer (its `Date`), in milliseconds to the second; null when it sent none. */
-  serverTime(): number | null;
   /** The SDK client underneath (its `asks.waitForAnswer` is the CLI's wait loop). */
   readonly beepy: Beepy;
 }
@@ -67,16 +65,11 @@ export interface Api {
  * the commands retry through {@link withRetries}, so they can show a notice before each wait.
  */
 export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
-  let serverTime = NaN;
   const beepy = createBeepy({
     apiKey,
     baseUrl,
     userAgent: USER_AGENT,
-    fetch: async (request) => {
-      const response = await rt.fetch(request);
-      serverTime = Date.parse(response.headers.get("Date") ?? "");
-      return response;
-    },
+    fetch: (request) => rt.fetch(request),
     timeoutMs: TIMEOUT_MS,
     maxTries: 1,
     sleep: (ms, signal) => rt.sleep(ms, signal),
@@ -84,7 +77,6 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
   });
   return {
     beepy,
-    serverTime: () => (Number.isNaN(serverTime) ? null : serverTime),
     async getKey() {
       const info: Partial<KeyInfo> = await beepy.key.get();
       // JSON with 200 that names no key came from something in front of the API.

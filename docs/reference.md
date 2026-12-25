@@ -263,11 +263,11 @@ All other lines go to stderr, so `answer=$(beepy ask … --wait)` holds only the
 A key brings back its ask for 24 hours: the one that was sent, as it is now. So give each thing you ask about its own key, such as one with the number of the run **and** of the attempt.
 
 - **Still open:** the CLI waits for its answer as usual.
-- **Answered before this run:** `--confirm` does not take that answer, Approve or Deny, as nobody was asked this time. It exits 1, says who answered and when, and asks for a new key. With `--json` it prints an error with the code `ask_already_answered`, a `detail` that asks for a new key, `ask_id`, and the ask under `ask`. An `--option` or `--allow-text` ask with `--wait` does give that answer again.
+- **Already answered:** `--confirm` does not take that answer, Approve or Deny, as it may have been given to an earlier run. It exits 1, says who answered and when, and asks for a new key. With `--json` it prints an error with the code `ask_already_answered`, a `detail` that asks for a new key, `ask_id`, and the ask under `ask`. An `--option` or `--allow-text` ask with `--wait` does give that answer again.
 - **Expired or canceled:** exit code 2 or 3 again. To ask again, use a new key.
 - **Another question, text, option, `--wait` or `--expires-in` with the same key:** the API refuses it (`idempotency_key_reused`, exit code 1), as `--wait` also sets how long the ask stays open.
 
-When the CLI itself tries again after a lost answer, that is the same run: an Approve given in the meantime counts.
+The same holds when the CLI's first try fails and it sends the ask again by itself. If the ask is still open then, the CLI waits for its answer as usual. If it is already answered, `--confirm` does not take that answer, even when somebody gave it in the seconds between the two tries: the CLI cannot tell it from an old one for certain. Without `--idempotency-key` every run has a key of its own, so there is no old answer, and an Approve given in those seconds counts.
 
 ### Test keys and plans
 
@@ -429,17 +429,17 @@ No color at all: `--json`, `--no-color`, `NO_COLOR`, and output that is not a te
 
 Exit codes are stable: a code never changes its meaning.
 
-| Code | Meaning                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm`: approved, and only then                                                                            |
-| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was answered before this run |
-| 2    | `ask --wait`: the ask expired without an answer                                                                               |
-| 3    | `ask --wait`: the ask was canceled                                                                                            |
-| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                           |
-| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                    |
-| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                                       |
-| 75   | Paused by Beepy for a while; try again later                                                                                  |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                         |
+| Code | Meaning                                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                                                                    |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered |
+| 2    | `ask --wait`: the ask expired without an answer                                                                       |
+| 3    | `ask --wait`: the ask was canceled                                                                                    |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                   |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                            |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                               |
+| 75   | Paused by Beepy for a while; try again later                                                                          |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                 |
 
 `beepy run` is the exception: it exits with the wrapped command's own code. It exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
 
