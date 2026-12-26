@@ -15,6 +15,7 @@ import {
   answerText,
   askExitCode,
   chosenOptions,
+  takeBack,
   waitForAnswer,
   type WaitResult,
 } from "../core/ask-wait.js";
@@ -198,10 +199,10 @@ const timeText = (rt: Runtime, iso: unknown): string | null =>
     ? timeOfDay(iso, rt.now(), { locale: messages.format.locale, timeZone: rt.env.TZ })
     : null;
 
-/** "Approved by Dana Whitfield at 14:33": the answer of an ask that `--confirm` does not take. */
-function oldAnswer(rt: Runtime, ask: Ask, question: AskQuestion): string {
+/** "Approved by Dana Whitfield at 14:33": an answer that does not count for this run, without what it says. */
+function unusedAnswer(rt: Runtime, ask: Ask, question: AskQuestion, confirm: boolean): string {
   const by = answeredBy(ask);
-  const exit = askExitCode({ ask, end: "answered" }, question, true);
+  const exit = confirm ? askExitCode({ ask, end: "answered" }, question, true) : null;
   const what =
     exit === ExitCode.Ok
       ? t.approved(by)
@@ -212,16 +213,40 @@ function oldAnswer(rt: Runtime, ask: Ask, question: AskQuestion): string {
   return time === null ? what : t.at(what, time);
 }
 
+/** Until when the ask is open. */
+const untilText = (rt: Runtime, ask: Ask): string =>
+  timeText(rt, ask.expires_at) ?? shown(ask.expires_at);
+
+/** What Ctrl-C left behind: the ask canceled, ended before that, or open (as asked, or because the cancel failed). */
+function stoppedText(
+  rt: Runtime,
+  ask: Ask,
+  o: { confirm: boolean; question: AskQuestion; keepOpen: boolean },
+): string {
+  switch (ask.status) {
+    case "cancelled":
+      return t.stopped.cancelled;
+    case "answered":
+      return t.stopped.answered(unusedAnswer(rt, ask, o.question, o.confirm));
+    case "expired":
+      return t.stopped.expired(untilText(rt, ask));
+    default:
+      return o.keepOpen
+        ? t.stopped.keptOpen(untilText(rt, ask))
+        : t.stopped.maybeOpen(untilText(rt, ask));
+  }
+}
+
 /** The one line that says how the wait ended. */
 function resultLine(
   rt: Runtime,
   out: Output,
   s: Style,
   result: WaitResult,
-  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode },
+  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode; keepOpen: boolean },
 ): string {
   const { ask } = result;
-  const until = () => timeText(rt, ask.expires_at) ?? shown(ask.expires_at);
+  const until = () => untilText(rt, ask);
   const lead = (role: Role, symbol: SymbolName, text: string) =>
     `${s.paint(role, s.sym(symbol))} ${text}`;
   const em = (text: string) => s.bold(text);
@@ -254,7 +279,7 @@ function resultLine(
     case "open":
       return lead("warning", "warn", t.noAnswer(duration(o.waitS), until()));
     case "interrupted":
-      return lead("warning", "warn", t.stopped(until()));
+      return lead("warning", "warn", stoppedText(rt, ask, o));
     default:
       return lead("warning", "warn", t.unknownStatus(shown(ask.status)));
   }
@@ -408,7 +433,7 @@ async function ask(
   if (confirm && o.idempotencyKey !== undefined && created.status === "answered") {
     const detail = messages.errors.ask_already_answered_hint;
     scope.after = { lines: [], json: { detail, ask_id: created.id, ask: created } };
-    throw new CliError("ask_already_answered", oldAnswer(rt, created, question));
+    throw new CliError("ask_already_answered", unusedAnswer(rt, created, question, true));
   }
   if (waitS === null) {
     if (out.json) out.data(created);
@@ -423,11 +448,19 @@ async function ask(
   scope.hints = { insufficient_scope: messages.errors.hints.insufficient_scope };
   // And whatever fails, the ask is on somebody's phone.
   scope.after = { lines: [t.maybeOpen(clean(created.id))], json: { ask_id: created.id } };
-  const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
+  const waited = await waitWithProgress(rt, out, { api, ask: created, waitS });
+  // An `--expires-in` longer than the wait asks for an ask that outlives it, so Ctrl-C leaves that one open too.
+  const keepOpen = o.expiresIn !== undefined && expiresIn > waitS;
+  const result =
+    waited.end === "interrupted" && !keepOpen
+      ? { ...waited, ask: await takeBack(api, waited.ask) }
+      : waited;
   const exit = askExitCode(result, question, confirm);
   const last = confirm && !out.json ? linesFor(out, true) : lines;
   const writeResult = () => {
-    last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
+    last.write(
+      resultLine(rt, out, last.style, result, { confirm, question, waitS, exit, keepOpen }),
+    );
   };
   if (out.json) {
     // The ask alone does not say that nothing waits for its answer anymore: that line goes to stderr.

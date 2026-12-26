@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Ask } from "@beepyio/sdk";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/core/api.js";
 import { waitForAnswer } from "../src/core/ask-wait.js";
 import { processRuntime } from "../src/core/runtime.js";
@@ -135,5 +135,45 @@ describe("the process runtime", () => {
     expect(process.listenerCount("SIGINT")).toBe(before + 1);
     off();
     expect(process.listenerCount("SIGINT")).toBe(before);
+  });
+
+  describe("once Ctrl-C was pressed", () => {
+    const press = () => {
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      const exit = vi.spyOn(process, "exit").mockReturnValue(undefined as never);
+      const before = process.listeners("SIGINT");
+      const handler = vi.fn();
+      const off = processRuntime().onInterrupt(handler);
+      const added = () => process.listeners("SIGINT").filter((one) => !before.includes(one));
+      const signal = () => {
+        for (const listener of added()) listener("SIGINT");
+      };
+      signal();
+      off();
+      return { exit, handler, added, signal };
+    };
+    afterEach(() => {
+      vi.runAllTimers();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("takes the copy that npm and npx pass on for the same press; a second press ends the process", () => {
+      const { handler, added, signal } = press();
+      // A listener is what keeps the process alive when the signal comes again.
+      expect(added()).toHaveLength(1);
+      signal();
+      expect(handler).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(300);
+      expect(added()).toEqual([]);
+    });
+
+    it("ends the process with 130 when something still holds it after 4 seconds", () => {
+      const { exit } = press();
+      vi.advanceTimersByTime(3_900);
+      expect(exit).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(100);
+      expect(exit).toHaveBeenCalledWith(130);
+    });
   });
 });

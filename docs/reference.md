@@ -233,7 +233,8 @@ An ask takes exactly one of these:
 - **`--option` or `--allow-text` without `--wait`** (or with `--no-wait`): the CLI prints the ask ID and exits 0. It does not return the answer.
 - **With `--wait`:** the CLI waits for the answer, 10 minutes by default. Set another time with `--wait=30m` (1 second to 7 days). Write the value with `=`, or put `--wait` after the question.
 - In a terminal the CLI shows the time left. In CI it prints one line at the start and one line a minute, so a quiet job is not stopped for silence.
-- Ctrl-C stops waiting (exit code 130). The ask stays open in Beepy until its time is over, but a later answer starts nothing.
+- **Ctrl-C stops waiting and cancels the ask** (exit code 130), so nobody can answer it anymore. The exit code is 130 whatever became of the ask, also when an Approve came first. The CLI gives the cancel 3 seconds; when it fails, it says that the ask may still be open. A second Ctrl-C ends the CLI at once. An ask with an `--expires-in` longer than the wait stays open, as you asked.
+- `SIGTERM` ends the CLI at once, without a cancel: the ask stays open in Beepy until its time is over, but a later answer starts nothing.
 - `--wait` is how long the CLI waits. `--expires-in` is how long the ask stays open in Beepy (from 1 minute up to your plan's limit, at most 7 days).
 - **Without `--expires-in` the ask ends when the wait ends** (exit code 2), so nobody can approve it after the command has stopped waiting. It stays open at least 1 minute, also when `--wait` is shorter, and at most 1 hour: for a longer wait give both, such as `--wait=4h --expires-in=4h`. With `--no-wait`, or without `--wait`, it stays open 1 hour.
 - **When the wait ends first** (exit code 4), because `--expires-in` is longer than `--wait` or `--wait` is under a minute, the ask stays open in Beepy, but a later answer starts nothing. The CLI says so, with `--json` on stderr; the ask in `--json` then has `status: "pending"`.
@@ -439,7 +440,7 @@ Exit codes are stable: a code never changes its meaning.
 | 5    | `ask --confirm`: denied, or any answer that is not Approve                                                            |
 | 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                               |
 | 75   | Paused by Beepy for a while; try again later                                                                          |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                 |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                 |
 
 `beepy run` is the exception: it exits with the wrapped command's own code. It exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
 

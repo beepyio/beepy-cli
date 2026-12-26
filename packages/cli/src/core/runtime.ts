@@ -6,6 +6,7 @@ import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
+import { ExitCode } from "./exit-codes.js";
 import { directFetchOptions, followEnvProxy, proxyAwareFetch } from "./proxy.js";
 import { queryBackground } from "./terminal-query.js";
 import { windowsSystemDir } from "./windows-store.js";
@@ -78,7 +79,10 @@ export interface Runtime {
   now(): number;
   /** Resolves after `ms`, or at once when `signal` aborts (its timer is cleared, so it never keeps the process alive). */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
-  /** Runs `handler` on the first Ctrl-C (a second one ends the process as usual); the returned function removes it. */
+  /**
+   * Runs `handler` on the first Ctrl-C; the returned function removes it. A second one ends the process as usual, and
+   * so does the time: what still holds the process 4 seconds after the first is not waited for.
+   */
   onInterrupt(handler: () => void): () => void;
   /** A terminal is attached to stdin, stdout or stderr: Ctrl-C there reaches every program in the foreground. */
   readonly hasTerminal: boolean;
@@ -422,6 +426,29 @@ function onSignals(
 }
 
 /**
+ * `npm run` and `npx` pass on the Ctrl-C that the terminal has already sent to every program in the foreground, so one
+ * press comes twice, milliseconds apart. A SIGINT this soon after the first is that copy, not a second press.
+ */
+const SAME_PRESS_MS = 300;
+
+/** After Ctrl-C, how long an open connection or a name lookup may still hold the process. */
+const INTERRUPT_END_MS = 4_000;
+
+function onInterrupt(handler: () => void): () => void {
+  const pressed = () => {
+    const copy = () => undefined;
+    process.on("SIGINT", copy);
+    setTimeout(() => process.off("SIGINT", copy), SAME_PRESS_MS).unref();
+    setTimeout(() => process.exit(ExitCode.Interrupted), INTERRUPT_END_MS).unref();
+    handler();
+  };
+  process.once("SIGINT", pressed);
+  return () => {
+    process.off("SIGINT", pressed);
+  };
+}
+
+/**
  * The shells' way to pass a signal death on: once stderr is written, stop listening for the signal and send it to this
  * process. Only stderr is flushed: `beepy run` writes nothing to stdout, which may be a pipe whose reader went away.
  */
@@ -495,12 +522,7 @@ export function processRuntime(): Runtime {
     stdinLines,
     now: () => Date.now(),
     sleep,
-    onInterrupt: (handler) => {
-      process.once("SIGINT", handler);
-      return () => {
-        process.off("SIGINT", handler);
-      };
-    },
+    onInterrupt,
     // isTTY is left out (undefined) on a stream that is not a terminal.
     hasTerminal: [process.stdin, process.stdout, process.stderr].some((stream) =>
       Boolean(stream.isTTY as boolean | undefined),

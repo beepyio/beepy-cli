@@ -18,15 +18,11 @@ const START = Date.parse("2026-12-09T14:42:00Z");
 
 /**
  * Runs the CLI against an API that keeps an ask open for its `expires_in`, as Beepy does: nobody answers, and from
- * `expires_at` on it reads as expired. Only a sleep moves the clock. `onWait` runs at each wait call.
+ * `expires_at` on it reads as expired. Only a sleep moves the clock.
  */
-async function ask(
-  args: readonly string[],
-  onWait: (interrupt: () => void) => void = () => undefined,
-) {
+async function ask(args: readonly string[]) {
   let now = START;
   let expiresAt = 0;
-  let interrupt: () => void = () => undefined;
   const sent: Record<string, unknown>[] = [];
   const state = () => ({
     id: ASK_ID,
@@ -47,7 +43,6 @@ async function ask(
       expiresAt = now + Number(body.expires_in) * 1000;
       return asSent(request, json(201, state()));
     }
-    if (path.endsWith("/wait")) onWait(interrupt);
     return json(200, { ...state(), retry_after_s: 10 });
   };
   const { rt } = fakeRuntime({
@@ -56,10 +51,6 @@ async function ask(
     sleep: (ms) => {
       now += ms;
       return Promise.resolve();
-    },
-    onInterrupt: (handler) => {
-      interrupt = handler;
-      return () => undefined;
     },
     env: { BEEPY_API_KEY: LIVE_KEY, TZ: "UTC" },
   });
@@ -126,15 +117,5 @@ describe("beepy ask --expires-in", () => {
     expect(JSON.parse((await ask(["--confirm", "--json"])).stdout)).toMatchObject({
       status: "expired",
     });
-  });
-});
-
-describe("beepy ask, stopped with Ctrl-C", () => {
-  it("exits 130 with the same line", async () => {
-    const { code, stdout } = await ask(["--confirm"], (interrupt) => {
-      interrupt();
-    });
-    expect(code).toBe(130);
-    expect(stdout).toBe(`! Stopped waiting. The ask stays open in Beepy until 14:52, ${LATER}\n`);
   });
 });

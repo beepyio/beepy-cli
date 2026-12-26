@@ -51,6 +51,8 @@ export interface Api {
   /** Held by the server while the ask is young; `signal` ends it early (the wait's deadline, Ctrl-C). */
   waitForAsk(askId: string, signal: AbortSignal): Promise<WaitAnswer>;
   getAsk(askId: string): Promise<Ask>;
+  /** Cancels a pending ask. Safe to repeat, so a busy API is tried up to `MAX_TRIES` times, until `signal` aborts. */
+  cancelAsk(askId: string, signal: AbortSignal): Promise<Ask>;
   /** `200` (a running run with this key) counts as `replayed`. */
   startRun(run: RunStart, idempotencyKey: string): Promise<Written<Run>>;
   /** An empty body is a heartbeat: it keeps the run from going stale. */
@@ -94,6 +96,11 @@ export function createApi(rt: Runtime, baseUrl: string, apiKey: string): Api {
     createAsk: (ask, idempotencyKey) => beepy.asks.create(ask, { idempotencyKey }),
     waitForAsk: (askId, signal) => beepy.asks.wait(askId, { signal }),
     getAsk: (askId) => beepy.asks.get(askId),
+    cancelAsk: (askId, signal) =>
+      sdkWithRetries(() => beepy.asks.cancel(askId, { signal }), {
+        sleep: (ms, wake) => rt.sleep(ms, wake),
+        signal,
+      }),
     startRun: (run, idempotencyKey) => beepy.runs.start(run, { idempotencyKey }),
     heartbeatRun: (runId) => beepy.runs.heartbeat(runId),
     endRun: (runId, end, idempotencyKey) => beepy.runs.end(runId, end, { idempotencyKey }),

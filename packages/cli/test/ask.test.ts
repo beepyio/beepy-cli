@@ -602,7 +602,7 @@ describe("beepy ask --wait: exit codes", () => {
     expect(io.stderr()).not.toContain("does not reach it");
   });
 
-  it("stops waiting on Ctrl-C (exit 130); the ask stays open", async () => {
+  it("stops waiting on Ctrl-C (exit 130) without another wait call", async () => {
     let stop: () => void = () => undefined;
     const api = asksApi({
       waits: [
@@ -611,14 +611,13 @@ describe("beepy ask --wait: exit codes", () => {
           return json(200, pending({ retry_after_s: 10 }));
         },
       ],
+      final: json(200, pending({ status: "cancelled", cancelled_by: "sender" })),
     });
     const setup = clockSetup(api.handler);
     stop = setup.interrupt;
     const io = recordingIo();
     expect(await run(confirmWait, io, setup.rt)).toBe(130);
-    expect(io.stdout()).toContain(
-      "! Stopped waiting. The ask stays open in Beepy until 14:52, but a later answer starts nothing.\n",
-    );
+    expect(io.stdout()).toContain("! Stopped waiting. The ask is canceled in Beepy.\n");
     expect(setup.slept).toEqual([]);
   });
 

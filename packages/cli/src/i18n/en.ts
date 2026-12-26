@@ -519,8 +519,9 @@ stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
 Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
 (--confirm --no-wait and --confirm --dry-run: always 4).
 
-The ask ends when the wait ends, so a late Approve cannot look like a yes. With
-an --expires-in longer than the wait it stays open, but starts nothing.
+The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-C
+cancels it too (exit code 130). With an --expires-in longer than the wait it
+stays open, but starts nothing.
 `,
     approve: "Approve",
     deny: "Deny",
@@ -562,8 +563,17 @@ an --expires-in longer than the wait it stays open, but starts nothing.
     cancelled: "The ask was canceled.",
     noAnswer: (wait: string, until: string) =>
       `No answer in ${wait}. The ask stays open in Beepy until ${until}, but a later answer starts nothing.`,
-    stopped: (until: string) =>
-      `Stopped waiting. The ask stays open in Beepy until ${until}, but a later answer starts nothing.`,
+    /** After Ctrl-C: what became of the ask. */
+    stopped: {
+      cancelled: "Stopped waiting. The ask is canceled in Beepy.",
+      answered: (answer: string) =>
+        `Stopped waiting. The ask already had an answer, which starts nothing: ${answer}.`,
+      expired: (at: string) => `Stopped waiting. No answer: the ask expired at ${at}.`,
+      keptOpen: (until: string) =>
+        `Stopped waiting. The ask stays open in Beepy until ${until} (--expires-in), but a later answer starts nothing.`,
+      maybeOpen: (until: string) =>
+        `Stopped waiting, but beepy could not cancel the ask: it may still be open in Beepy until ${until}. A later answer starts nothing.`,
+    },
   },
   run: {
     args: {

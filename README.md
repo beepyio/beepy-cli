@@ -116,7 +116,7 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 | 5    | `ask --confirm`: denied, or any answer that is not Approve                                                            |
 | 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                               |
 | 75   | Paused by Beepy for a while; try again later                                                                          |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask stays open                                                                 |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                 |
 
 `beepy run` exits with the wrapped command's own code. [Exit codes](docs/reference.md#exit-codes) · [Asking and waiting](docs/reference.md#asking-and-waiting).
 
