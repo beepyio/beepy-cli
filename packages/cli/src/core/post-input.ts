@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import type { Channel, IgnoredTag, KeyInfo } from "@beepyio/sdk";
-import { CliError } from "./errors.js";
+import { CliError, type CliErrorCode } from "./errors.js";
 import type { Runtime } from "./runtime.js";
 
 /** The most the CLI reads from stdin or a file: the API's largest body (256 KB). */
@@ -110,12 +110,12 @@ export function droppedTags(tags: readonly string[]): IgnoredTag[] {
 }
 
 /** Reads a file, refusing one larger than {@link MAX_INPUT_BYTES}. */
-async function readSmallFile(path: string): Promise<string> {
+async function readSmallFile(path: string, unreadable: CliErrorCode): Promise<string> {
   let handle;
   try {
     handle = await open(path, "r");
   } catch (error) {
-    throw new CliError("body_file_unreadable", `${path} (${errorCode(error)})`);
+    throw new CliError(unreadable, `${path} (${errorCode(error)})`);
   }
   try {
     const buffer = Buffer.alloc(MAX_INPUT_BYTES + 1);
@@ -129,7 +129,7 @@ async function readSmallFile(path: string): Promise<string> {
     return buffer.subarray(0, size).toString("utf8");
   } catch (error) {
     if (error instanceof CliError) throw error;
-    throw new CliError("body_file_unreadable", `${path} (${errorCode(error)})`);
+    throw new CliError(unreadable, `${path} (${errorCode(error)})`);
   } finally {
     await handle.close();
   }
@@ -140,10 +140,14 @@ function errorCode(error: unknown): string {
   return typeof code === "string" ? code : String(error);
 }
 
-/** `--body`: `-` = stdin, `@path` = a file, anything else = the value itself. */
-export async function readBody(rt: Runtime, value: string): Promise<string> {
+/** `--body` and `--data`: `-` = stdin, `@path` = a file, anything else = the value itself. */
+export async function readBody(
+  rt: Runtime,
+  value: string,
+  unreadable: CliErrorCode = "body_file_unreadable",
+): Promise<string> {
   if (value === "-") return rt.readStdin(MAX_INPUT_BYTES);
-  if (value.startsWith("@")) return readSmallFile(value.slice(1));
+  if (value.startsWith("@")) return readSmallFile(value.slice(1), unreadable);
   return value;
 }
 

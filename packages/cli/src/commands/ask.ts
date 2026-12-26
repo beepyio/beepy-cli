@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { Option, type Command } from "commander";
-import type { Ask, AskCreate, AskQuestion, KeyInfo, Priority, Tone } from "@beepyio/sdk";
+import type {
+  Ask,
+  AskCreate,
+  AskDetailsInput,
+  AskQuestion,
+  KeyInfo,
+  Priority,
+  Tone,
+} from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";
+import { askDetails, stillShows } from "../core/ask-details.js";
 import {
   buildQuestion,
   checkKind,
@@ -32,7 +41,7 @@ import {
   wantedById,
   readBody,
 } from "../core/post-input.js";
-import { CliError } from "../core/errors.js";
+import { CliError, DetailsError } from "../core/errors.js";
 import type { Runtime } from "../core/runtime.js";
 import { messages } from "../i18n/index.js";
 import { clean, fitLine } from "../ui/layout.js";
@@ -65,6 +74,13 @@ interface AskOptions {
   readonly confirm?: boolean;
   readonly option?: readonly string[];
   readonly allowText?: boolean;
+  readonly runs?: string;
+  readonly about?: string;
+  readonly where?: string;
+  readonly changes?: string;
+  readonly checks?: string;
+  readonly permanent?: boolean;
+  readonly data?: string;
   /** `--wait [duration]`; false for `--no-wait`. */
   readonly wait?: boolean | string;
   readonly expiresIn?: string;
@@ -123,12 +139,20 @@ function askBody(
   question: AskQuestion,
   channelId: string | undefined,
   o: AskOptions,
-  extra: { url?: string; expiresIn: number; kind?: string; ref?: string },
+  extra: {
+    url?: string;
+    expiresIn: number;
+    kind?: string;
+    ref?: string;
+    details?: AskDetailsInput;
+    data?: string;
+  },
   test: AskCreate["test_outcome"],
 ): AskCreate {
   return {
     title: message.title,
     ...(message.text === undefined ? {} : { text: message.text }),
+    ...(extra.details === undefined ? {} : { details: extra.details }),
     questions: [question],
     ...(channelId === undefined ? {} : { channel_id: channelId }),
     ...(o.priority === undefined ? {} : { priority: o.priority }),
@@ -139,6 +163,7 @@ function askBody(
     kind: extra.kind ?? DEFAULT_KIND,
     ...(extra.ref === undefined ? {} : { ref: extra.ref }),
     ...(test === undefined ? {} : { test_outcome: test }),
+    ...(extra.data === undefined ? {} : { body: extra.data }),
   };
 }
 
@@ -148,7 +173,12 @@ function header(
   lines: Lines,
   ask: Ask,
   where: string,
-  o: { confirm: boolean; replayed: boolean; testAnswer: boolean },
+  o: {
+    confirm: boolean;
+    replayed: boolean;
+    testAnswer: boolean;
+    details: AskDetailsInput | undefined;
+  },
 ): void {
   const s = lines.style;
   const question = (shown: string) => `${s.paint("accent", "?")} ${shown}`;
@@ -163,6 +193,12 @@ function header(
           : t.sentOpen(shown, s.sym("dot")),
     )}`;
   lines.write(fitLine(sent, where, out.width, s.sym("ell")));
+  if (o.details !== undefined) {
+    const runs = (command: string) => `  ${s.paint("muted", t.runs(command))}`;
+    lines.write(fitLine(runs, clean(o.details.runs), out.width, s.sym("ell")));
+    if (o.details.hidden_parts > 0)
+      lines.write(`  ${s.paint("muted", t.hiddenParts(o.details.hidden_parts))}`);
+  }
   if (ask.dry_run === true) {
     const test = o.testAnswer ? t.testAnswered(s.sym("dot")) : t.test(s.sym("dot"));
     lines.write(`  ${s.paint("warning", test)}`);
@@ -243,7 +279,14 @@ function resultLine(
   out: Output,
   s: Style,
   result: WaitResult,
-  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode; keepOpen: boolean },
+  o: {
+    confirm: boolean;
+    question: AskQuestion;
+    waitS: number;
+    exit: ExitCode;
+    keepOpen: boolean;
+    details: AskDetailsInput | undefined;
+  },
 ): string {
   const { ask } = result;
   const until = () => untilText(rt, ask);
@@ -252,7 +295,10 @@ function resultLine(
   const em = (text: string) => s.bold(text);
   switch (result.end) {
     case "answered": {
-      if (o.exit === ExitCode.Failure) return lead("warning", "warn", t.unreadable);
+      if (o.exit === ExitCode.Failure) {
+        const isOther = o.details !== undefined && !stillShows(ask, o.details);
+        return lead("warning", "warn", isOther ? t.otherDetails : t.unreadable);
+      }
       const by = answeredBy(ask);
       const after = s.paint(
         "subtle",
@@ -336,6 +382,15 @@ async function waitWithProgress(
   }
 }
 
+/** The ask was made, but Beepy does not show what was sent: the SDK has canceled it, or tried to. */
+function detailsNotShown(scope: Scope, { ask }: DetailsError): CliError {
+  const id = clean(ask.id);
+  const line = ask.status === "pending" ? t.maybeOpen(id) : t.notShownEnded(id);
+  scope.after = { lines: [line], json: { ask_id: ask.id, ask } };
+  const isMissing = ((ask.details as Ask["details"] | null) ?? null) === null;
+  return new CliError(isMissing ? "details_not_supported" : "details_not_the_same");
+}
+
 /** `POST /v1/asks`, then with `--wait` the wait for its answer. */
 async function ask(
   rt: Runtime,
@@ -362,14 +417,22 @@ async function ask(
   const ref = o.ref === undefined ? undefined : checkRef(o.ref);
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
   const key = idempotencyKey(o.idempotencyKey);
-  // stdin is read only for `--body -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
+  const details = askDetails(o);
+  if (o.body === "-" && o.data === "-") throw new CliError("ask_stdin_twice");
+  // stdin is read only for `--body -` and `--data -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
   const body = o.body === undefined ? undefined : await readBody(rt, o.body);
   const message = composeMessage(args.title, args.text, body);
+  // With what runs, Beepy writes the text itself, so that every app shows the command.
+  if (details !== undefined && message.text !== undefined) throw new CliError("ask_text_with_runs");
+  const data =
+    o.data === undefined ? undefined : await readBody(rt, o.data, "data_file_unreadable");
   const extra = {
     ...(url === undefined ? {} : { url }),
     expiresIn,
     ...(kind === undefined ? {} : { kind }),
     ...(ref === undefined ? {} : { ref }),
+    ...(details === undefined ? {} : { details }),
+    ...(data === undefined ? {} : { data }),
   };
 
   if (o.dryRun === true) {
@@ -410,7 +473,9 @@ async function ask(
   const request = askBody(message, question, choice.channelId, o, extra, test);
   const { data: created, replayed } = await toChannel(wanted, () =>
     withRetries(rt, () => api.createAsk(request, key), onRetry),
-  );
+  ).catch((error: unknown) => {
+    throw error instanceof DetailsError ? detailsNotShown(scope, error) : error;
+  });
 
   const lines = linesFor(out, waitS === null);
   if (!out.json) {
@@ -423,6 +488,7 @@ async function ask(
         confirm,
         replayed: replayed && o.idempotencyKey !== undefined,
         testAnswer: test !== undefined,
+        details,
       },
     );
     tagWarnings(out, created.ignored_tags);
@@ -455,11 +521,18 @@ async function ask(
     waited.end === "interrupted" && !keepOpen
       ? { ...waited, ask: await takeBack(api, waited.ask) }
       : waited;
-  const exit = askExitCode(result, question, confirm);
+  const exit = askExitCode(result, question, confirm, details);
   const last = confirm && !out.json ? linesFor(out, true) : lines;
   const writeResult = () => {
     last.write(
-      resultLine(rt, out, last.style, result, { confirm, question, waitS, exit, keepOpen }),
+      resultLine(rt, out, last.style, result, {
+        confirm,
+        question,
+        waitS,
+        exit,
+        keepOpen,
+        details,
+      }),
     );
   };
   if (out.json) {
@@ -485,6 +558,14 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .option("--confirm", t.options.confirm)
     .option("--option <key=Label>", t.options.option, collect)
     .option("--allow-text", t.options.allowText)
+    .optionsGroup(t.groups.details)
+    .option("--runs <command>", t.options.runs)
+    .option("--where <line>", t.options.where)
+    .option("--changes <line>", t.options.changes)
+    .option("--checks <line>", t.options.checks)
+    .option("--about <line>", t.options.about)
+    .option("--permanent", t.options.permanent)
+    .option("--data <source>", t.options.data)
     .optionsGroup(t.groups.waiting)
     .option("--wait [duration]", t.options.wait)
     .option("--no-wait", t.options.noWait)

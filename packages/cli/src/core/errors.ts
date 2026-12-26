@@ -32,6 +32,18 @@ export type CliErrorCode =
   | "ask_question_missing"
   | "ask_confirm_mixed"
   | "ask_already_answered"
+  | "ask_text_with_runs"
+  | "ask_stdin_twice"
+  | "data_file_unreadable"
+  | "runs_missing"
+  | "runs_empty"
+  | "runs_too_long"
+  | "runs_unseen_character"
+  | "detail_line_invalid"
+  | "detail_line_too_long"
+  | "secret_not_plain"
+  | "details_not_supported"
+  | "details_not_the_same"
   | "option_invalid"
   | "option_count"
   | "option_duplicate"
@@ -85,6 +97,15 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "ask_title_missing",
   "ask_question_missing",
   "ask_confirm_mixed",
+  "ask_text_with_runs",
+  "ask_stdin_twice",
+  "runs_missing",
+  "runs_empty",
+  "runs_too_long",
+  "runs_unseen_character",
+  "detail_line_invalid",
+  "detail_line_too_long",
+  "secret_not_plain",
   "option_invalid",
   "option_count",
   "option_duplicate",
@@ -135,7 +156,11 @@ export class CliError extends Error {
 }
 
 /** The API answered with a problem (RFC 9457), and the API could not be reached: the SDK's error classes. */
-export { BeepyApiError as ApiError, BeepyNetworkError as NetworkError } from "@beepyio/sdk";
+export {
+  BeepyApiError as ApiError,
+  BeepyDetailsError as DetailsError,
+  BeepyNetworkError as NetworkError,
+} from "@beepyio/sdk";
 
 /** The API itself says that the key no longer works. A bare 401 is not that: a proxy or gateway sends those too. */
 export function isKeyGone(error: unknown): boolean {

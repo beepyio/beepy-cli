@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
+import type { Ask, AskDetailsInput } from "@beepyio/sdk";
+import { CliError } from "./errors.js";
+import { maskCommand } from "./secret-mask.js";
+
+/** Limits of public.v1 (AskDetailsInput), checked here so a wrong value exits 64 before any call. */
+const MAX_RUNS = 4_000;
+const MAX_LINE = 200;
+const MAX_HIDDEN = 50;
+
+/**
+ * Characters a reader does not see, or that change what is seen: controls, right-to-left marks, zero-width characters,
+ * blank fillers. Beepy refuses them in a command. A line break, a tab, and a variation selector after a symbol (an
+ * emoji) may stay.
+ */
+const UNSEEN =
+  // eslint-disable-next-line no-misleading-character-class -- each is looked for by itself
+  /\r(?!\n)|[^\P{Cc}\t\n\r]|\u034f|[\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\uffa0\ufff0-\ufff8]|[\u{e0000}-\u{e0fff}]|(?<!\p{So})[\ufe00-\ufe0f]/u;
+
+const length = (text: string) => Array.from(text).length;
+
+/** The first unseen character, written visibly (`\u202e`); null when there is none. */
+function unseenIn(text: string): string | null {
+  const code = UNSEEN.exec(text)?.[0].codePointAt(0);
+  if (code === undefined) return null;
+  const hex = code.toString(16);
+  return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
+}
+
+/** The flags of `beepy ask` that show what a yes starts. */
+export interface DetailFlags {
+  readonly runs?: string | undefined;
+  readonly about?: string | undefined;
+  readonly where?: string | undefined;
+  readonly changes?: string | undefined;
+  readonly checks?: string | undefined;
+  readonly permanent?: boolean | undefined;
+}
+
+const LINES = ["about", "where", "changes", "checks"] as const;
+
+/** The command as the person will see it, letter for letter but for its secrets, and how many of them are hidden. */
+function shownCommand(runs: string): { readonly text: string; readonly hidden: number } {
+  if (runs.trim() === "") throw new CliError("runs_empty");
+  const unseen = unseenIn(runs);
+  if (unseen !== null) throw new CliError("runs_unseen_character", unseen);
+  const masked = maskCommand(runs);
+  if (masked === null || masked.hidden > MAX_HIDDEN)
+    throw new CliError("secret_not_plain", "--runs");
+  const count = length(masked.text);
+  if (count > MAX_RUNS) throw new CliError("runs_too_long", String(count));
+  return masked;
+}
+
+/** One line beside the command. Spaces and line breaks at its ends go, as `$(…)` may leave some there. */
+function shownLine(flag: string, value: string): string {
+  const line = value.trim();
+  if (line === "" || /[\t\n\r]/.test(line) || unseenIn(line) !== null)
+    throw new CliError("detail_line_invalid", flag);
+  const masked = maskCommand(line);
+  if (masked === null) throw new CliError("secret_not_plain", flag);
+  if (length(masked.text) > MAX_LINE) throw new CliError("detail_line_too_long", flag);
+  return masked.text;
+}
+
+/** What the ask shows of what a yes starts; undefined without these flags. Every other one needs `--runs`. */
+export function askDetails(flags: DetailFlags): AskDetailsInput | undefined {
+  const given = LINES.filter((name) => flags[name] !== undefined);
+  if (flags.runs === undefined) {
+    const [first] = [...given, ...(flags.permanent === true ? ["permanent"] : [])];
+    if (first !== undefined) throw new CliError("runs_missing", `--${first}`);
+    return undefined;
+  }
+  const { text, hidden } = shownCommand(flags.runs);
+  return {
+    runs: text,
+    runs_kind: "command",
+    ...Object.fromEntries(given.map((name) => [name, shownLine(`--${name}`, flags[name] ?? "")])),
+    permanent: flags.permanent === true,
+    // The command that comes after `&&` is the shell's: nothing here ties it to what the ask shows.
+    tied: false,
+    hidden_parts: hidden,
+  };
+}
+
+/** Does the ask still show the command and the place that were sent, and has no newer ask taken its place? */
+export function stillShows(ask: Ask, sent: AskDetailsInput): boolean {
+  const { details, changed } = ask as { details?: Ask["details"] | null; changed?: unknown };
+  return (
+    (changed ?? null) === null &&
+    details?.runs === sent.runs &&
+    ((details.where as string | null | undefined) ?? null) === (sent.where ?? null)
+  );
+}

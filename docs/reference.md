@@ -214,7 +214,7 @@ beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
 git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait=30m
 ```
 
-`beepy ask` sends one question to the Beepy mobile app. The question is always the first argument; text under it is the second. `--body` adds more text (`-` for stdin, `@file`, or the value); it counts toward the 1,000 characters of the text. stdin is read only for `--body -`, never to find a missing question.
+`beepy ask` sends one question to the Beepy mobile app. The question is always the first argument; text under it is the second. `--body` adds more text (`-` for stdin, `@file`, or the value); it counts toward the 1,000 characters of the text. stdin is read only for `--body -` and `--data -`, never to find a missing question.
 
 ### Kinds of answer
 
@@ -225,6 +225,29 @@ An ask takes exactly one of these:
 | `--confirm`                   | two buttons, **Approve** and **Deny** | cannot be mixed with `--option` or `--allow-text` |
 | `--option key=Label` (2 to 4) | one button per option                 | add `--allow-text` to also allow a short text     |
 | `--allow-text` alone          | a text field                          | up to 280 characters                              |
+
+### Showing what a yes starts
+
+```bash
+beepy ask --confirm "Deploy to production?" --runs "./deploy.sh production" --where "api-prod · /srv/api" --changes "2 tables" && ./deploy.sh production
+```
+
+| Option             | The person sees                                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `--runs <command>` | the command, letter for letter, up to 4,000 characters; line breaks and tabs stay                                      |
+| `--where <line>`   | where it runs                                                                                                          |
+| `--changes <line>` | what it changes                                                                                                        |
+| `--checks <line>`  | what was checked                                                                                                       |
+| `--about <line>`   | one line about it                                                                                                      |
+| `--permanent`      | that it can't be undone                                                                                                |
+| `--data <source>`  | a diff, JSON or text to open, up to 256 KB: `-` for stdin, `@file`, or the value; sent as it is, also without `--runs` |
+
+- **`--runs` shows the command, it does not start it.** The shell starts what stands after `&&`, and the CLI cannot see that. So write the same command there.
+- `--where`, `--changes`, `--checks`, `--about` and `--permanent` need `--runs`. Each line holds up to 200 characters.
+- With `--runs` Beepy writes the text of the ask from these facts, so that every version of the app shows the command. Your own text and `--body` are refused (exit code 64).
+- **An answer counts only for what was sent.** The CLI compares the command and what stands beside it with the ask Beepy made. If they differ, or the API does not know `--runs` yet, it cancels the ask and exits 1. It compares the command and the place again when the answer comes; if they differ then, it exits 1.
+- **Secrets.** Plain secrets in the command and in the lines become `…` on your computer, before anything is sent, by the same shapes as in [`beepy run --tail`](#wrapping-a-command-with-run); the CLI says how many it hid in the command. A value with a space or a character that a shell acts on is never hidden, as the person must see all that runs. The CLI does not send such an ask: exit code 64. The name of a variable is no secret and stays: `--runs './x --token "$TOKEN"'`. Use single quotes there, else your shell puts the value in its place. No filter finds every secret, such as one after `--token` and a space.
+- A command with a character that nobody can see (a control character, a right-to-left mark, a zero-width space) is refused with exit code 64. The error names the character.
 
 ### Waiting
 
@@ -247,7 +270,7 @@ An ask takes exactly one of these:
 | `--option` and / or `--allow-text` | only the answer: the option key, or the text | 0 only on an answer the question allows           |
 | any                                |                                              | 2 expired · 3 canceled · 4 wait ended, still open |
 
-Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it or with one the question does not allow (another option, an empty text, a text without `--allow-text`), or a reply that is not about this ask.
+Anything else exits 1 and is never taken for an answer: an ask that ended with a status this version of the CLI does not know, one that counts as answered without an answer in it or with one the question does not allow (another option, an empty text, a text without `--allow-text`), a reply that is not about this ask, or an ask that no longer shows what `--runs` and `--where` sent.
 
 When a stand-in answers for the person asked, their answer counts like any other: `--confirm` exits 0 on their Approve too. The result line then says `(stand-in)`, and the ask in `--json` has `answer.answered_as: "stand_in"`.
 
@@ -295,7 +318,7 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 **What is sent.**
 
-- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes, with Beepy keys shown as prefix and last 4 characters, and with well-known secret shapes replaced by `…`: private key blocks, values named like secrets (`DB_PASSWORD=…`, `"token": "…"`, `?api_key=…`), passwords in URLs, `Bearer` and `Basic` values, and tokens from AWS (`AKIA…`), GitHub, GitLab, Slack, Stripe, npm, Google, OpenAI and Anthropic, and JWTs. This is a best effort, not a guarantee: logs can hold secrets of other shapes, so use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
+- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes, with Beepy keys shown as prefix and last 4 characters, and with well-known secret shapes replaced by `…`: private key blocks, values named like secrets (`DB_PASSWORD=…`, `"token": "…"`, `?api_key=…`), passwords in URLs, after `mysql -p` and in `curl -u name:…`, `Bearer` and `Basic` values, and tokens from AWS (`AKIA…`), GitHub, GitLab, Slack, Stripe, npm, Google, OpenAI and Anthropic, and JWTs. This is a best effort, not a guarantee: logs can hold secrets of other shapes, so use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
 - The card's title: the program and up to two plain subcommand words (`npm run deploy`, `terraform apply`). Options and values are never used, because they often hold tokens. `--title` sets your own title.
 
 **Signals.** Ctrl-C and `SIGTERM` reach the command. A command stopped that way ends the card as canceled, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale after a while without news. During a long command the CLI updates the card every 5 minutes to keep it alive.
@@ -430,17 +453,17 @@ No color at all: `--json`, `--no-color`, `NO_COLOR`, and output that is not a te
 
 Exit codes are stable: a code never changes its meaning.
 
-| Code | Meaning                                                                                                               |
-| ---- | --------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm`: approved, and only then                                                                    |
-| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered |
-| 2    | `ask --wait`: the ask expired without an answer                                                                       |
-| 3    | `ask --wait`: the ask was canceled                                                                                    |
-| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                   |
-| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                            |
-| 64   | Usage error: unknown option, invalid value, no title, no channel chosen                                               |
-| 75   | Paused by Beepy for a while; try again later                                                                          |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                 |
+| Code | Meaning                                                                                                                                                                |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                                                                                                                     |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered; `ask --runs`: Beepy does not show what was sent |
+| 2    | `ask --wait`: the ask expired without an answer                                                                                                                        |
+| 3    | `ask --wait`: the ask was canceled                                                                                                                                     |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                                                                    |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                                                             |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen, a secret in `--runs` that cannot be hidden                                                    |
+| 75   | Paused by Beepy for a while; try again later                                                                                                                           |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                                                                  |
 
 `beepy run` is the exception: it exits with the wrapped command's own code. It exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
 
