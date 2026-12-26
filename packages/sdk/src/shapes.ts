@@ -3,6 +3,8 @@
 import type {
   Ask,
   AskAnswer,
+  AskChange,
+  AskDetails,
   AskEscalation,
   AskOption,
   AskPage,
@@ -121,6 +123,19 @@ export const isAsk = shape<Ask>({
   kind: text,
   title: text,
   text,
+  details: shape<AskDetails>({
+    runs: text,
+    runs_kind: text,
+    about: text,
+    where: text,
+    changes: text,
+    checks: text,
+    permanent: flag,
+    tied: flag,
+    hidden_parts: whole,
+    replaces: text,
+  }),
+  changed: shape<AskChange>({ at: text, now: text, ask_id: text }),
   questions: list(
     shape<AskQuestion>({
       key: text,
@@ -238,6 +253,10 @@ const problemFields: Fields<Problem> = {
   surface: text,
   scope: text,
   ask: isAsk,
+  platform: text,
+  min_version: text,
+  latest_version: text,
+  store_url: text,
 };
 
 /**
