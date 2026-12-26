@@ -363,6 +363,25 @@ describe("beepy agent hook: every doubt is not an allow", () => {
     expect(s.signals.size).toBe(0);
   });
 
+  it("a signal after the yes, while the files are read once more", async () => {
+    const at = Date.parse("2026-12-09T14:42:00Z");
+    let isAnswered = false;
+    const s = setup({
+      answer: () => {
+        isAnswered = true;
+        return "approve";
+      },
+      over: {
+        now: () => {
+          if (isAnswered && new Error().stack?.includes("readShellFiles") === true) s.signal();
+          return at;
+        },
+      },
+    });
+    expect(await s.decide()).toMatchObject({ decision: "deny", reason: /Stopped/ });
+    expect(s.sent).toHaveLength(1);
+  });
+
   it("a signal before the ask: sends none", async () => {
     const s = setup({
       keyAnswer: () => {
