@@ -872,9 +872,7 @@ function networkWords(reason: string): string | null {
     return "the connection was cut";
   if (reason === "ENETUNREACH" || reason === "EHOSTUNREACH" || reason === "ENETDOWN")
     return "no network route to the address";
-  const proxied = /^Proxy (?:response \(|answered |Authentication Required \()(\d{3})/.exec(
-    reason,
-  )?.[1];
+  const proxied = /^Proxy (?:response \(|Authentication Required \()(\d{3})/.exec(reason)?.[1];
   if (proxied === "407") return "the proxy asks for a sign-in (HTTP 407)";
   if (proxied !== undefined) return `the proxy could not open the connection (HTTP ${proxied})`;
   if (reason.startsWith("UND_ERR_PRX") || /proxy/i.test(reason))

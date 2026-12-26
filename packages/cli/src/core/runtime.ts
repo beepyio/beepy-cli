@@ -7,7 +7,7 @@ import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
 import { ExitCode } from "./exit-codes.js";
-import { directFetchOptions, followEnvProxy, proxyAwareFetch } from "./proxy.js";
+import { directFetchOptions, followEnvProxy } from "./proxy.js";
 import { queryBackground } from "./terminal-query.js";
 import { windowsSystemDir } from "./windows-store.js";
 
@@ -495,12 +495,7 @@ function isCompiled(): boolean {
 
 export function processRuntime(): Runtime {
   const compiled = isCompiled();
-  const proxied = followEnvProxy(process.env, compiled) === "followed";
-  const plainFetch = (request: Request) =>
-    fetch(
-      request,
-      compiled ? (directFetchOptions(new URL(request.url)) as RequestInit) : undefined,
-    );
+  followEnvProxy(process.env, compiled);
   return {
     env: process.env,
     platform: process.platform,
@@ -515,7 +510,11 @@ export function processRuntime(): Runtime {
     stdinIsTTY: process.stdin.isTTY,
     queryBackground,
     stdinIsPiped: stdinIsPiped(),
-    fetch: proxied ? proxyAwareFetch(process.env, plainFetch) : plainFetch,
+    fetch: (request) =>
+      fetch(
+        request,
+        compiled ? (directFetchOptions(new URL(request.url)) as RequestInit) : undefined,
+      ),
     exec,
     openUrl,
     readStdin,
