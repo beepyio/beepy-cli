@@ -79,3 +79,25 @@ export function jsonText(body: unknown): string {
     throw new TypeError("the request body cannot be written as JSON");
   return json;
 }
+
+/** What the API takes out of a line of `details`: characters nobody sees, and spaces at its ends. */
+const NOT_IN_A_LINE =
+  // eslint-disable-next-line no-misleading-character-class -- each is looked for by itself
+  /^ | $|\u034f|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\uffa0\ufff0-\ufff8]|[\u{e0000}-\u{e0fff}]|(?<!\p{So})[\ufe00-\ufe0f]/u;
+
+/**
+ * The lines of an ask's `details` stand in it as they will be shown. One that the API would change could not be compared
+ * with what comes back, and the ask would be on a phone by then.
+ */
+export function checkDetailLines(ask: unknown): void {
+  const details = isObject(ask) ? ask.details : null;
+  if (!isObject(details)) return;
+  for (const name of ["about", "where", "changes", "checks"]) {
+    const line = details[name];
+    if (typeof line === "string" && (line === "" || NOT_IN_A_LINE.test(line))) {
+      throw new TypeError(
+        `details.${name} must be one line, not empty, without spaces at its ends and characters nobody sees`,
+      );
+    }
+  }
+}

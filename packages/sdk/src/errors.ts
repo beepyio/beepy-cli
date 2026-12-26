@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import type { Problem } from "./generated/public-v1.js";
+import type { Ask, Problem } from "./generated/public-v1.js";
 import { problemOf } from "./shapes.js";
 
 /** The problem's `code`; `http_<status>` when there is no problem, or its code is empty. */
@@ -37,6 +37,26 @@ export class BeepyApiError extends Error {
   /** The stable error code of the API (`validation_failed`, `rate_limited` …), or `http_<status>` without a problem body. */
   get code(): string {
     return codeFrom(this.status, this.problem);
+  }
+}
+
+/**
+ * The ask was made, but Beepy does not show the `details` that were sent: they are missing (an API that does not know
+ * them yet) or not the same. A yes to it would be a yes to something else, so the SDK has canceled it.
+ */
+export class BeepyDetailsError extends BeepyApiError {
+  /** The ask after the cancel. When it is still `pending`, the cancel failed and it may be open in Beepy. */
+  readonly ask: Ask;
+
+  constructor(status: number, requestId: string | null, ask: Ask) {
+    super(status, null, requestId);
+    this.name = "BeepyDetailsError";
+    this.message = this.code;
+    this.ask = ask;
+  }
+
+  override get code(): "details_not_shown" {
+    return "details_not_shown";
   }
 }
 

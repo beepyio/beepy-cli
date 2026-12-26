@@ -44,3 +44,35 @@ export function isSameAsk(sent: unknown, back: unknown): boolean {
     JSON.stringify(questions) === JSON.stringify(questionsOf(back))
   );
 }
+
+/** What the API gives back for a field of `details` that was not sent. */
+export const NOT_SENT = {
+  runs_kind: null,
+  about: null,
+  where: null,
+  changes: null,
+  checks: null,
+  permanent: false,
+  tied: false,
+  hidden_parts: 0,
+  replaces: null,
+} as const;
+
+/**
+ * Does the ask that came back show exactly the `details` that were sent? Letter for letter, each field, with nothing
+ * added; only the ID in `replaces` may change its case. An API that does not know `details` sends none back. True when
+ * none were sent.
+ */
+export function showsSentDetails(sent: unknown, back: unknown): boolean {
+  const given = isObject(sent) ? (sent.details ?? null) : null;
+  if (given === null) return true;
+  const shown = isObject(back) ? back.details : null;
+  if (!isObject(given) || !isObject(shown)) return false;
+  const valueOf = (details: Record<string, unknown>, name: string) => {
+    const value = details[name] ?? (NOT_SENT as Record<string, unknown>)[name];
+    return name === "replaces" && typeof value === "string" ? value.toLowerCase() : value;
+  };
+  return Object.keys({ runs: "", ...NOT_SENT, ...given }).every(
+    (name) => valueOf(given, name) === valueOf(shown, name),
+  );
+}

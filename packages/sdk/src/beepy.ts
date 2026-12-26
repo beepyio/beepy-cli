@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { drop, readAnswer } from "./answer.js";
 import {
+  checkDetailLines,
   checkId,
   checkIdempotencyKey,
   checkSignal,
@@ -18,6 +19,7 @@ import {
 } from "./client.js";
 import {
   BeepyApiError,
+  BeepyDetailsError,
   BeepyNetworkError,
   reasonOf,
   retryAfterHeader,
@@ -53,7 +55,7 @@ import {
   type RawRequest,
   type RawResponse,
 } from "./raw-request.js";
-import { defaultSleep, withRetries, type OnRetry, type Sleep } from "./retry.js";
+import { defaultSleep, MAX_TRIES, withRetries, type OnRetry, type Sleep } from "./retry.js";
 import {
   isAsk,
   isAskPage,
@@ -67,7 +69,7 @@ import {
   isRun,
   type Guard,
 } from "./shapes.js";
-import { isSameAsk } from "./same-ask.js";
+import { isSameAsk, showsSentDetails } from "./same-ask.js";
 import { startLimit, untilAbort } from "./timer.js";
 
 /** Time limit of one try of a call (the wait call has its own, longer one). */
@@ -83,6 +85,8 @@ const FALLBACK_PAUSE_MS = 1_000;
 const PROGRESS_EVERY_MS = 60_000;
 /** The read at the end of a wait, all its tries together: a wait ends at most this long after its time limit. */
 const LAST_READ_MS = 10_000;
+/** The cancel of an ask that does not show what was sent, all its tries together. */
+const TAKE_BACK_MS = 10_000;
 
 export interface BeepyOptions extends BeepyClientOptions {
   /** Time limit of one try of a call in milliseconds; 15 000 when left out. Each try has the whole limit. */
@@ -223,6 +227,10 @@ export interface ChannelsResource {
 }
 
 export interface AsksResource {
+  /**
+   * Makes the ask. With `details`, the ask that comes back must show exactly what was sent; else it is canceled, and the
+   * call throws a `BeepyDetailsError` with that ask.
+   */
   create(ask: AskCreate, o?: WriteOptions): Promise<Written<Ask>>;
   /** An answer that is not this ask (another `id`, or no `id` or `status`) throws, here and in every wait. */
   get(askId: string, o?: CallOptions): Promise<Ask>;
@@ -765,11 +773,41 @@ export function createBeepy(options: BeepyOptions): Beepy {
     }
   }
 
+  const cancelAsk = async (askId: string, o?: CallOptions): Promise<Ask> => {
+    const { data, response } = await once(
+      (via) => client.DELETE("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
+      o,
+    );
+    return checkedAsk(data, response, askId);
+  };
+
+  /** Cancels a pending ask nobody may say yes to, and returns it as it is then. Never throws. */
+  async function takeBack(ask: Ask): Promise<Ask> {
+    if (ask.status !== "pending") return ask;
+    const limit = startLimit(TAKE_BACK_MS);
+    const { signal } = limit;
+    try {
+      // The caller's own signal does not end it, nor does a client that makes one try only: it is safe to repeat.
+      return await withRetries(() => cancelAsk(ask.id, { signal }), {
+        maxTries: MAX_TRIES,
+        sleep,
+        signal,
+      });
+    } catch (error) {
+      const ended = error instanceof BeepyApiError ? error.problem?.ask : null;
+      return ended?.id === ask.id && isFilled(ended.status) ? ended : ask;
+    } finally {
+      limit.end();
+    }
+  }
+
   const asks: AsksResource = {
     async create(ask, o) {
       const idempotencyKey = keyOf(o);
       const json = jsonBody("ask", ask);
-      return write(
+      const sent: unknown = JSON.parse(json);
+      checkDetailLines(sent);
+      const written = await write(
         (via) =>
           client.POST("/v1/asks", {
             ...via,
@@ -779,22 +817,23 @@ export function createBeepy(options: BeepyOptions): Beepy {
           }),
         (data, response) => {
           const created = checkedAsk(data, response, null);
-          if (!isSameAsk(JSON.parse(json), created)) throw toBeepyApiError(response, null);
-          return created;
+          if (!isSameAsk(sent, created)) throw toBeepyApiError(response, null);
+          return { created, response };
         },
         o,
       );
+      const { created, response } = written.data;
+      if (!showsSentDetails(sent, created)) {
+        const requestId = response.headers.get("X-Request-Id");
+        throw new BeepyDetailsError(response.status, requestId, await takeBack(created));
+      }
+      return { data: created, replayed: written.replayed };
     },
     get: (askId, o) => retrying(() => getAsk(askId, o), o),
     list: async (query, o) => page("/v1/asks", isAskPage, query, o),
     async cancel(askId, o) {
       checkId("askId", askId);
-      return read(
-        (via) =>
-          client.DELETE("/v1/asks/{ask_id}", { ...via, params: { path: { ask_id: askId } } }),
-        (data, response) => checkedAsk(data, response, askId),
-        o,
-      );
+      return retrying(() => cancelAsk(askId, o), o);
     },
     wait: (askId, o) => waitOnce(askId, o),
     waitForAnswer,
