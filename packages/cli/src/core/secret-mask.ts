@@ -312,8 +312,8 @@ export function maskCommand(command: string): MaskedCommand | null {
 /** `NAME=value`, `--name=value` as one word, where the name says it holds a secret. */
 const NAMED_WORD =
   /^([\w.-]{0,96}?(?:password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|credentials?)[\w.-]{0,48}=)([\s\S]+)$/i;
-/** `password=x,tag=v2`: a list of its own, whose other parts are no secret. */
-const LISTS_MORE = /,[\w.-]+=/;
+/** `password=x,tag=v2`: a list of its own, whose other parts are no secret. An option or a variable holds one value. */
+const LISTS_MORE = /^(?!-|[A-Z0-9_]+=)[^=]*=.*,[\w.-]+=/s;
 
 /** `-uname:password` or `--user=name:password` as one word. */
 const CURL_USER_WORD = /^((?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user=)[^:]*:)([\s\S]+)$/;
@@ -321,25 +321,31 @@ const CURL_USER_WORD = /^((?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user=)[^:]*:)([\s\S]
 /** A word cut into what is shown and the secret behind it; null when no secret is known to stand there. */
 type Cut = { readonly lead: string; readonly value: string } | null;
 
-/** Finds the secret that a word is, or ends with, from the words in front of it. */
-function secretIn(word: string, before: readonly string[]): Cut {
-  const previous = before.at(-1) ?? "";
+const MYSQL = /^(?:mysql[a-z]*|mariadb(?:-[a-z]+)?)(?:\.exe)?$/i;
+const CURL = /^curl(?:\.exe)?$/i;
+
+/** What stands in front of a word. */
+interface Before {
+  readonly previous: string;
+  /** One of the words calls this program, itself or through another (`sudo mysql`). */
+  readonly mysql: boolean;
+  readonly curl: boolean;
+}
+
+/** Finds the secret that a word is, or ends with. */
+function secretIn(word: string, { previous, mysql, curl }: Before): Cut {
   if (IS_SECRET_OPTION.test(previous) && !word.startsWith("-") && !isNoSecret(previous, word))
     return { lead: "", value: word };
   if (/^(?:bearer|basic)$/i.test(previous) && /^[\w.~+/=-]{8,}$/.test(word))
     return { lead: "", value: word };
-  const calls = (program: RegExp) =>
-    before.some((name) => program.test(name.replace(/^.*[\\/]/s, "")));
-  if (calls(/^(?:mysql[a-z]*|mariadb(?:-[a-z]+)?)(?:\.exe)?$/i) && /^-p[\s\S]/.test(word))
-    return { lead: "-p", value: word.slice(2) };
-  if (calls(/^curl(?:\.exe)?$/i)) {
+  if (mysql && /^-p[\s\S]/.test(word)) return { lead: "-p", value: word.slice(2) };
+  if (curl) {
     const isNext = /^(?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user)$/.test(previous);
     const user = (isNext ? /^([^:]*:)([\s\S]+)$/ : CURL_USER_WORD).exec(word);
     if (user !== null) return { lead: user[1] ?? "", value: user[2] ?? "" };
   }
   const named = NAMED_WORD.exec(word);
-  if (named === null || POINTER.test(named[1] ?? "") || LISTS_MORE.test(named[2] ?? ""))
-    return null;
+  if (named === null || POINTER.test(named[1] ?? "") || LISTS_MORE.test(word)) return null;
   return { lead: named[1] ?? "", value: named[2] ?? "" };
 }
 /**
@@ -348,8 +354,15 @@ function secretIn(word: string, before: readonly string[]): Cut {
  */
 export function maskWords(words: readonly string[]): readonly MaskedCommand[] | null {
   const masked: MaskedCommand[] = [];
-  for (const [i, word] of words.entries()) {
-    const cut = secretIn(word, words.slice(0, i));
+  let before: Before = { previous: "", mysql: false, curl: false };
+  for (const word of words) {
+    const cut = secretIn(word, before);
+    const name = word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1);
+    before = {
+      previous: word,
+      mysql: before.mysql || MYSQL.test(name),
+      curl: before.curl || CURL.test(name),
+    };
     if (cut === null || cut.value === "" || VARIABLE.test(cut.value)) {
       const shown = maskCommand(word);
       if (shown === null) return null;

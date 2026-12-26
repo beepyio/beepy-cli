@@ -243,6 +243,7 @@ The words after `--` are the command. The ask shows them, and only an Approve st
 - **What this does not cover:**
   - what a script or program loads on its own: other scripts, libraries, the settings it reads, what it downloads
   - the program that runs a script (`#!/usr/bin/env python3`), and a program named anywhere but first, as in `env deploy` or `sh -c "deploy"`, unless its path is written out
+  - inside `sh -c '…'`: a file behind a `cd`, a variable or a pattern, or with a space in its name
   - what is inside a folder that the command names, and environment variables
   - the instant between the last check and the start
 - **stdin, stdout and stderr are the command's.** Beepy's own lines all go to stderr. `--data -` uses up stdin.

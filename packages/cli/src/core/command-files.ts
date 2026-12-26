@@ -40,11 +40,14 @@ async function findProgram(rt: Runtime, word: string): Promise<Program | null> {
       pathext: rt.env.PATHEXT,
       isFile: isFileOrUnknown,
     });
-  const places = word.includes("/")
-    ? [resolve(rt.cwd, word)]
-    : // An empty entry is the current folder.
-      (rt.env.PATH ?? DEFAULT_PATH).split(":").map((folder) => resolve(rt.cwd, folder, word));
-  for (const path of places) if (await isRunnable(path)) return { kind: "file", path };
+  // A script sees the path it is started by, so a place stays as it was typed.
+  if (word.includes("/"))
+    return (await isRunnable(resolve(rt.cwd, word))) ? { kind: "file", path: word } : null;
+  // An empty entry is the current folder.
+  for (const folder of (rt.env.PATH ?? DEFAULT_PATH).split(":")) {
+    const path = resolve(rt.cwd, folder, word);
+    if (await isRunnable(path)) return { kind: "file", path };
+  }
   return null;
 }
 
@@ -117,7 +120,7 @@ export async function readCommandFiles(rt: Runtime, words: Words): Promise<Comma
   const program = await findProgram(rt, words[0]);
   if (program === null) throw new CliError("command_not_found", words[0]);
   if (rt.platform === "win32") checkForCmd(rt, words, program);
-  const paths = new Set(program.kind === "file" ? [program.path] : []);
+  const paths = new Set(program.kind === "file" ? [resolve(rt.cwd, program.path)] : []);
   for (const word of words) for (const place of placesIn(word)) paths.add(resolve(rt.cwd, place));
   const states = new Map<string, string>();
   for (const path of paths) {

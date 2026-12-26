@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   processRuntime,
@@ -154,7 +154,7 @@ describe("beepy ask --confirm … -- <command>", () => {
     expect(m.started).toEqual([
       {
         argv: ["./deploy.sh", "prod", "a b"],
-        program: { kind: "file", path: m.file("deploy.sh") },
+        program: { kind: "file", path: "./deploy.sh" },
       },
     ]);
     expect(out).toBe("");
@@ -611,6 +611,16 @@ describe("with real programs", () => {
       expect(readFileSync(m.file("out.txt"), "utf8")).toBe(`${m.file("beepy-test-who")}|$HOME`);
     },
   );
+
+  it.skipIf(onWindows)("a script sees its own name as it was typed", async () => {
+    const m = setup({ over: { spawn: realSpawn, cwd: process.cwd() } });
+    const typed = relative(process.cwd(), m.file("name.sh"));
+    writeFileSync(m.file("name.sh"), `#!/bin/sh\nprintf '%s' "$0" > ${m.file("out.txt")}\n`, {
+      mode: 0o755,
+    });
+    expect((await m.ask(...CONFIRM, "--", typed)).code).toBe(0);
+    expect(readFileSync(m.file("out.txt"), "utf8")).toBe(typed);
+  });
 
   describe.runIf(onWindows)("on Windows", () => {
     const windows = (waiting?: Setup["waiting"]) => {

@@ -340,6 +340,17 @@ describe("secrets in a list of words that somebody approves", () => {
     expect(maskWords(list)?.reduce((sum, word) => sum + word.hidden, 0)).toBe(count);
   });
 
+  it("takes the whole word for the secret, but for a list with other parts", () => {
+    expect(words(["./x", `--password=${value},b=c`])).toEqual(["./x", "--password=…"]);
+    expect(words(["env", `DB_PASSWORD=${value},b=c`])).toEqual(["env", "DB_PASSWORD=…"]);
+  });
+
+  it("takes linear time on many words", () => {
+    const started = performance.now();
+    maskWords(Array.from({ length: 30_000 }, (_, i) => `logs/${String(i)}.txt`));
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   const visible: string[][] = [
     ["./deploy.sh", "--env", "production"],
     ["./x", "--token", "$TOKEN"],
