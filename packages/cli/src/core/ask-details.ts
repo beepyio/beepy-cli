@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Ask, AskDetailsInput } from "@beepyio/sdk";
+import { shownWords, type Words } from "./command-words.js";
 import { CliError } from "./errors.js";
 import { maskCommand } from "./secret-mask.js";
 
 /** Limits of public.v1 (AskDetailsInput), checked here so a wrong value exits 64 before any call. */
 const MAX_RUNS = 4_000;
-const MAX_LINE = 200;
+export const MAX_LINE = 200;
 const MAX_HIDDEN = 50;
 
 /**
@@ -64,22 +65,37 @@ function shownLine(flag: string, value: string): string {
   return masked.text;
 }
 
-/** What the ask shows of what a yes starts; undefined without these flags. Every other one needs `--runs`. */
-export function askDetails(flags: DetailFlags): AskDetailsInput | undefined {
+/** The words that beepy starts itself, as the person will see them. */
+function shownStart(words: Words): { readonly text: string; readonly hidden: number } {
+  const shown = shownWords(words);
+  if (shown.hidden > MAX_HIDDEN) throw new CliError("command_secret_not_plain");
+  // Every one of these is written out already; Beepy refuses what is left, so nothing goes out unseen.
+  const unseen = unseenIn(shown.text);
+  if (unseen !== null) throw new CliError("runs_unseen_character", unseen);
+  const count = length(shown.text);
+  if (count > MAX_RUNS) throw new CliError("runs_too_long", String(count));
+  return shown;
+}
+
+/**
+ * What the ask shows of what a yes starts; undefined without these flags and without a command. Every other one needs
+ * `--runs`, or `words`: the command that beepy starts itself after a yes.
+ */
+export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsInput | undefined {
   const given = LINES.filter((name) => flags[name] !== undefined);
-  if (flags.runs === undefined) {
+  if (flags.runs === undefined && words === null) {
     const [first] = [...given, ...(flags.permanent === true ? ["permanent"] : [])];
     if (first !== undefined) throw new CliError("runs_missing", `--${first}`);
     return undefined;
   }
-  const { text, hidden } = shownCommand(flags.runs);
+  const { text, hidden } = words === null ? shownCommand(flags.runs ?? "") : shownStart(words);
   return {
     runs: text,
     runs_kind: "command",
     ...Object.fromEntries(given.map((name) => [name, shownLine(`--${name}`, flags[name] ?? "")])),
     permanent: flags.permanent === true,
-    // The command that comes after `&&` is the shell's: nothing here ties it to what the ask shows.
-    tied: false,
+    // A command that comes after `&&` is the shell's: nothing here ties it to what the ask shows.
+    tied: words !== null,
     hidden_parts: hidden,
   };
 }

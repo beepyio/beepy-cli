@@ -92,7 +92,7 @@ function session(answer: Handler, over: Partial<Runtime> & { env?: Record<string
   });
   const run = async (argv: readonly string[] = ["whoami"], tty = true, current = "0.1.0") => {
     const io = recordingIo(tty);
-    const ctx: Context = { io, rt, exitCode: 0 };
+    const ctx: Context = { io, rt, args: [], exitCode: 0 };
     await startUpdateNotice(ctx, argv, current)();
     raw = io.stderr();
     return plain(raw);

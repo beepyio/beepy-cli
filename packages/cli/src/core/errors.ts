@@ -42,6 +42,21 @@ export type CliErrorCode =
   | "detail_line_invalid"
   | "detail_line_too_long"
   | "secret_not_plain"
+  | "command_needs_confirm"
+  | "command_empty"
+  | "command_with_runs"
+  | "command_no_wait"
+  | "command_outlives_wait"
+  | "command_own_key"
+  | "command_not_found"
+  | "command_line_break"
+  | "command_secret_not_plain"
+  | "command_file_unreadable"
+  | "command_file_gone"
+  | "command_changed_again"
+  | "command_no_time"
+  | "command_too_late"
+  | "command_not_started"
   | "details_not_supported"
   | "details_not_the_same"
   | "option_invalid"
@@ -106,6 +121,15 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "detail_line_invalid",
   "detail_line_too_long",
   "secret_not_plain",
+  "command_needs_confirm",
+  "command_empty",
+  "command_with_runs",
+  "command_no_wait",
+  "command_outlives_wait",
+  "command_own_key",
+  "command_not_found",
+  "command_line_break",
+  "command_secret_not_plain",
   "option_invalid",
   "option_count",
   "option_duplicate",

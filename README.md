@@ -94,7 +94,7 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 
 ## Exit codes
 
-`beepy ask --confirm` waits for the answer and exits 0 only on Approve, 5 on Deny, never 0 without an answer. An Approve by a stand-in counts too; the result line shows it. A code never changes its meaning.
+`beepy ask --confirm` waits for the answer and exits 0 only on Approve, 5 on Deny, never 0 without an answer. An Approve by a stand-in counts too; the result line shows it. With `-- <command>` behind the question the ask shows that command, an Approve starts exactly it, and the exit code is then the command's own. A code never changes its meaning.
 
 <p align="center">
   <picture>

@@ -226,6 +226,33 @@ An ask takes exactly one of these:
 | `--option key=Label` (2 to 4) | one button per option                 | add `--allow-text` to also allow a short text     |
 | `--allow-text` alone          | a text field                          | up to 280 characters                              |
 
+### Starting the command after a yes
+
+```bash
+beepy ask --confirm "Deploy to production?" --where "api-prod · /srv/api" -- ./deploy.sh production
+```
+
+The words after `--` are the command. The ask shows them, and only an Approve starts them: once, exactly these words, without a shell.
+
+- **The command goes behind the question.** Without a question in front of it, `--` only lets a question start with a dash. In PowerShell write `'--'` in quotes when beepy was installed with npm, as PowerShell removes a plain `--`.
+- **No shell.** `$HOME`, `*`, `|`, `&&` and `>` after `--` reach the program as they are; what your own shell replaces before that is what the ask shows. For a shell command use `-- sh -c '…'`. On Windows, `.cmd` and `.bat` files and commands such as `del` need `cmd.exe`; the CLI makes every word safe for it.
+- **How the words are shown.** A plain word stands as it is, and one with a space or a sign a shell acts on in `'…'`. What one could not tell apart by eye is written out in `$'…'`: a line break as `\n`, a tab as `\t`, spaces at an end or side by side as `\x20`, and characters that are invisible, change the direction of the text or are written from right to left as `\u202e`. Two different commands never look the same, but for hidden secrets and for letters that look like others (a Cyrillic `а` and a Latin `a`).
+- **Files.** The CLI reads the program and every file named in the command before it asks, and again right before it starts (SHA-256 of the content, and where a link leads).
+  - When one has changed, nothing starts. The CLI asks once more for the rest of the wait; the new ask names the file and takes the place of the first one, which then shows that it no longer counts. A second change ends with exit code 1, and so does a change when less than a minute is left.
+  - When one is gone or can no longer be read, nothing starts: exit code 1. A file that cannot be read before the ask stops it too, such as `sudo` on macOS, which nobody but root may read; put `sudo` inside a script of yours.
+- **What this does not cover:**
+  - what a script or program loads on its own: other scripts, libraries, the settings it reads, what it downloads
+  - the program that runs a script (`#!/usr/bin/env python3`), and a program named anywhere but first, as in `env deploy` or `sh -c "deploy"`, unless its path is written out
+  - what is inside a folder that the command names, and environment variables
+  - the instant between the last check and the start
+- **stdin, stdout and stderr are the command's.** Beepy's own lines all go to stderr. `--data -` uses up stdin.
+- **Exit code:** the command's own once it has started; before that beepy's, as in the table [below](#exit-codes). The two can be the same number: the command may exit 5 too. `--json` tells them apart: the last line on stderr is one JSON object with `started` (true or false), `exit_code`, `signal`, `duration_s` and `ask`. An error in front of that comes on stdout as usual, with `started: false`.
+- **Ctrl-C** while the ask waits cancels it and starts nothing; while the command runs, it reaches the command. `SIGTERM` is passed on too. When a signal ends the command, beepy ends with the same signal.
+- **Refused with a command** (exit code 64, nothing is sent): `--runs`, your own text and `--body`, `--no-wait`, `--idempotency-key` (each yes counts for one start), a `--wait` under 1 minute, and an `--expires-in` longer than the wait. `--dry-run` shows the request, starts nothing and exits 4.
+- With a test key, `--test-answer approve` starts the command for real, although nobody was asked.
+
+The options of the next part say more about the command. All but `--runs` work here too.
+
 ### Showing what a yes starts
 
 ```bash
@@ -242,11 +269,11 @@ beepy ask --confirm "Deploy to production?" --runs "./deploy.sh production" --wh
 | `--permanent`      | that it can't be undone                                                                                                |
 | `--data <source>`  | a diff, JSON or text to open, up to 256 KB: `-` for stdin, `@file`, or the value; sent as it is, also without `--runs` |
 
-- **`--runs` shows the command, it does not start it.** The shell starts what stands after `&&`, and the CLI cannot see that. So write the same command there.
-- `--where`, `--changes`, `--checks`, `--about` and `--permanent` need `--runs`. Each line holds up to 200 characters.
-- With `--runs` Beepy writes the text of the ask from these facts, so that every version of the app shows the command. Your own text and `--body` are refused (exit code 64).
-- **An answer counts only for what was sent.** The CLI compares the command and what stands beside it with the ask Beepy made. If they differ, or the API does not know `--runs` yet, it cancels the ask and exits 1. It compares the command and the place again when the answer comes; if they differ then, it exits 1.
-- **Secrets.** Plain secrets in the command and in the lines become `…` on your computer, before anything is sent, by the same shapes as in [`beepy run --tail`](#wrapping-a-command-with-run); the CLI says how many it hid in the command. A value with a space or a character that a shell acts on is never hidden, as the person must see all that runs. The CLI does not send such an ask: exit code 64. The name of a variable is no secret and stays: `--runs './x --token "$TOKEN"'`. Use single quotes there, else your shell puts the value in its place. No filter finds every secret, such as one after `--token` and a space.
+- **`--runs` shows the command, it does not start it.** The shell starts what stands after `&&`, and the CLI cannot see that. So write the same command there, or better [let the CLI start it](#starting-the-command-after-a-yes).
+- `--where`, `--changes`, `--checks`, `--about` and `--permanent` need `--runs` or a command after `--`. Each line holds up to 200 characters.
+- With a command Beepy writes the text of the ask from these facts, so that every version of the app shows the command. Your own text and `--body` are refused (exit code 64).
+- **An answer counts only for what was sent.** The CLI compares the command and what stands beside it with the ask Beepy made. If they differ, or the API cannot show a command yet, it cancels the ask and exits 1. It compares the command and the place again when the answer comes; if they differ then, it exits 1.
+- **Secrets.** Plain secrets in the command and in the lines become `…` on your computer, before anything is sent, by the same shapes as in [`beepy run --tail`](#wrapping-a-command-with-run); the CLI says how many it hid in the command. A value with a space or a character that a shell acts on is never hidden, as the person must see all that runs. The CLI does not send such an ask: exit code 64. The name of a variable is no secret and stays: `--runs './x --token "$TOKEN"'`. Use single quotes there, else your shell puts the value in its place. In a command after `--`, a secret counts as plain only when the whole word is. No filter finds every secret, such as one after `-p` of a program the CLI does not know.
 - A command with a character that nobody can see (a control character, a right-to-left mark, a zero-width space) is refused with exit code 64. The error names the character.
 
 ### Waiting
@@ -318,7 +345,7 @@ beepy run --channel Deploys -- terraform apply -auto-approve
 
 **What is sent.**
 
-- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes, with Beepy keys shown as prefix and last 4 characters, and with well-known secret shapes replaced by `…`: private key blocks, values named like secrets (`DB_PASSWORD=…`, `"token": "…"`, `?api_key=…`), passwords in URLs, after `mysql -p` and in `curl -u name:…`, `Bearer` and `Basic` values, and tokens from AWS (`AKIA…`), GitHub, GitLab, Slack, Stripe, npm, Google, OpenAI and Anthropic, and JWTs. This is a best effort, not a guarantee: logs can hold secrets of other shapes, so use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
+- Nothing from the command's output, unless you pass `--tail <N>`. Then the last N lines (1 to 1000) go into the end post, without color codes, with Beepy keys shown as prefix and last 4 characters, and with well-known secret shapes replaced by `…`: private key blocks, values named like secrets (`DB_PASSWORD=…`, `--token …`, `"token": "…"`, `?api_key=…`), passwords in URLs, after `mysql -p` and in `curl -u name:…`, `Bearer` and `Basic` values, and tokens from AWS (`AKIA…`), GitHub, GitLab, Slack, Stripe, npm, Google, OpenAI and Anthropic, and JWTs. This is a best effort, not a guarantee: logs can hold secrets of other shapes, so use `--tail` only where that is safe. With `--tail` the output passes through a pipe, so some programs drop their colors.
 - The card's title: the program and up to two plain subcommand words (`npm run deploy`, `terraform apply`). Options and values are never used, because they often hold tokens. `--title` sets your own title.
 
 **Signals.** Ctrl-C and `SIGTERM` reach the command. A command stopped that way ends the card as canceled, and beepy ends with the same signal, so the calling shell or script stops too. If beepy itself is killed, Beepy marks the card stale after a while without news. During a long command the CLI updates the card every 5 minutes to keep it alive.
@@ -404,7 +431,7 @@ The script completes commands, sub-commands, options and the values an option ta
 - It checks the input on your computer and prints the request it would send: method, URL, headers (key masked) and body. With `--json` it prints one JSON object.
 - It sends nothing. It needs no key and no network.
 - Exit code 0: the input is valid. Exit code 64: it is not. `ask --confirm --dry-run` exits 4 for valid input: nobody approved it, so `… && ./deploy.sh` does not run.
-- `beepy run --dry-run` does not run the command.
+- `beepy run --dry-run` and `beepy ask --dry-run … -- <command>` do not run the command.
 
 A dry run cannot check what only the server knows: which channels the key reaches, a channel's name, plan limits. To check those without delivering anything, use a test key.
 
@@ -453,19 +480,19 @@ No color at all: `--json`, `--no-color`, `NO_COLOR`, and output that is not a te
 
 Exit codes are stable: a code never changes its meaning.
 
-| Code | Meaning                                                                                                                                                                |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `ask --confirm`: approved, and only then                                                                                                                     |
-| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered; `ask --runs`: Beepy does not show what was sent |
-| 2    | `ask --wait`: the ask expired without an answer                                                                                                                        |
-| 3    | `ask --wait`: the ask was canceled                                                                                                                                     |
-| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                                                                    |
-| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                                                             |
-| 64   | Usage error: unknown option, invalid value, no title, no channel chosen, a secret in `--runs` that cannot be hidden                                                    |
-| 75   | Paused by Beepy for a while; try again later                                                                                                                           |
-| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                                                                  |
+| Code | Meaning                                                                                                                                                                                                          |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `ask --confirm`: approved, and only then                                                                                                                                                               |
+| 1    | Error: not signed in, key refused, API not reachable, post not found …; `ask --confirm`: the ask was already answered; `ask` with a command: Beepy does not show what was sent, or a file has changed or is gone |
+| 2    | `ask --wait`: the ask expired without an answer                                                                                                                                                                  |
+| 3    | `ask --wait`: the ask was canceled                                                                                                                                                                               |
+| 4    | `ask`: the wait ended, or `--confirm` did not wait; the ask is open                                                                                                                                              |
+| 5    | `ask --confirm`: denied, or any answer that is not Approve                                                                                                                                                       |
+| 64   | Usage error: unknown option, invalid value, no title, no channel chosen, a secret in a command that cannot be hidden                                                                                             |
+| 75   | Paused by Beepy for a while; try again later                                                                                                                                                                     |
+| 130  | `ask --wait`: stopped with Ctrl-C; the ask is canceled, unless `--expires-in` is longer than the wait                                                                                                            |
 
-`beepy run` is the exception: it exits with the wrapped command's own code. It exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
+Two calls exit with the own code of the command they started: `beepy run`, and `beepy ask --confirm … -- <command>` after an Approve ([more](#starting-the-command-after-a-yes)). `beepy run` exits 64 only when `beepy run` itself is used wrongly, before the command starts, and 1 with `--strict` when the command succeeded but Beepy could not be told.
 
 ## Update
 

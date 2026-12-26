@@ -34,9 +34,11 @@ export function createProgram(ctx: Context, jsonErrors = false): Command {
     .option("--debug", messages.options.debug)
     .configureHelp({
       showGlobalOptions: true,
-      // `ask` parses its question as optional (for its own hints) but lists it as required, as its usage line does.
+      // `ask` parses its question as optional (for its own hints) but lists it as required, as its usage line does; the command after `--` stands only there.
       subcommandTerm: (command) =>
-        command.name() === "ask" ? `ask ${command.usage()}` : new Help().subcommandTerm(command),
+        command.name() === "ask"
+          ? `ask ${command.usage().replace(/ \[-- .*/, "")}`
+          : new Help().subcommandTerm(command),
     })
     .addHelpText("after", messages.program.environment)
     .exitOverride()
@@ -93,7 +95,7 @@ export async function run(
         io.err(`${line}\n`);
       })
     : base;
-  const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
+  const ctx: Context = { io, rt, args, exitCode: ExitCode.Ok };
   const jsonErrors = hasFlag(args, "--json");
   const program = createProgram(ctx, jsonErrors);
   const updateNotice = startUpdateNotice(ctx, args);

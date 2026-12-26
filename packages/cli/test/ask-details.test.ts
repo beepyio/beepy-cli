@@ -191,7 +191,7 @@ describe("an ask that does not show what was sent", () => {
     expect(code).toBe(1);
     expect(out).toBe("");
     expect(err).toBe(
-      "✗ This Beepy API cannot show the command (--runs) yet; the ask is void.\n" +
+      "✗ This Beepy API cannot show the command yet; the ask is void.\n" +
         `  The ask is no longer open in Beepy: ${ASK_ID}\n`,
     );
     expect(api.paths).toEqual(["GET /v1/key", "POST /v1/asks", `DELETE /v1/asks/${ASK_ID}`]);
@@ -252,11 +252,11 @@ describe("an ask that does not show what was sent", () => {
 
 describe("wrong use exits 64 before any call", () => {
   const wrong: [string[], string][] = [
-    [["--where", "prod"], "--where needs --runs"],
-    [["--permanent"], "--permanent needs --runs"],
+    [["--where", "prod"], "--where needs the command it is about: --runs"],
+    [["--permanent"], "--permanent needs the command it is about: --runs"],
     [["--runs", ""], "--runs is empty."],
     [["--runs", " \n"], "--runs is empty."],
-    [["--runs", "x".repeat(4_001)], "has 4001 characters; it takes up to 4000."],
+    [["--runs", "x".repeat(4_001)], "has 4001 characters as it is shown; an ask takes up to 4000."],
     [["--runs", "ls \u202egnp.exe"], "(\\u202e)"],
     [["--runs", "ls\u200b"], "(\\u200b)"],
     [["--runs", "ls\u001b[2K"], "(\\u001b)"],
@@ -266,8 +266,8 @@ describe("wrong use exits 64 before any call", () => {
     [["--runs", RUNS, "--changes", "a\nb"], "--changes takes one line"],
     [["--runs", RUNS, "--checks", "a\u200bb"], "--checks takes one line"],
     [["--runs", RUNS, "--about", "x".repeat(201)], "--about takes up to 200 characters."],
-    [["--runs", RUNS, "--body", "more"], "With --runs Beepy writes the text"],
-    [["Text", "--runs", RUNS], "With --runs Beepy writes the text"],
+    [["--runs", RUNS, "--body", "more"], "With a command Beepy writes the text"],
+    [["Text", "--runs", RUNS], "With a command Beepy writes the text"],
     [["--body", "-", "--data", "-"], "Only one of --body and --data can read stdin"],
     [["--runs", `./x ${"TOKEN=a ".repeat(51)}`], "--runs seems to hold a secret"],
   ];

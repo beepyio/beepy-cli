@@ -490,14 +490,15 @@ Examples:
     },
     args: {
       title: "The question",
-      text: "Text under the question",
+      text: "Text under the question; after -- the command that an Approve starts",
     },
     options: {
       confirm: "Approve / Deny; waits (default 10m) and exits 0 only on Approve, 5 on Deny",
       option: "An answer to pick, as key=Label; give 2 to 4",
       allowText: "Let the person answer in their own words (up to 280 characters)",
       runs: "The command a yes starts, shown letter for letter; plain secrets in it are hidden as … (up to 4,000 characters)",
-      where: "Where it runs, such as api-prod · /srv/api (needs --runs, as the next four)",
+      where:
+        "Where it runs, such as api-prod · /srv/api (needs a command or --runs, as the next four)",
       changes: "What it changes, such as 2 tables",
       checks: "What was checked, such as 14 passed",
       about: "One line about it",
@@ -521,7 +522,7 @@ Examples:
   beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
   git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait=30m
 
-  beepy ask --confirm "Deploy?" --runs "./deploy.sh prod" --where api-prod && ./deploy.sh prod
+  beepy ask --confirm "Deploy?" --where api-prod -- ./deploy.sh prod
 
 --confirm always waits (10m unless --wait says otherwise) and exits 0 only on
 Approve. With --wait, an --option or --allow-text ask prints only the answer on
@@ -533,9 +534,14 @@ The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-
 cancels it too (exit code 130). With an --expires-in longer than the wait it
 stays open, but starts nothing.
 
---runs shows the command; it does not start it. The shell starts what stands
-after &&, so write the same command there. A secret that cannot be hidden without
-hiding what a shell acts on is not sent (exit code 64).
+With -- and a command the ask shows that command, and only an Approve starts it:
+once, these words, without a shell. When the program or a file it names changes
+while the ask waits, nothing starts and beepy asks once more. Then the exit code is
+the command's own; 1 to 5, 64 and 130 can also be beepy's, before it starts. --json
+says which, with "started" in one line on stderr.
+
+--runs only shows a command; it does not start it. A secret that cannot be hidden
+without hiding a part of the command is not sent (exit code 64).
 `,
     approve: "Approve",
     deny: "Deny",
@@ -574,6 +580,12 @@ hiding what a shell acts on is not sent (exit code 64).
     unreadable: "The ask counts as answered, but it holds no answer the question allows.",
     otherDetails:
       "The answered ask does not show the command that was sent, so its answer starts nothing.",
+    askingAgain: (name: string) =>
+      `"${name}" has changed since the ask was sent, so that answer starts nothing. Asking once more.`,
+    /** The line in the second ask; the person has just said yes to the same command. */
+    changedSince: (name: string | null) =>
+      `Asked again: ${name ?? "a file it uses"} changed after the first answer.`,
+    ended: { ok: "Finished", failed: "Failed", stopped: "Stopped" },
     cancelledBy: {
       sender: "The ask was canceled by its sender.",
       member: "The ask was canceled by an Owner or Admin.",
@@ -792,16 +804,17 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ask_already_answered: (what: string) => `This ask was already answered: ${what}.`,
     ask_already_answered_hint:
       "That answer does not count now. To ask again, use a new --idempotency-key.",
-    ask_text_with_runs: "With --runs Beepy writes the text: leave out your own, and --body.",
+    ask_text_with_runs: "With a command Beepy writes the text: leave out your own, and --body.",
     ask_text_with_runs_hint: "Say more with --about, --changes and --checks, or with --data.",
     ask_stdin_twice: "Only one of --body and --data can read stdin (-).",
     data_file_unreadable: "Could not read the --data file.",
-    runs_missing: (flag: string) => `${flag} needs --runs, the command it is about.`,
+    runs_missing: (flag: string) =>
+      `${flag} needs the command it is about: --runs, or the command itself after --.`,
     runs_empty: "--runs is empty.",
     runs_too_long: (count: string) =>
-      `The command in --runs has ${count} characters; it takes up to 4000.`,
+      `The command has ${count} characters as it is shown; an ask takes up to 4000.`,
     runs_unseen_character: (character: string) =>
-      `--runs holds a character nobody can see (${character}), so nothing was sent.`,
+      `The command holds a character nobody can see (${character}), so nothing was sent.`,
     detail_line_invalid: (flag: string) =>
       `${flag} takes one line, not empty and without characters nobody can see.`,
     detail_line_too_long: (flag: string) => `${flag} takes up to 200 characters.`,
@@ -809,7 +822,35 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `${flag} seems to hold a secret that cannot be hidden safely, so nothing was sent.`,
     secret_not_plain_hint:
       "Name a variable instead, in single quotes: --runs './x --token \"$TOKEN\"'",
-    details_not_supported: "This Beepy API cannot show the command (--runs) yet; the ask is void.",
+    command_needs_confirm: "A command after -- needs --confirm: only an Approve starts it.",
+    command_empty: "There is no command after --, so nothing was sent.",
+    command_with_runs:
+      "Give the command once: after -- (beepy starts it), or in --runs (it does not).",
+    command_no_wait:
+      "With a command after -- beepy has to wait for the answer: leave out --no-wait.",
+    command_outlives_wait: "With a command the ask must end with the wait.",
+    command_outlives_wait_hint: "Use --wait of 1m or more, and --expires-in of at most the wait.",
+    command_own_key: "A command takes no --idempotency-key: each yes counts for one start.",
+    command_not_found: (program: string) =>
+      `There is no program "${program}" to start, so nothing was sent.`,
+    command_not_found_hint:
+      "It starts without a shell: name a program or script, or use sh -c '…'.",
+    command_line_break: "Windows cannot pass a line break on to this program, so nothing was sent.",
+    command_secret_not_plain:
+      "The command seems to hold a secret that cannot be hidden: nothing was sent.",
+    command_secret_not_plain_hint:
+      "Let the command read the secret itself, from a variable or a file.",
+    command_file_unreadable: (name: string) =>
+      `Could not read "${name}", which the command names, so nothing was started.`,
+    command_file_gone: (name: string) =>
+      `"${name}" is gone since the ask was sent, so nothing was started.`,
+    command_changed_again: (name: string) =>
+      `"${name}" has changed again since the ask was sent, so nothing was started.`,
+    command_no_time: (name: string) =>
+      `"${name}" has changed since the ask was sent, and less than a minute is left to ask again, so nothing was started.`,
+    command_too_late: "The wait was over before the answer was read, so nothing was started.",
+    command_not_started: (why: string) => `The command did not start: ${why}.`,
+    details_not_supported: "This Beepy API cannot show the command yet; the ask is void.",
     details_not_the_same: "Beepy does not show the command as it was sent; the ask is void.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
