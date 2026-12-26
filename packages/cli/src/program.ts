@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { Command, CommanderError, Help, Option } from "commander";
+import { HOOK_BLOCKS, isHookCall } from "./commands/agent-hook.js";
 import { commands, type Context } from "./commands/index.js";
 import { problemJson } from "./commands/render.js";
 import { startUpdateNotice } from "./commands/update-notice.js";
@@ -104,12 +105,16 @@ export async function run(
     await program.parseAsync(args, { from: "user" });
     code = ctx.exitCode;
   } catch (error) {
-    if (!(error instanceof CommanderError)) throw error;
+    if (!(error instanceof CommanderError)) {
+      if (!isHookCall(args)) throw error;
+      io.err(`${messages.errors.hook_request_unreadable}\n`);
+      return HOOK_BLOCKS;
+    }
     code = error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;
     if (code === ExitCode.Usage) printUsageError(error, args, jsonErrors, io, rt);
   }
   await updateNotice();
-  return code;
+  return code !== ExitCode.Ok && isHookCall(args) ? HOOK_BLOCKS : code;
 }
 
 /**

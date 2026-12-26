@@ -29,6 +29,7 @@ import { messages } from "../i18n/index.js";
 import { clean } from "../ui/layout.js";
 import type { Output } from "../ui/output.js";
 import type { Role } from "../ui/style.js";
+import { registerAgentHook } from "./agent-hook.js";
 import { runAction, type RegisterCommand } from "./context.js";
 
 const t = messages.agent;
@@ -306,4 +307,5 @@ export const registerAgent: RegisterCommand = (program, ctx) => {
     .action(async (opts: RemoveFlags, cmd: Command) => {
       await runAction(ctx, cmd, (out) => remove(ctx.rt, out, opts));
     });
+  registerAgentHook(agent, ctx);
 };

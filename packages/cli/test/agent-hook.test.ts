@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Joystery Ltd
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { isHookCall } from "../src/commands/agent-hook.js";
+import type { Runtime } from "../src/core/runtime.js";
+import { run } from "../src/program.js";
+import { fakeRuntime, json, keyInfo, LIVE_KEY, problem, recordingIo } from "./helpers.js";
+
+type Fields = Record<string, unknown>;
+const CHANNEL = "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99";
+const askId = (n: number) => `0193f0a9-1111-7aaa-8bbb-00000000000${String(n)}`;
+const NOT_SENT = {
+  about: null,
+  where: null,
+  changes: null,
+  checks: null,
+  permanent: false,
+  replaces: null,
+};
+
+const without = (fields: Fields, name: string): Fields =>
+  Object.fromEntries(Object.entries(fields).filter(([key]) => key !== name));
+
+interface Setup {
+  /** Runs while the n-th ask waits, right before its answer comes. */
+  readonly waiting?: (n: number) => void;
+  readonly answer?: (n: number) => string | Fields | Response | Error;
+  readonly created?: (ask: Fields) => Fields | Response;
+  readonly key?: string;
+  readonly keyAnswer?: () => Response;
+  readonly over?: Omit<Partial<Runtime>, "env">;
+  readonly env?: Record<string, string>;
+}
+
+/** Claude Code in a folder with `deploy.sh`, and an API that keeps every ask. */
+function setup(o: Setup = {}) {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "beepy-hook-")));
+  const file = (name: string) => join(folder, name);
+  writeFileSync(file("deploy.sh"), "#!/bin/sh\necho one\n");
+  chmodSync(file("deploy.sh"), 0o755);
+  const sent: Fields[] = [];
+  const asks: Fields[] = [];
+  const calls: string[] = [];
+  const signals = new Set<(signal: NodeJS.Signals) => void>();
+  const clock = { now: Date.parse("2026-12-09T14:42:00Z") };
+  const { rt } = fakeRuntime({
+    // Not the folder of the request: what counts is what Claude Code says.
+    cwd: tmpdir(),
+    stdinIsTTY: false,
+    env: { BEEPY_API_KEY: o.key ?? LIVE_KEY, TZ: "UTC", PATH: folder, ...o.env },
+    now: () => clock.now,
+    onSignals: (_signals, handler) => {
+      signals.add(handler);
+      return () => signals.delete(handler);
+    },
+    api: async (request) => {
+      const path = new URL(request.url).pathname;
+      calls.push(`${request.method} ${path}`);
+      if (path === "/v1/key")
+        return (
+          o.keyAnswer?.() ?? json(200, keyInfo({ channels: [{ id: CHANNEL, name: "Deploys" }] }))
+        );
+      const n = sent.length;
+      const base = (body: Fields, i: number): Fields => ({
+        id: askId(i),
+        channel_id: CHANNEL,
+        title: body.title,
+        questions: body.questions,
+        status: "pending",
+        answer: null,
+        expires_at: new Date(clock.now + Number(body.expires_in) * 1000).toISOString(),
+        created_at: new Date(clock.now).toISOString(),
+        details: { ...NOT_SENT, ...(body.details as Fields) },
+      });
+      if (path === "/v1/asks") {
+        const body = (await request.json()) as Fields;
+        sent.push(body);
+        const made = o.created?.(base(body, n + 1)) ?? base(body, n + 1);
+        if (made instanceof Response) return made;
+        asks.push(made);
+        return json(201, made);
+      }
+      const ask = asks[n - 1] ?? {};
+      if (request.method === "DELETE") return json(200, { ...ask, status: "cancelled" });
+      o.waiting?.(n);
+      clock.now += 5_000;
+      const answer = o.answer?.(n) ?? "approve";
+      if (answer instanceof Error) throw answer;
+      if (answer instanceof Response) return answer;
+      if (typeof answer !== "string") return json(200, { ...ask, ...answer });
+      return json(200, {
+        ...ask,
+        status: "answered",
+        answer: {
+          source: "app",
+          answers: { confirm: { options: [answer] } },
+          answered_by: { first_name: "Dana", last_name: "Whitfield" },
+          answered_at: new Date(clock.now).toISOString(),
+        },
+      });
+    },
+    ...o.over,
+  });
+  const request = (over: Fields = {}): Fields => ({
+    session_id: "s",
+    transcript_path: "/t",
+    cwd: folder,
+    permission_mode: "default",
+    hook_event_name: "PreToolUse",
+    tool_name: "Bash",
+    tool_input: { command: "./deploy.sh prod", description: "Deploy to production" },
+    tool_use_id: "toolu_1",
+    ...over,
+  });
+  const hook = async (input: Fields | string = request(), ...args: string[]) => {
+    const io = recordingIo();
+    const text = typeof input === "string" ? input : JSON.stringify(input);
+    const machine: Runtime = { ...rt, readStdin: () => Promise.resolve(text) };
+    const code = await run(["agent", "hook", ...args], io, machine);
+    return { code, out: io.stdout(), err: io.stderr() };
+  };
+  /** The decision, from a stdout that holds the answer and nothing else. */
+  const decide = async (over: Fields = {}, ...args: string[]) => {
+    const { code, out } = await hook(request(over), ...args);
+    expect(code).toBe(0);
+    const { hookSpecificOutput: answer, ...rest } = JSON.parse(out) as {
+      hookSpecificOutput: Fields;
+    };
+    expect(rest).toEqual({});
+    expect(answer.hookEventName).toBe("PreToolUse");
+    const decision = answer.permissionDecision;
+    if (decision !== "allow") expect(answer).not.toHaveProperty("updatedInput");
+    return { decision, reason: String(answer.permissionDecisionReason), answer };
+  };
+  const signal = () => {
+    for (const handler of signals) handler("SIGTERM");
+  };
+  return { folder, file, sent, calls, clock, request, hook, decide, signal, signals };
+}
+
+const command = (text: string, more: Fields = {}) => ({ tool_input: { command: text, ...more } });
+
+describe("beepy agent hook: a yes", () => {
+  it("shows exactly the request, and allows exactly it", async () => {
+    const { folder, sent, decide } = setup();
+    const input = { command: "./deploy.sh prod", description: "Deploy\nto prod", timeout: 5000 };
+    const { answer } = await decide({ tool_input: input });
+    expect(answer).toEqual({
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+      permissionDecisionReason: "Approved in Beepy.",
+      updatedInput: input,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      title: "Let Claude Code run this command?",
+      expires_in: 300,
+      details: {
+        runs: "./deploy.sh prod",
+        runs_kind: "command",
+        where: folder,
+        about: "Claude says: Deploy to prod",
+        tied: true,
+        permanent: false,
+        hidden_parts: 0,
+      },
+    });
+  });
+
+  it("says when the command leaves the sandbox or runs in the background", async () => {
+    const { sent, decide } = setup();
+    await decide(command("ls", { dangerouslyDisableSandbox: true, run_in_background: true }));
+    await decide(command("ls", { description: "x".repeat(400) }));
+    await decide(command("ls", { description: 'use TOKEN="a b;c"' }));
+    const about = sent.map((ask) => (ask.details as Fields).about);
+    expect(about[0]).toBe("Runs outside the sandbox. Runs in the background.");
+    expect(about[1]).toBe(`Claude says: ${"x".repeat(149)}…`);
+    expect(about[2]).toBeUndefined();
+  });
+
+  it("hides a plain secret on the card and gives the real command back", async () => {
+    const { sent, decide } = setup();
+    const { decision, answer } = await decide(command("./deploy.sh --token abc123"));
+    expect(decision).toBe("allow");
+    expect(sent[0]?.details).toMatchObject({ runs: "./deploy.sh --token …", hidden_parts: 1 });
+    expect(answer.updatedInput).toEqual({ command: "./deploy.sh --token abc123" });
+  });
+
+  it("takes --wait and --channel", async () => {
+    const channels = [
+      { id: CHANNEL, name: "Deploys" },
+      { id: CHANNEL.replace("a99", "a98"), name: "Payments" },
+    ];
+    const s = setup({ keyAnswer: () => json(200, keyInfo({ channels })) });
+    expect((await s.decide()).decision).toBe("ask");
+    expect(s.sent).toHaveLength(0);
+    expect((await s.decide({}, "--channel", "Deploys", "--wait=8m")).decision).toBe("allow");
+    expect(s.sent[0]).toMatchObject({ channel_id: CHANNEL, expires_in: 480 });
+  });
+
+  it("asks anew for every request, also for the same one", async () => {
+    const { sent, decide } = setup();
+    await decide();
+    await decide();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("asks once more when a file has changed, and allows on the second yes", async () => {
+    const s = setup({
+      waiting: (n) => {
+        if (n === 1) writeFileSync(s.file("deploy.sh"), "#!/bin/sh\necho two\n");
+      },
+    });
+    expect((await s.decide()).decision).toBe("allow");
+    expect(s.sent[1]?.details).toMatchObject({
+      replaces: askId(1),
+      about:
+        "Asked again: deploy.sh changed after the first answer. Claude says: Deploy to production",
+    });
+  });
+});
+
+describe("beepy agent hook: every doubt is not an allow", () => {
+  const changing = (file: (name: string) => string) => (n: number) => {
+    writeFileSync(file("deploy.sh"), `echo ${String(n)} changed\n`);
+  };
+
+  it.each<[string, Setup, "deny" | "ask", RegExp]>([
+    ["Deny", { answer: () => "deny" }, "deny", /^Denied in Beepy\. Do not run/],
+    ["an answer of another kind", { answer: () => "maybe" }, "deny", /^Denied in Beepy/],
+    ["canceled", { answer: () => ({ status: "cancelled" }) }, "deny", /was canceled/],
+    ["expired", { answer: () => ({ status: "expired" }) }, "ask", /Nobody answered/],
+    ["a status of tomorrow", { answer: () => ({ status: "paused" }) }, "deny", /does not fit/],
+    [
+      "an answered ask that shows another command",
+      {
+        answer: () => ({
+          status: "answered",
+          details: { ...NOT_SENT, runs: "ls", tied: true },
+          answer: { answers: { confirm: { options: ["approve"] } } },
+        }),
+      },
+      "deny",
+      /does not fit/,
+    ],
+    [
+      "an answer by Beepy itself",
+      {
+        answer: () => ({
+          status: "answered",
+          answer: { source: "test", answers: { confirm: { options: ["approve"] } } },
+        }),
+      },
+      "ask",
+      /test key/,
+    ],
+    [
+      "a key that no longer works",
+      { keyAnswer: () => problem(401, "invalid_api_key", "The key is not valid.") },
+      "ask",
+      /^No answer from Beepy: The key is not valid/,
+    ],
+    [
+      "a plan without asks",
+      { created: () => problem(403, "plan_required", "Asks need a paid plan.") },
+      "ask",
+      /paid plan/,
+    ],
+    [
+      "an older API",
+      { created: (ask) => without(ask, "details") },
+      "ask",
+      /cannot show the command yet/,
+    ],
+    [
+      "an API that shows another command",
+      { created: (ask) => ({ ...ask, details: { ...(ask.details as Fields), runs: "ls" } }) },
+      "ask",
+      /does not show the command as it was sent/,
+    ],
+    [
+      "a key that ends during the wait",
+      { answer: () => problem(401, "invalid_api_key", "The key is not valid.") },
+      "ask",
+      /not valid/,
+    ],
+  ])("%s", async (_name, o, decision, reason) => {
+    const result = await setup(o).decide();
+    expect(result.decision).toBe(decision);
+    expect(result.reason).toMatch(reason);
+    expect(result.reason).not.toContain("Dana");
+  });
+
+  it("not signed in", async () => {
+    const { sent, decide } = setup({ env: { BEEPY_API_KEY: "" } });
+    expect(await decide()).toMatchObject({
+      decision: "ask",
+      reason: "No answer from Beepy: Not signed in.",
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("asks nobody with a test key", async () => {
+    const { sent, decide } = setup({ key: LIVE_KEY.replace("live", "test") });
+    expect((await decide()).reason).toMatch(/test key/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a cut line: takes the ask back", async () => {
+    const { calls, decide } = setup({ answer: () => new TypeError("fetch failed") });
+    expect((await decide()).decision).toBe("ask");
+    expect(calls.at(-1)).toBe(`DELETE /v1/asks/${askId(1)}`);
+  });
+
+  it("a file that changes again, and one that is gone", async () => {
+    const twice = setup({
+      waiting: (n) => {
+        changing(twice.file)(n);
+      },
+    });
+    expect(await twice.decide()).toMatchObject({
+      decision: "deny",
+      reason: expect.stringMatching(/"deploy\.sh" has changed again/) as string,
+    });
+    expect(twice.sent).toHaveLength(2);
+    const gone = setup({
+      waiting: () => {
+        rmSync(gone.file("deploy.sh"));
+      },
+    });
+    expect(await gone.decide()).toMatchObject({
+      decision: "deny",
+      reason: expect.stringMatching(/is gone/) as string,
+    });
+  });
+
+  it.each<[string, string, "deny" | "ask", RegExp]>([
+    ["a secret that cannot be hidden", 'TOKEN="$(cat key | sh)" ./x', "ask", /secret/],
+    ["too long a command", `echo ${"x".repeat(4_000)}`, "ask", /4000/],
+    ["a character nobody can see", "echo a\u202eb", "deny", /\\u202e/],
+    ["an empty command", " ", "ask", /empty/],
+  ])("%s: nothing is sent", async (_name, text, decision, reason) => {
+    const { calls, decide } = setup();
+    const result = await decide(command(text));
+    expect(result.decision).toBe(decision);
+    expect(result.reason).toMatch(reason);
+    expect(calls).toEqual([]);
+  });
+
+  it("a signal: takes the ask back, also when a yes came with it", async () => {
+    const s = setup({
+      waiting: () => {
+        s.signal();
+      },
+    });
+    expect(await s.decide()).toMatchObject({ decision: "deny", reason: /Stopped/ });
+    expect(s.calls.at(-1)).toBe(`DELETE /v1/asks/${askId(1)}`);
+    expect(s.signals.size).toBe(0);
+  });
+
+  it("a signal before the ask: sends none", async () => {
+    const s = setup({
+      keyAnswer: () => {
+        s.signal();
+        return json(200, keyInfo({ channels: [{ id: CHANNEL, name: "Deploys" }] }));
+      },
+    });
+    expect((await s.decide()).decision).toBe("deny");
+    expect(s.sent).toHaveLength(0);
+  });
+});
+
+describe("beepy agent hook: what it does not ask about", () => {
+  it.each(["Write", "Edit", "Monitor", "mcp__db__drop", "bash", "Bash "])(
+    "leaves %s to the person at the computer",
+    async (tool) => {
+      const { calls, decide } = setup();
+      const { decision, reason } = await decide({ tool_name: tool });
+      expect(decision).toBe("ask");
+      expect(reason).toContain("shell commands only");
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each([{ elevated: true }, { run_in_background: "yes" }, { description: 1 }])(
+    "does not pass over a field it does not know: %j",
+    async (more) => {
+      const { calls, decide } = setup();
+      const { decision, reason } = await decide(command("ls", more));
+      expect(decision).toBe("ask");
+      expect(reason).toContain(`"${Object.keys(more)[0] ?? ""}"`);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each(["bypassPermissions", "plan", "tomorrow", undefined])(
+    "denies instead of asking at the computer in the mode %s",
+    async (permission_mode) => {
+      const { decide } = setup({ answer: () => ({ status: "expired" }) });
+      expect((await decide({ permission_mode })).decision).toBe("deny");
+      expect((await decide({ permission_mode, tool_name: "Write" })).decision).toBe("deny");
+    },
+  );
+});
+
+describe("beepy agent hook: a failure blocks the step (exit code 2)", () => {
+  it.each<[string, (request: Fields) => Fields | string]>([
+    ["nothing", () => ""],
+    ["no JSON", () => "{"],
+    ["a list", () => "[]"],
+    ["null", () => "null"],
+    ["no event", (r) => without(r, "hook_event_name")],
+    ["another event", (r) => ({ ...r, hook_event_name: "PermissionRequest" })],
+    ["no tool", (r) => without(r, "tool_name")],
+    ["no input", (r) => without(r, "tool_input")],
+    ["no command", (r) => ({ ...r, tool_input: {} })],
+    ["a command that is no text", (r) => ({ ...r, tool_input: { command: ["ls"] } })],
+    ["no folder", (r) => without(r, "cwd")],
+    ["a folder without its place", (r) => ({ ...r, cwd: "app" })],
+  ])("%s", async (_name, change) => {
+    const { request, hook, calls } = setup();
+    const { code, out, err } = await hook(change(request()));
+    expect({ code, out }).toEqual({ code: 2, out: "" });
+    expect(err).toContain("beepy agent hook");
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["--wat"],
+    ["--wait"],
+    ["--wait", "soon"],
+    ["--wait", "30s"],
+    ["now"],
+    ["--channel", ""],
+  ])("a typing error in the settings: %s %s", async (...args) => {
+    const { request, hook } = setup();
+    const { code, out, err } = await hook(request(), ...args);
+    expect({ code, out }).toEqual({ code: 2, out: "" });
+    expect(err).not.toBe("");
+  });
+
+  it("a terminal on stdin, and a request that is too large", async () => {
+    const terminal = setup({ over: { stdinIsTTY: true } });
+    expect(await terminal.hook()).toMatchObject({ code: 2, out: "" });
+    const io = recordingIo();
+    const { rt } = fakeRuntime({
+      stdinIsTTY: false,
+      readStdin: () => Promise.reject(new Error("too large")),
+    });
+    expect(await run(["agent", "hook"], io, rt)).toBe(2);
+  });
+
+  it("only for the hook itself", async () => {
+    expect(isHookCall(["agent", "hook"])).toBe(true);
+    expect(isHookCall(["--profile", "acme", "--debug", "agent", "hook", "--wat"])).toBe(true);
+    expect(isHookCall(["send", "agent", "hook"])).toBe(false);
+    expect(isHookCall(["agent", "setup", "hook"])).toBe(false);
+    expect(isHookCall(["ask", "--confirm", "x", "--", "beepy", "agent", "hook"])).toBe(false);
+    const { rt } = fakeRuntime();
+    expect(await run(["agent", "setup", "--wat"], recordingIo(), rt)).toBe(64);
+  });
+});

@@ -100,6 +100,32 @@ export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsI
   };
 }
 
+/** How much of what an agent says about its command stands on the card. */
+const MAX_SAID = 150;
+
+/** What an agent says about its command, as one line; undefined when there is nothing that may be shown. */
+export function saidLine(description: string | undefined): string | undefined {
+  const line = (description ?? "").replace(/\s+/g, " ").trim();
+  if (line === "" || unseenIn(line) !== null) return undefined;
+  const masked = maskCommand(line)?.text;
+  if (masked === undefined || length(masked) <= MAX_SAID) return masked;
+  return `${Array.from(masked)
+    .slice(0, MAX_SAID - 1)
+    .join("")}…`;
+}
+
+/** What the ask shows of a command that somebody else runs in `folder`, but only after this caller's yes. */
+export function shellDetails(
+  command: string,
+  folder: string,
+  about: string | undefined,
+): AskDetailsInput {
+  const details = askDetails({ runs: command, where: folder, about }, null);
+  // A place that does not read as it is would name another folder.
+  if (details?.where !== folder) throw new CliError("hook_folder_unclear");
+  return { ...details, tied: true };
+}
+
 /** Does the ask still show the command and the place that were sent, and has no newer ask taken its place? */
 export function stillShows(ask: Ask, sent: AskDetailsInput): boolean {
   const { details, changed } = ask as { details?: Ask["details"] | null; changed?: unknown };

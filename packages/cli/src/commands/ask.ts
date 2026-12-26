@@ -28,7 +28,12 @@ import {
   waitForAnswer,
   type WaitResult,
 } from "../core/ask-wait.js";
-import { changeSince, readCommandFiles, type CommandFiles } from "../core/command-files.js";
+import {
+  changeSince,
+  readCommandFiles,
+  type CommandFiles,
+  type FileChange,
+} from "../core/command-files.js";
 import { splitAskWords, type Words } from "../core/command-words.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
@@ -70,7 +75,7 @@ import {
 
 const t = messages.ask;
 /** The API's own default; the generated request type wants it written out. */
-const DEFAULT_KIND = "other";
+export const DEFAULT_KIND = "other";
 
 interface AskOptions {
   readonly confirm?: boolean;
@@ -114,7 +119,7 @@ function waitFor(wait: AskOptions["wait"], confirm: boolean): number | null {
  * result: the result line of `--confirm`, or the answer alone of `--option` / `--allow-text`, so
  * `choice=$(beepy ask … --wait)` works; every other line goes to stderr.
  */
-interface Lines {
+export interface Lines {
   readonly style: Style;
   write(text: string): void;
 }
@@ -394,7 +399,7 @@ function detailsNotShown(scope: Scope, { ask }: DetailsError): CliError {
 }
 
 /** What the asks of one call share: a command that has changed asks a second time. */
-interface Asking {
+export interface Asking {
   readonly rt: Runtime;
   readonly out: Output;
   readonly scope: Scope;
@@ -403,7 +408,7 @@ interface Asking {
   readonly confirm: boolean;
   /** Where the lines for people go. */
   readonly lines: Lines;
-  /** beepy starts a command itself after the yes: stdout belongs to that command. */
+  /** beepy starts a command itself after the yes, or answers for one: stdout is not for the result line. */
   readonly starts: boolean;
   /** `--idempotency-key` was given. */
   readonly ownKey: boolean;
@@ -483,21 +488,25 @@ const MIN_ASK_S = 60;
  */
 const LATE_MS = 60_000;
 
+/** The request of an ask that shows a command. */
+export type CommandAsk = AskCreate & { readonly details: AskDetailsInput };
+
 /**
- * Asks, and starts the command after an Approve: once, the words that the ask showed, and only while the program and the
- * files they name are as they were before the ask. When one has changed, one new ask takes the place of the first, for
- * the rest of the wait.
+ * Asks about a command. Exit code 0 only after an Approve, while the files that the command names are as they were
+ * before the ask. When one has changed, one new ask takes the place of the first, for the rest of the wait.
  */
-async function askAndStart(
+export async function askWhileSame(
   a: Asking,
-  words: Words,
-  firstFiles: CommandFiles,
-  first: AskCreate & { readonly details: AskDetailsInput },
+  first: CommandAsk,
   waitS: number,
-  readData: () => Promise<string | undefined>,
-): Promise<number> {
+  o: {
+    /** What has changed since the last call, or since the files were read before the first ask. */
+    readonly changed: () => Promise<FileChange | null>;
+    /** `--data` anew, for the second ask. */
+    readonly readData?: () => Promise<string | undefined>;
+  },
+): Promise<{ readonly exit: ExitCode; readonly ask: Ask }> {
   const { rt, out, scope } = a;
-  let files = firstFiles;
   let request = first;
   let leftS = waitS;
   let deadline: number | null = null;
@@ -505,14 +514,11 @@ async function askAndStart(
     const created = await sendAsk(a, request, idempotencyKey(undefined));
     deadline ??= rt.now() + waitS * 1000;
     const { exit, ask } = await awaitAnswer(a, created, leftS, request.details);
-    if (exit !== ExitCode.Ok) {
-      printEnd(out, ask, { started: false, exitCode: exit });
-      return exit;
-    }
+    if (exit !== ExitCode.Ok) return { exit, ask };
     scope.after = { lines: [], json: { ask_id: ask.id, ask } };
     if (rt.now() > deadline + LATE_MS) throw new CliError("command_too_late");
-    const { now, change } = await changeSince(rt, words, files);
-    if (change === null) return startCommand(rt, out, words, now.program, ask);
+    const change = await o.changed();
+    if (change === null) return { exit, ask };
 
     const { name, isGone } = change;
     if (isGone) throw new CliError("command_file_gone", name);
@@ -521,8 +527,7 @@ async function askAndStart(
     if (leftS < MIN_ASK_S) throw new CliError("command_no_time", name);
     const s = out.err;
     if (!out.json) out.hint(`${s.paint("warning", s.sym("warn"))} ${t.askingAgain(clean(name))}`);
-    files = now;
-    const data = await readData();
+    const data = await o.readData?.();
     request = {
       ...first,
       expires_in: Math.min(first.expires_in, leftS),
@@ -534,6 +539,29 @@ async function askAndStart(
       ...(data === undefined ? {} : { body: data }),
     };
   }
+}
+
+/** Asks, and starts the command after an Approve: once, the words that the ask showed. */
+async function askAndStart(
+  a: Asking,
+  words: Words,
+  firstFiles: CommandFiles,
+  first: CommandAsk,
+  waitS: number,
+  readData: () => Promise<string | undefined>,
+): Promise<number> {
+  let files = firstFiles;
+  const { exit, ask } = await askWhileSame(a, first, waitS, {
+    changed: async () => {
+      const { now, change } = await changeSince(a.rt, words, files);
+      files = now;
+      return change;
+    },
+    readData,
+  });
+  if (exit === ExitCode.Ok) return startCommand(a.rt, a.out, words, files.program, ask);
+  printEnd(a.out, ask, { started: false, exitCode: exit });
+  return exit;
 }
 
 /** The line of the second ask that says why it comes, with the sender's own line behind it when both fit. */
@@ -561,6 +589,33 @@ function commandWords(
   if (waitS === null) throw new CliError("command_no_wait");
   if (expiresIn > waitS) throw new CliError("command_outlives_wait");
   return [program, ...args];
+}
+
+/** Signs in and finds the channel: what an ask needs before it can be sent. */
+export async function askSender(
+  rt: Runtime,
+  out: Output,
+  scope: Scope,
+  channel: string | undefined,
+): Promise<Pick<Asking, "api" | "create" | "whereOf"> & { channelId: string | undefined }> {
+  const { api, place, local } = await signedIn(rt, scope, {
+    not_found: messages.errors.hints.ask_not_found,
+    insufficient_scope: messages.errors.hints.insufficient_scope,
+    plan_required: messages.errors.hints.plan_required,
+  });
+  const onRetry = retryNotice(out);
+  const wanted = channelWanted(rt, channel, local);
+  const info: KeyInfo | null =
+    out.json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey(), onRetry);
+  const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, onRetry));
+  return {
+    api,
+    channelId: choice.channelId,
+    create: (body, idempotency) =>
+      toChannel(wanted, () => withRetries(rt, () => api.createAsk(body, idempotency), onRetry)),
+    whereOf: (sent) =>
+      whereText(sent.channel_id, choice, placeWith(place, info?.workspace?.name), out.out),
+  };
 }
 
 /** Asks one question; with `--wait` waits for its answer, and with a command after `--` starts it after an Approve. */
@@ -641,33 +696,20 @@ async function ask(
     return ExitCode.AskOpen;
   }
 
-  const { api, place, local } = await signedIn(rt, scope, {
-    not_found: messages.errors.hints.ask_not_found,
-    insufficient_scope: messages.errors.hints.insufficient_scope,
-    plan_required: messages.errors.hints.plan_required,
-  });
-  const onRetry = retryNotice(out);
-  const wanted = channelWanted(rt, o.channel, local);
-  const info: KeyInfo | null =
-    out.json && wantedById(wanted) ? null : await withRetries(rt, () => api.getKey(), onRetry);
-  const choice = await chooseChannel(info, wanted, () => allChannels(rt, api, onRetry));
-  const request = askBody(message, question, choice.channelId, o, extra, test);
+  const { channelId, ...sender } = await askSender(rt, out, scope, o.channel);
+  const request = askBody(message, question, channelId, o, extra, test);
   const lines = linesFor(out, waitS === null);
   const asking: Asking = {
     rt,
     out,
     scope,
-    api,
+    ...sender,
     question,
     confirm,
     lines,
     starts: words !== null,
     ownKey: o.idempotencyKey !== undefined,
     keepOpen: o.expiresIn !== undefined && waitS !== null && expiresIn > waitS,
-    create: (body, idempotency) =>
-      toChannel(wanted, () => withRetries(rt, () => api.createAsk(body, idempotency), onRetry)),
-    whereOf: (sent) =>
-      whereText(sent.channel_id, choice, placeWith(place, info?.workspace?.name), out.out),
   };
   if (words !== null && files !== null && details !== undefined && waitS !== null) {
     // `--data @file` may show the very file that has changed; what came on stdin can be read only once.

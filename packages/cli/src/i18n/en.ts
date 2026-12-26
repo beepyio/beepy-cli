@@ -60,6 +60,8 @@ Problems:  https://github.com/beepyio/beepy-cli/issues
       "Install the Beepy skill where your coding agent reads it; --mcp adds beepy mcp too",
     agentStatus: "Show what beepy agent setup installed and whether it is up to date",
     completion: "Print a shell completion script for bash, zsh or fish",
+    agentHook:
+      "Hook for Claude Code: ask on the phone before it runs a command, and let only that command run",
     agentRemove:
       "Take out what beepy agent setup installed (the skill and the MCP entry); nothing else is touched",
   },
@@ -274,6 +276,65 @@ A tool that cannot open a browser uses an API key with beepy ask instead.
       "Add --mcp to connect the agent over MCP too (beepy mcp asks for a consent in your browser once).",
     mcpNext:
       "Restart the agent so it reads the MCP settings; the first Beepy call opens a consent in your browser.",
+    hook: {
+      options: {
+        wait: "How long to wait for the answer, from 1m",
+      },
+      title: "Let Claude Code run this command?",
+      outsideSandbox: "Runs outside the sandbox.",
+      inBackground: "Runs in the background.",
+      claudeSays: (text: string) => `Claude says: ${text}`,
+      /* The reasons go to Claude, or into Claude Code's own prompt. */
+      approved: "Approved in Beepy.",
+      denied:
+        "Denied in Beepy. Do not run this command, or another one that does the same, unless the user asks for it.",
+      cancelled:
+        "The ask in Beepy was canceled, so this command may not run. Ask the user before you go on.",
+      stopped: "Stopped before there was an answer in Beepy.",
+      failed:
+        "The answer in Beepy does not fit this command, so it may not run. Ask the user before you go on.",
+      noAnswer: "Nobody answered in Beepy in time.",
+      testKey: "beepy uses a test key, with which nobody is asked.",
+      notAsked: (why: string) => `No answer from Beepy: ${why}`,
+      notAllowed: (why: string) => `Not allowed by beepy: ${why}`,
+      otherTool: (tool: string) =>
+        `beepy agent hook asks on the phone about shell commands only, not about ${tool}.`,
+      unknownField: (field: string) =>
+        `This request holds "${field}", which this version of beepy cannot show on the phone.`,
+      noPrompt: (why: string) =>
+        `${why} Claude Code may not ask at the computer in this permission mode, so the step is blocked.`,
+      help: `
+Add it to .claude/settings.json (one project) or ~/.claude/settings.json (all):
+
+  {
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "beepy agent hook",
+              "if": "Bash(git push *)",
+              "timeout": 600,
+              "onFailure": "block"
+            }
+          ]
+        }
+      ]
+    }
+  }
+
+"if" picks the commands that matter, one rule for each entry; without it every
+command asks. Only an Approve lets the command run, and only that one. A Deny
+stops it. When nobody answers, or beepy cannot ask, Claude Code asks you at the
+computer. Keep "timeout" (seconds) at least 2 minutes above --wait, and keep
+"onFailure": without it a step goes on when beepy is missing or too slow.
+
+Not covered: other tools (edits, MCP tools) are never asked about on the phone;
+if "matcher" names them, Claude Code asks at the computer.
+`,
+    },
     noKeyWritten:
       "No key is written: the skill reads BEEPY_API_KEY, and beepy mcp signs in with a browser consent.",
     examples: `
@@ -842,6 +903,8 @@ command runs anyway (--strict makes a successful command exit 1 then).
       "Let the command read the secret itself, from a variable or a file.",
     command_file_unreadable: (name: string) =>
       `Could not read "${name}", which the command names, so nothing was started.`,
+    command_files_too_slow:
+      "Reading the files the command names took too long: nothing was started.",
     command_file_gone: (name: string) =>
       `"${name}" is gone since the ask was sent, so nothing was started.`,
     command_changed_again: (name: string) =>
@@ -904,6 +967,15 @@ command runs anyway (--strict makes a successful command exit 1 then).
     usage_invalid: (detail: string) => detail,
     mcp_url_invalid: "BEEPY_MCP_URL is not a usable address.",
     mcp_url_insecure: "BEEPY_MCP_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
+    hook_input_missing:
+      "beepy agent hook is for Claude Code to start: see beepy agent hook --help.",
+    hook_request_unreadable:
+      "beepy agent hook could not read this request, so the step is blocked.",
+    hook_wait_too_short: "beepy agent hook takes a --wait of 1m or more.",
+    hook_stopped: "Stopped before the ask was sent.",
+    hook_folder_unclear: "The name of the folder cannot be shown as it is.",
+    hook_event_unknown: (event: string) =>
+      `beepy agent hook works under PreToolUse only, not under "${event}". Check the hooks in your Claude Code settings.`,
     agent_not_found: (scope: string) =>
       `No coding agent found ${scope === "user" ? "in your home folder" : "in this folder"}. Name one: --agent claude-code, cursor, codex or all.`,
     agent_path_linked: (path: string) =>
