@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { randomUUID } from "node:crypto";
-import { constants } from "node:os";
 import { Option, type Command } from "commander";
 import type { KeyInfo, Priority, Run, RunEnd, RunStart } from "@beepyio/sdk";
 import { withRetries, type Api } from "../core/api.js";
+import { codeOf, PASSED_ON, runChild } from "../core/child.js";
 import { ApiError, CliError, NetworkError } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import { checkChannel, checkUrl, chooseChannel, wantedById } from "../core/post-input.js";
@@ -42,8 +42,6 @@ const t = { ...messages.run, dryRunEnd: messages.dryRun.thenRunEnd };
 const HEAD_START_MS = 2_000;
 /** An empty update this often keeps a long run from going stale (the API marks it stale after an hour without one). */
 const HEARTBEAT_MS = 5 * 60_000;
-/** Signals passed on to the command. */
-const PASSED_ON: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
 /**
  * A command ended by one of these was stopped on purpose, or its reader went away (SIGPIPE): the run ends `cancelled`.
  * Others (SIGKILL, SIGSEGV …) are a crash: the run fails.
@@ -158,15 +156,14 @@ function outcomeOf(exit: ChildExit | null, spawnError: unknown): Outcome {
     };
   }
   if (exit.signal !== null) {
-    const number = (constants.signals as Partial<Record<string, number>>)[exit.signal] ?? 0;
     return {
       result: STOP_SIGNALS.has(exit.signal) ? "cancelled" : "failed",
-      code: 128 + number,
+      code: codeOf(exit),
       signal: exit.signal,
       notStarted: null,
     };
   }
-  const code = exit.code ?? ExitCode.Failure;
+  const code = codeOf(exit);
   return { result: code === 0 ? "succeeded" : "failed", code, signal: null, notStarted: null };
 }
 
@@ -374,32 +371,17 @@ async function runCommand(
 
   const tail = tailCount === null ? null : createTail(tailCount, () => apiKey);
   const begun = rt.now();
-  let exit: ChildExit | null = null;
-  let spawnError: unknown = null;
-  let off: () => void = () => undefined;
-  try {
-    const child = rt.spawn(
-      argv,
+  const end = await runChild(rt, argv, {
+    onOutput:
       tail === null
         ? undefined
         : (chunk) => {
             tail.push(chunk);
           },
-    );
-    off = rt.onSignals(PASSED_ON, (signal) => {
-      // With a terminal, Ctrl-C has already reached the command; a second SIGINT makes some tools quit at once.
-      if (signal === "SIGINT" && rt.hasTerminal) return;
-      child.kill(signal);
-    });
-    exit = await child.exited;
-  } catch (error) {
-    spawnError = error;
-  } finally {
-    off();
-    stopHeartbeat.abort();
-  }
+  });
+  stopHeartbeat.abort();
   const seconds = (rt.now() - begun) / 1000;
-  const outcome = outcomeOf(exit, spawnError);
+  const outcome = outcomeOf(end.exit, end.error);
 
   const started = await starting;
   const ended = await endRun(rt, started, endBody(outcome, duration(seconds), tail));

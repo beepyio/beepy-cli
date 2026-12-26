@@ -88,9 +88,14 @@ export interface Runtime {
   readonly hasTerminal: boolean;
   /**
    * Starts a command the user wrapped, with stdin, stdout and stderr inherited. With `onOutput`, stdout and stderr go
-   * through a pipe instead: every byte is passed on unchanged and also handed to `onOutput`.
+   * through a pipe instead: every byte is passed on unchanged and also handed to `onOutput`. `program` is what the first
+   * word stands for, when the caller has looked it up: that is started, and nothing is looked up again.
    */
-  spawn(argv: readonly [string, ...string[]], onOutput?: (chunk: Uint8Array) => void): Child;
+  spawn(
+    argv: readonly [string, ...string[]],
+    onOutput?: (chunk: Uint8Array) => void,
+    program?: Program,
+  ): Child;
   /** Runs `handler` on every one of these signals until the returned function removes it. */
   onSignals(
     signals: readonly NodeJS.Signals[],
@@ -241,8 +246,8 @@ export interface WindowsLookup {
   readonly isFile: (path: string) => boolean;
 }
 
-/** What cmd.exe would run for a command: one of its built-in commands, or a file. */
-export type WindowsProgram =
+/** What a command starts: a file, or one of the commands built into cmd.exe. */
+export type Program =
   | { readonly kind: "builtin"; readonly name: string }
   | { readonly kind: "file"; readonly path: string };
 
@@ -255,7 +260,7 @@ export type WindowsProgram =
  * without (`npm`) only with a `PATHEXT` ending, so `npm` finds `npm.cmd` and never the `npm` shell script beside it.
  * Null when nothing is found: cmd.exe ends with exit code 1 then, so `beepy run` checks first to report "not found" (127).
  */
-export function findWindowsProgram(file: string, lookup: WindowsLookup): WindowsProgram | null {
+export function findWindowsProgram(file: string, lookup: WindowsLookup): Program | null {
   if (CMD_BUILTINS.has(file.toLowerCase())) return { kind: "builtin", name: file.toLowerCase() };
   const pathext = (lookup.pathext ?? DEFAULT_PATHEXT)
     .split(";")
@@ -295,7 +300,7 @@ export interface WindowsSpawn {
  */
 export function windowsSpawn(
   argv: readonly [string, ...string[]],
-  program: WindowsProgram,
+  program: Program,
   systemDir: string,
 ): WindowsSpawn {
   const args = argv.slice(1);
@@ -316,7 +321,7 @@ export function windowsSpawn(
   };
 }
 
-function isFileOrUnknown(path: string): boolean {
+export function isFileOrUnknown(path: string): boolean {
   try {
     return !statSync(path).isDirectory();
   } catch (error) {
@@ -345,14 +350,17 @@ function notFoundError(file: string): Error {
 function spawnWindows(
   argv: readonly [string, ...string[]],
   options: SpawnOptions,
+  found?: Program,
 ): ChildProcess | Child {
   const [file] = argv;
-  const program = findWindowsProgram(file, {
-    cwd: process.cwd(),
-    path: process.env.PATH,
-    pathext: process.env.PATHEXT,
-    isFile: isFileOrUnknown,
-  });
+  const program =
+    found ??
+    findWindowsProgram(file, {
+      cwd: process.cwd(),
+      path: process.env.PATH,
+      pathext: process.env.PATHEXT,
+      isFile: isFileOrUnknown,
+    });
   if (program === null) return notStarted(notFoundError(file));
   try {
     const plan = windowsSpawn(argv, program, windowsSystemDir(process.env));
@@ -365,13 +373,19 @@ function spawnWindows(
 function spawnChild(
   argv: readonly [string, ...string[]],
   onOutput?: (chunk: Uint8Array) => void,
+  program?: Program,
 ): Child {
   const [file, ...args] = argv;
   const options: SpawnOptions = {
     stdio: onOutput === undefined ? "inherit" : ["inherit", "pipe", "pipe"],
   };
   const started =
-    process.platform === "win32" ? spawnWindows(argv, options) : spawn(file, args, options);
+    process.platform === "win32"
+      ? spawnWindows(argv, options, program)
+      : program?.kind === "file"
+        ? // The program still sees its own name as it was typed.
+          spawn(program.path, args, { ...options, argv0: file })
+        : spawn(file, args, options);
   if ("exited" in started) return started;
   const child = started;
   if (onOutput !== undefined) {
