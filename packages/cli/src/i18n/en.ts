@@ -490,7 +490,7 @@ Examples:
     },
     args: {
       title: "The question",
-      text: "Text under the question; after -- the command that an Approve starts",
+      text: "Text under the question; with --confirm, after -- the command an Approve starts",
     },
     options: {
       confirm: "Approve / Deny; waits (default 10m) and exits 0 only on Approve, 5 on Deny",
@@ -534,11 +534,12 @@ The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-
 cancels it too (exit code 130). With an --expires-in longer than the wait it
 stays open, but starts nothing.
 
-With -- and a command the ask shows that command, and only an Approve starts it:
-once, these words, without a shell. When the program or a file it names changes
-while the ask waits, nothing starts and beepy asks once more. Then the exit code is
-the command's own; 1 to 5, 64 and 130 can also be beepy's, before it starts. --json
-says which, with "started" in one line on stderr.
+With --confirm, -- and a command, the ask shows that command and only an Approve
+starts it: once, these words, without a shell. When the program or a file it names
+changes while the ask waits, nothing starts and beepy asks once more. Then the
+exit code is the command's own; 1 to 5, 64 and 130 can also be beepy's, before it
+starts. --json says which, with "started" in one line on stderr. Without
+--confirm, a word after -- is the text of the ask.
 
 --runs only shows a command; it does not start it. A secret that cannot be hidden
 without hiding a part of the command is not sent (exit code 64).
@@ -822,7 +823,6 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `${flag} seems to hold a secret that cannot be hidden safely, so nothing was sent.`,
     secret_not_plain_hint:
       "Name a variable instead, in single quotes: --runs './x --token \"$TOKEN\"'",
-    command_needs_confirm: "A command after -- needs --confirm: only an Approve starts it.",
     command_empty: "There is no command after --, so nothing was sent.",
     command_with_runs:
       "Give the command once: after -- (beepy starts it), or in --runs (it does not).",

@@ -556,7 +556,6 @@ function commandWords(
   if (command === null) return null;
   const [program, ...args] = command;
   if (program === undefined) throw new CliError("command_empty");
-  if (o.confirm !== true) throw new CliError("command_needs_confirm");
   if (o.runs !== undefined) throw new CliError("command_with_runs");
   if (o.idempotencyKey !== undefined) throw new CliError("command_own_key");
   if (waitS === null) throw new CliError("command_no_wait");
@@ -582,7 +581,6 @@ async function ask(
   const waitS = waitFor(o.wait, confirm);
   // The question is always an argument: a missing one is a usage error, never a wait on stdin.
   if (args.title === undefined) throw new CliError("ask_title_missing");
-  if (args.command !== null && !confirm) throw new CliError("command_needs_confirm");
   const question = buildQuestion(
     { confirm, options: o.option ?? [], allowText: o.allowText === true },
     { approve: t.approve, deny: t.deny },
@@ -756,7 +754,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
         _opts: AskOptions,
         cmd: Command,
       ) => {
-        const words = splitAskWords(cmd.args, ctx.args);
+        const words = splitAskWords(cmd.args, ctx.args, cmd.opts<AskOptions>().confirm === true);
         if (words.isTooMany)
           cmd.error("error: too many arguments", { code: "commander.excessArguments" });
         await runAction(ctx, cmd, (out, scope) =>

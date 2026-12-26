@@ -67,7 +67,7 @@ export function shownWords(words: Words): { readonly text: string; readonly hidd
 export interface AskWords {
   readonly title: string | undefined;
   readonly text: string | undefined;
-  /** The words after `--`, when a question stands in front of it; null without. */
+  /** With `--confirm`, the words after `--` behind a question; else null. */
   readonly command: readonly string[] | null;
   /** More words than the question and its text. */
   readonly isTooMany: boolean;
@@ -76,12 +76,16 @@ export interface AskWords {
 /**
  * Tells the question from the command. `operands` is what the parser left without the `--`, `args` all that was typed:
  * the `--` that counts is the first whose words the operands end with (`--ref --` is the value of an option). Without a
- * question in front of it, `--` only says that the question may start with a dash.
+ * question in front of it, or without `--confirm`, `--` only says that the question or its text may start with a dash.
  */
-export function splitAskWords(operands: readonly string[], args: readonly string[]): AskWords {
+export function splitAskWords(
+  operands: readonly string[],
+  args: readonly string[],
+  confirm: boolean,
+): AskWords {
   let command: readonly string[] | null = null;
   let own = operands;
-  for (let at = args.indexOf("--"); at !== -1; at = args.indexOf("--", at + 1)) {
+  for (let at = confirm ? args.indexOf("--") : -1; at !== -1; at = args.indexOf("--", at + 1)) {
     const after = args.slice(at + 1);
     const rest = operands.length - after.length;
     if (rest < 0 || !after.every((word, i) => word === operands[rest + i])) continue;

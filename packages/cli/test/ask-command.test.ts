@@ -514,8 +514,6 @@ describe("a file that changes while the ask waits", () => {
 
 describe("wrong use exits 64 before any call", () => {
   const wrong: [string[], string][] = [
-    [["Q", "--allow-text", ...DEPLOY], "needs --confirm"],
-    [["Q", ...DEPLOY], "needs --confirm"],
     [[...CONFIRM, "--"], "There is no command after --"],
     [[...CONFIRM, "--", ""], 'There is no program ""'],
     [[...CONFIRM, "--", "./none.sh"], 'There is no program "./none.sh"'],

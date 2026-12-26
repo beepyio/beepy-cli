@@ -234,7 +234,7 @@ beepy ask --confirm "Deploy to production?" --where "api-prod · /srv/api" -- ./
 
 The words after `--` are the command. The ask shows them, and only an Approve starts them: once, exactly these words, without a shell.
 
-- **The command goes behind the question.** Without a question in front of it, `--` only lets a question start with a dash. In PowerShell write `'--'` in quotes when beepy was installed with npm, as PowerShell removes a plain `--`.
+- **The command goes behind the question, and needs `--confirm`.** Without a question in front of it, or without `--confirm`, `--` starts nothing: it only lets the question or its text start with a dash. In PowerShell write `'--'` in quotes when beepy was installed with npm, as PowerShell removes a plain `--`.
 - **No shell.** `$HOME`, `*`, `|`, `&&` and `>` after `--` reach the program as they are; what your own shell replaces before that is what the ask shows. For a shell command use `-- sh -c '…'`. On Windows, `.cmd` and `.bat` files and commands such as `del` need `cmd.exe`; the CLI makes every word safe for it.
 - **How the words are shown.** A plain word stands as it is, and one with a space or a sign a shell acts on in `'…'`. What one could not tell apart by eye is written out in `$'…'`: a line break as `\n`, a tab as `\t`, spaces at an end or side by side as `\x20`, and characters that are invisible, change the direction of the text or are written from right to left as `\u202e`. Two different commands never look the same, but for hidden secrets and for letters that look like others (a Cyrillic `а` and a Latin `a`).
 - **Files.** The CLI reads the program and every file named in the command before it asks, and again right before it starts (SHA-256 of the content, and where a link leads).

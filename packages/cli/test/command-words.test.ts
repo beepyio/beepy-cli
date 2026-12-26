@@ -101,7 +101,7 @@ describe("a command as the person sees it", () => {
 });
 
 describe("the question, its text and the command", () => {
-  const split = (operands: string[], args: string[]) => splitAskWords(operands, args);
+  const split = (operands: string[], args: string[]) => splitAskWords(operands, args, true);
 
   it("takes what follows -- for the command only behind a question", () => {
     expect(split(["Q", "./x", "a"], ["Q", "--confirm", "--", "./x", "a"])).toMatchObject({
@@ -122,6 +122,15 @@ describe("the question, its text and the command", () => {
       command: ["./x"],
     });
     expect(split(["Q", "./x", "a"], ["Q", "./x", "a"]).isTooMany).toBe(true);
+  });
+
+  it("takes no command without --confirm", () => {
+    expect(splitAskWords(["Q", "./x"], ["Q", "--", "./x"], false)).toEqual({
+      title: "Q",
+      text: "./x",
+      command: null,
+      isTooMany: false,
+    });
   });
 
   it("keeps a -- of the command, and passes over one that is the value of an option", () => {
