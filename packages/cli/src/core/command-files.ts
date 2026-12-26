@@ -164,6 +164,8 @@ function filledIn(rt: Runtime, word: string): string {
     );
 }
 
+/** Every file is looked for in every folder that a shell line moves to; no real one moves this often. */
+const MAX_FOLDERS = 40;
 /** How long the files of a shell line may take to read. */
 const SHELL_FILES_MS = 30_000;
 
@@ -193,6 +195,7 @@ export async function readShellFiles(
     folders.add(resolve(rt.cwd, text));
     folder = resolve(folder, text);
     folders.add(folder);
+    if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");
   }
   const paths = new Set<string>();
   for (const { text, startsProgram } of words) {

@@ -14,6 +14,7 @@ Beepy sends posts and asks to you and your team in the Beepy mobile app. It is n
 - [Wrapping a command with run](#wrapping-a-command-with-run)
 - [MCP server for AI agents: beepy mcp](#mcp-server-for-ai-agents-beepy-mcp)
 - [Coding agents: beepy agent setup](#coding-agents-beepy-agent-setup)
+- [Approving what Claude Code runs: beepy agent hook](#approving-what-claude-code-runs-beepy-agent-hook)
 - [Shell completion](#shell-completion)
 - [Quiet and debug](#quiet-and-debug)
 - [Proxy](#proxy)
@@ -404,6 +405,67 @@ beepy agent remove                    # take it out again (--dry-run shows what 
 - **No key.** Nothing secret is written: the skill tells the agent to read `BEEPY_API_KEY`, and `beepy mcp` signs in with a consent in your browser. Restart the agent after `--mcp` so it reads its MCP settings.
 - **Status.** `beepy agent status` shows each part as up to date, older (written by an older beepy-cli; run `beepy agent setup` again), changed by hand, not set up, or not written by beepy. `--json` on both commands prints one object (`changes` or `parts`, each with `agent`, `part`, `path` and `action` or `state`).
 - **Remove.** `beepy agent remove` (same `--agent`, `--scope` and `--dry-run`) takes out only what setup wrote: the marked skill file or Cursor rule, the `beepy:start` … `beepy:end` block, and the `beepy` MCP entry when it is the one setup writes. A file left empty is deleted; everything else stays byte for byte. A file or entry beepy did not write is left alone; a block without its end exits 1. `--json` prints `changes` with `action` (`remove`, `absent`, `not_managed`, `unreadable`, `unsupported`, `symlink`) and `file_deleted`.
+
+## Approving what Claude Code runs: `beepy agent hook`
+
+`beepy agent hook` is a [hook](https://code.claude.com/docs/en/hooks) for Claude Code. Before Claude Code runs a shell command that matters, Beepy shows you the command on your phone. An Approve lets exactly that command run; nothing else does.
+
+Add it to `.claude/settings.json` in a project, or to `~/.claude/settings.json` for all of them:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "beepy agent hook",
+            "if": "Bash(git push *)",
+            "timeout": 600,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- **`if` picks the commands that matter**, one rule for each entry under the inner `hooks`: for a second rule, copy the entry. Without `if`, every shell command asks. Claude Code calls this filter a best effort; for a command that must never run, add a `deny` rule to its permissions too.
+- **Keep `onFailure`.** Without it, Claude Code goes on with a step when beepy is not installed, too old to know the hook, or stopped at the `timeout`. It needs Claude Code 2.1.295 or later.
+- **Keep `timeout` (in seconds) at least 2 minutes above `--wait`.** `--wait` is how long beepy waits for the answer: 5 minutes unless you set it, and at least 1. For more time change both, such as `beepy agent hook --wait=30m` with `"timeout": 1920`.
+- `--channel` and `--profile` work as everywhere, and so do `BEEPY_API_KEY` and `BEEPY_CHANNEL`. Sign in first (`beepy login`): the hook has no terminal to ask you on.
+- For PowerShell, add an entry with the matcher `PowerShell`, and `PowerShell(…)` in `if`.
+
+The ask shows the command letter for letter, the folder, and what Claude says about the command, marked "Claude says:". It also says when the command is to run outside Claude Code's sandbox, or in the background. Secrets are hidden [as with `--runs`](#showing-what-a-yes-starts).
+
+| What happens                                                                                                                           | Claude Code                   |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Approve                                                                                                                                | runs the command              |
+| Deny, or the ask is canceled in Beepy                                                                                                  | does not run it               |
+| A file that the command names changes while the ask waits                                                                              | beepy asks once more          |
+| It changes a second time, is gone, or less than a minute is left                                                                       | does not run it               |
+| You stop Claude Code while the ask waits                                                                                               | does not run it               |
+| The command holds a character that nobody can see                                                                                      | does not run it               |
+| Nobody answers in time                                                                                                                 | asks you at the computer      |
+| beepy cannot ask: not signed in, no connection, a plan without asks, a secret that cannot be hidden, a command over 4,000 characters … | asks you at the computer      |
+| Another tool than Bash or PowerShell, or a request beepy does not know in full                                                         | asks you at the computer      |
+| beepy cannot read the request, or an option of the hook is wrong                                                                       | does not run it (exit code 2) |
+
+- **Asks you at the computer** is Claude Code's own prompt, with the reason in it. It comes even when one of your `allow` rules matches the command. Where nobody can answer that prompt (`claude -p`), Claude Code does not run the command. In the modes `bypassPermissions` and `plan` the hook says no instead, as Claude Code may not prompt there.
+- **Your permission rules still hold.** An Approve does not lift a `deny` or `ask` rule, and in plan mode Claude Code does not take it.
+- When Claude Code is stopped, the ask is canceled in Beepy. When beepy itself is killed, the ask stays open until its time is over, but a later answer starts nothing.
+
+**What this does not cover:**
+
+- **Other tools.** File edits, MCP tools and all the rest never go to your phone. Without a matcher for them the hook does not see them at all; with one (`"matcher": "*"`), Claude Code asks you at the computer each time.
+- Commands of the Monitor tool. A `Bash` matcher sees them too, but Claude Code asks you again at the computer after your Approve.
+- Shell commands that a skill runs while it loads.
+- Changes to the settings themselves: whoever can change the settings file can take the hook out.
+- What a script or program does on its own, as [with `-- <command>`](#starting-the-command-after-a-yes). beepy compares the files that the command names, also behind `cd`, `~` and variables it knows, and the programs it finds on the `PATH`; not what is behind a pattern (`*.sh`) or inside `$(…)`, and not in the instant between the last check and the start.
+- A second hook that rewrites commands. beepy hands the approved command back, but Claude Code does not say whose version runs then.
 
 ## Shell completion
 

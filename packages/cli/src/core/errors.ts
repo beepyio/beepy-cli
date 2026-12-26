@@ -98,6 +98,7 @@ export type CliErrorCode =
   | "hook_wait_too_short"
   | "hook_stopped"
   | "hook_folder_unclear"
+  | "hook_command_too_long"
   | "agent_not_found"
   | "agent_path_linked"
   | "config_dir_unsafe"

@@ -340,6 +340,8 @@ describe("beepy agent hook: every doubt is not an allow", () => {
   it.each<[string, string, "deny" | "ask", RegExp]>([
     ["a secret that cannot be hidden", 'TOKEN="$(cat key | sh)" ./x', "ask", /secret/],
     ["too long a command", `echo ${"x".repeat(4_000)}`, "ask", /4000/],
+    ["one that is long only with its secret", `x --token ${"a".repeat(20_000)}`, "ask", /too long/],
+    ["a command that moves on and on", "cd a;".repeat(100), "ask", /too long/],
     ["a character nobody can see", "echo a\u202eb", "deny", /\\u202e/],
     ["an empty command", " ", "ask", /empty/],
   ])("%s: nothing is sent", async (_name, text, decision, reason) => {

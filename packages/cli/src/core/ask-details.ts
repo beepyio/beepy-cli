@@ -114,12 +114,17 @@ export function saidLine(description: string | undefined): string | undefined {
     .join("")}…`;
 }
 
+/** The longest command that is looked into, with the secrets that the card hides. */
+const MAX_COMMAND = 16_000;
+
 /** What the ask shows of a command that somebody else runs in `folder`, but only after this caller's yes. */
 export function shellDetails(
   command: string,
   folder: string,
   about: string | undefined,
 ): AskDetailsInput {
+  // Hidden secrets make a command shorter on the card than it is.
+  if (command.length > MAX_COMMAND) throw new CliError("hook_command_too_long");
   const details = askDetails({ runs: command, where: folder, about }, null);
   // A place that does not read as it is would name another folder.
   if (details?.where !== folder) throw new CliError("hook_folder_unclear");

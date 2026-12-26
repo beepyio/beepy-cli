@@ -345,6 +345,8 @@ Examples:
   beepy agent setup --dry-run           show the changes first
   beepy agent status                    what is installed, and if it is up to date
   beepy agent remove                    take it out again (--dry-run shows what goes)
+
+To approve Claude Code's commands on your phone: beepy agent hook --help
 `,
   },
   logout: {
@@ -973,6 +975,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
       "beepy agent hook could not read this request, so the step is blocked.",
     hook_wait_too_short: "beepy agent hook takes a --wait of 1m or more.",
     hook_stopped: "Stopped before the ask was sent.",
+    hook_command_too_long: "The command is too long to show on the phone.",
     hook_folder_unclear: "The name of the folder cannot be shown as it is.",
     hook_event_unknown: (event: string) =>
       `beepy agent hook works under PreToolUse only, not under "${event}". Check the hooks in your Claude Code settings.`,
