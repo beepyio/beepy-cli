@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { describe, expect, it } from "vitest";
-import { maskCommand, maskSecrets } from "../src/core/secret-mask.js";
+import { maskCommand, maskSecrets, maskWords } from "../src/core/secret-mask.js";
 
 // Secret-shaped test values are put together at run time, so secret scanners never see one in the source.
 const fake = (prefix: string, body: string, times: number) => `${prefix}${body.repeat(times)}`;
@@ -126,8 +126,22 @@ describe("secret shapes in --tail output", () => {
     expect(mask(plain)).toBe(plain);
   });
 
+  it("hides what follows an option that is named like a secret", () => {
+    const value = fake("", "hunter", 2);
+    expect(mask(`+ ./x --password ${value} --v`)).toBe("+ ./x --password … --v");
+    expect(mask(`+ ./x -token "${value} $x" y`)).toBe('+ ./x -token "…" y');
+    expect(mask(`+ ./x --api-key '${value}`)).toBe("+ ./x --api-key …");
+    expect(mask("usage: x --token <token> --max-tokens 100 --password --v")).toBe(
+      "usage: x --token <token> --max-tokens 100 --password --v",
+    );
+  });
+
   it("takes linear time on long lines", () => {
     const long = [
+      "--token ".repeat(32_768),
+      "--token a ".repeat(26_214),
+      `--token "${"a".repeat(262_000)}`,
+      "-".repeat(262_144),
       "curl ".repeat(52_428),
       "mysql 'mysql' ".repeat(18_724),
       `'${"curl ".repeat(400)}' `.repeat(130),
@@ -177,6 +191,12 @@ describe("secrets in a command that somebody approves", () => {
     [`git push https://${token}@example.test/r`, "git push https://ghp_…@example.test/r", 1],
     [`helm up --set password=${value},tag=v2`, "helm up --set password=…,tag=v2", 1],
     [`x {"token":"${value}","a":1}`, 'x {"token":"…","a":1}', 1],
+    [`./x --password ${value} --v`, "./x --password … --v", 1],
+    [`./x --db-password '${value}' -token\t${value}`, "./x --db-password '…' -token\t…", 2],
+    [`./x --api-key \\\n  ${value} y`, "./x --api-key \\\n  … y", 1],
+    [`sh -c "./x --token ${value}" "a"`, 'sh -c "./x --token …" "a"', 1],
+    [`./x --token ${value}; ls`, "./x --token …; ls", 1],
+    [`cast send --private-key 0x${value}`, "cast send --private-key …", 1],
   ];
   it.each(hidden)("hides plain values and counts them: %#", (command, text, count) => {
     expect(maskCommand(command)).toEqual({ text, hidden: count });
@@ -200,6 +220,18 @@ describe("secrets in a command that somebody approves", () => {
     "git clone https://x:$(id>/tmp/p)@example.test/r.git",
     "echo a … b",
     'password="" ./x',
+    './x --token "$GITHUB_TOKEN" --v',
+    "./x --token $GITHUB_TOKEN",
+    './x --password "" y',
+    "mysql --password -h db",
+    "gh auth login --with-token < token.txt",
+    "./x --token | cat",
+    "./x --max-tokens 100 --token-file t.txt --password-stdin y",
+    "./x --no-password prod --show-token prod",
+    "ansible-playbook --private-key ~/.ssh/deploy site.yml",
+    "ansible-playbook --private-key /home/ann/.ssh/deploy site.yml",
+    "docker build --secret id=npmrc,src=.npmrc .",
+    "./x --token ./evil.sh",
   ];
   it.each(shown)("shows what is no secret, or runs: %s", (command) => {
     expect(maskCommand(command)).toEqual({ text: command, hidden: 0 });
@@ -236,9 +268,110 @@ describe("secrets in a command that somebody approves", () => {
     `password=${value},tail ./x`,
     `echo … TOKEN=${value}`,
     `password="${value}…" ./x`,
+    './x --token "$(cat token.txt)"',
+    "./x --token $(cat token.txt)",
+    "./x --token `id`",
+    `./x --password "${value} two"`,
+    `./x --password '${value}'tail`,
+    `./x --password "${value}`,
+    `./x --password ${value}\\ two`,
+    "./x --token /tmp/evil",
+    "./x --token https://evil.test/x",
     `echo "${pem("BEGIN", "RSA")}\n${"MIIE".repeat(9)}\n${pem("END", "RSA")}" > k`,
   ];
   it.each(refused.map((command) => [command]))("cannot be hidden safely: %#", (command) => {
     expect(maskCommand(command)).toBeNull();
+  });
+});
+
+describe("secrets in a list of words that somebody approves", () => {
+  const value = fake("", "hunter", 2);
+  const words = (list: readonly string[]) => maskWords(list)?.map((word) => word.text) ?? null;
+
+  const hidden: [string[], string[]][] = [
+    [
+      ["./x", "--password", value, "--v"],
+      ["./x", "--password", "…", "--v"],
+    ],
+    [
+      ["./x", `--password=${value}`],
+      ["./x", "--password=…"],
+    ],
+    [
+      ["env", `DB_PASSWORD=${value}`, "./x"],
+      ["env", "DB_PASSWORD=…", "./x"],
+    ],
+    [
+      ["sudo", "mysql", `-p${value}`, "prod"],
+      ["sudo", "mysql", "-p…", "prod"],
+    ],
+    [
+      ["curl", "-su", `ann lee:${value}`, "x"],
+      ["curl", "-su", "ann lee:…", "x"],
+    ],
+    [
+      ["curl", `-uann:${value}`, `--user=bob:${value}`],
+      ["curl", "-uann:…", "--user=bob:…"],
+    ],
+    [
+      ["curl", "-H", `Authorization: Bearer ${value.repeat(2)}`],
+      ["curl", "-H", "Authorization: Bearer …"],
+    ],
+    [
+      ["x", "Bearer", value.repeat(2)],
+      ["x", "Bearer", "…"],
+    ],
+    [
+      ["sh", "-c", `./a\n./x --token ${value}`],
+      ["sh", "-c", "./a\n./x --token …"],
+    ],
+    [
+      ["helm", "--set", `password=${value},tag=v2`],
+      ["helm", "--set", "password=…,tag=v2"],
+    ],
+    [
+      ["sh", "-c", `echo\n${fake("ghp_", "aB3", 12)}`],
+      ["sh", "-c", "echo\nghp_…"],
+    ],
+  ];
+  it.each(hidden)("hides plain values: %#", (list, shown) => {
+    expect(words(list)).toEqual(shown);
+    const count = shown.join("").split("…").length - 1;
+    expect(maskWords(list)?.reduce((sum, word) => sum + word.hidden, 0)).toBe(count);
+  });
+
+  const visible: string[][] = [
+    ["./deploy.sh", "--env", "production"],
+    ["./x", "--token", "$TOKEN"],
+    ["./x", "--password", "", "y"],
+    ["mysql", "--password", "-h", "db"],
+    ["mysql", "-p", "prod"],
+    ["curl", "-u", "ann", "x"],
+    ["ssh", "-p2222", "host"],
+    ["ansible-playbook", "--private-key", "/home/ann/.ssh/deploy"],
+    ["x", "--token-file=/run/secrets/token"],
+    ["echo", "a … b"],
+  ];
+  it.each(visible.map((list) => [list]))("shows what is no secret: %j", (list) => {
+    expect(words(list)).toEqual(list);
+  });
+
+  // The value ends where the word does, so what a shell would cut off is a part of the secret.
+  const refused: string[][] = [
+    ["./x", `--password=${value};tail`],
+    ["./x", `--password=${value}'tail`],
+    ["./x", `--password=${value} two`],
+    ["./x", "--password", `${value}!`],
+    ["./x", "--password", `${value}\ntwo`],
+    ["mysql", `-p${value}!`],
+    ["curl", "-u", `ann:${value}!`],
+    ["curl", `-uann:${value}!`],
+    ["env", `TOKEN=${value}…`],
+    ["env", "TOKEN=./evil.sh", "x"],
+    ["x", "--token", "/tmp/evil"],
+    ["x", pem("BEGIN", "RSA")],
+  ];
+  it.each(refused.map((list) => [list]))("cannot be hidden safely: %#", (list) => {
+    expect(maskWords(list)).toBeNull();
   });
 });

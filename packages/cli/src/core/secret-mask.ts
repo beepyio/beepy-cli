@@ -57,6 +57,9 @@ function beepyKey(key: string): string {
   return `${prefix}…${last4}`;
 }
 
+/** What stands in place of a whole value. */
+const hiddenValue = (value: string): string => (isApiKeyShape(value) ? beepyKey(value) : "…");
+
 /** Private key blocks; a block cut off at the top (its BEGIN line not in the text) is hidden from the start. */
 function maskPem(text: string): string {
   const end = PEM_END.exec(text);
@@ -104,7 +107,7 @@ function maskNamed(text: string, hides: Decide): string {
       )
         return whole;
       const quote = bare !== undefined ? "" : doubleQuoted === undefined ? "'" : '"';
-      return `${name}${quote}${isApiKeyShape(value) ? beepyKey(value) : "…"}${quote}`;
+      return `${name}${quote}${hiddenValue(value)}${quote}`;
     },
   );
 }
@@ -137,6 +140,46 @@ const OPTIONS: readonly {
     afterColon: true,
   },
 ];
+
+/** An option that takes a secret as the next word: `--password x`, `-token x`. One that switches something takes none. */
+const SECRET_OPTION = String.raw`--?(?!-|(?:no|show|skip|print|list|enable|disable|require|allow|without)-)[\w.-]{0,48}?(?:password|passwd|passphrase|secret|token|(?:api|auth|access|private|secret)[_-]?key|credentials?)`;
+/** Groups: the option with what separates it, the value in double or single quotes, bare, or in a quote that never ends. */
+const SPACED = new RegExp(
+  String.raw`(?<![\w./-])(${SECRET_OPTION}(?:[ \t]|\\\r?\n){1,64})(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'|;&<>()#-][^\s"'|;&<>()]*)|(["'][^\n]*))`,
+  "gi",
+);
+const IS_SECRET_OPTION = new RegExp(`^${SECRET_OPTION}$`, "i");
+/** The option's value is a file (`--private-key ~/.ssh/deploy`), or names one (`--secret id=npmrc,src=.npmrc`). */
+const VISIBLE_PLACE = /^(?:~|\.{1,2})\/|^[A-Za-z]:[\\/]/;
+const isNoSecret = (option: string, value: string): boolean =>
+  VISIBLE_PLACE.test(value) ||
+  (value.startsWith("/") && /(?:private[_-]?key|credentials?)$/i.test(option)) ||
+  (/-secret$/i.test(option) && /^(?:id|type|src|source|env|target)=/.test(value));
+
+/** `--password x`: what follows an option that is named like a secret. */
+function maskSpaced(text: string, hides: Decide): string {
+  return text.replace(
+    SPACED,
+    (
+      whole: string,
+      lead: string,
+      doubleQuoted: string | undefined,
+      singleQuoted: string | undefined,
+      bare: string | undefined,
+      open: string | undefined,
+      at: number,
+    ) => {
+      const value = doubleQuoted ?? singleQuoted ?? bare ?? open ?? "";
+      const option = lead.replace(/[\s\\]+$/, "");
+      if (value === "" || value === "…" || isNoSecret(option, value)) return whole;
+      const end = at + whole.length;
+      const named = { name: `${option}=`, after: text.slice(end, end + 64) };
+      if (!hides({ value, named })) return whole;
+      const quote = doubleQuoted !== undefined ? '"' : singleQuoted !== undefined ? "'" : "";
+      return `${lead}${quote}${hiddenValue(value)}${quote}`;
+    },
+  );
+}
 
 /** The word without the quotes around all of it, and that quote. */
 function unquoted(word: string): { readonly inner: string; readonly quote: string } {
@@ -179,7 +222,7 @@ function maskOptions(text: string, hides: Decide, reach: number): string {
 }
 
 function maskShapes(text: string, hides: Decide, reach: number): string {
-  let out = maskOptions(maskNamed(text, hides), hides, reach);
+  let out = maskOptions(maskSpaced(maskNamed(text, hides), hides), hides, reach);
   for (const shape of TOKENS)
     out = out.replace(shape, (whole: string, prefix: string, at: number, all: string) =>
       hides({ value: whole.slice(prefix.length), before: all.slice(Math.max(0, at - 3), at) })
@@ -191,7 +234,7 @@ function maskShapes(text: string, hides: Decide, reach: number): string {
 
 /**
  * The text with secrets hidden: the key in use (whatever its shape), Beepy keys, private key blocks, values named like
- * secrets (`DB_PASSWORD=…`, `"token": "…"`), the password of `mysql -p…` and `curl -u name:…`, and well-known token
+ * secrets (`DB_PASSWORD=…`, `"token": "…"`, `--token …`), the password of `mysql -p…` and `curl -u name:…`, and well-known token
  * shapes. For output, which nobody approves: a value is hidden whole, whatever it holds.
  */
 export function maskSecrets(text: string, apiKey: string | null): string {
@@ -264,4 +307,57 @@ export function maskCommand(command: string): MaskedCommand | null {
     if (error instanceof NotPlain) return null;
     throw error;
   }
+}
+
+/** `NAME=value`, `--name=value` as one word, where the name says it holds a secret. */
+const NAMED_WORD =
+  /^([\w.-]{0,96}?(?:password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|credentials?)[\w.-]{0,48}=)([\s\S]+)$/i;
+/** `password=x,tag=v2`: a list of its own, whose other parts are no secret. */
+const LISTS_MORE = /,[\w.-]+=/;
+
+/** `-uname:password` or `--user=name:password` as one word. */
+const CURL_USER_WORD = /^((?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user=)[^:]*:)([\s\S]+)$/;
+
+/** A word cut into what is shown and the secret behind it; null when no secret is known to stand there. */
+type Cut = { readonly lead: string; readonly value: string } | null;
+
+/** Finds the secret that a word is, or ends with, from the words in front of it. */
+function secretIn(word: string, before: readonly string[]): Cut {
+  const previous = before.at(-1) ?? "";
+  if (IS_SECRET_OPTION.test(previous) && !word.startsWith("-") && !isNoSecret(previous, word))
+    return { lead: "", value: word };
+  if (/^(?:bearer|basic)$/i.test(previous) && /^[\w.~+/=-]{8,}$/.test(word))
+    return { lead: "", value: word };
+  const calls = (program: RegExp) =>
+    before.some((name) => program.test(name.replace(/^.*[\\/]/s, "")));
+  if (calls(/^(?:mysql[a-z]*|mariadb(?:-[a-z]+)?)(?:\.exe)?$/i) && /^-p[\s\S]/.test(word))
+    return { lead: "-p", value: word.slice(2) };
+  if (calls(/^curl(?:\.exe)?$/i)) {
+    const isNext = /^(?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user)$/.test(previous);
+    const user = (isNext ? /^([^:]*:)([\s\S]+)$/ : CURL_USER_WORD).exec(word);
+    if (user !== null) return { lead: user[1] ?? "", value: user[2] ?? "" };
+  }
+  const named = NAMED_WORD.exec(word);
+  if (named === null || POINTER.test(named[1] ?? "") || LISTS_MORE.test(named[2] ?? ""))
+    return null;
+  return { lead: named[1] ?? "", value: named[2] ?? "" };
+}
+/**
+ * As {@link maskCommand}, for a command given as its words. Where a word ends is known here, so a secret with a quote, a
+ * space or a `;` in it is seen whole, and refused.
+ */
+export function maskWords(words: readonly string[]): readonly MaskedCommand[] | null {
+  const masked: MaskedCommand[] = [];
+  for (const [i, word] of words.entries()) {
+    const cut = secretIn(word, words.slice(0, i));
+    if (cut === null || cut.value === "" || VARIABLE.test(cut.value)) {
+      const shown = maskCommand(word);
+      if (shown === null) return null;
+      masked.push(shown);
+      continue;
+    }
+    if (!PLAIN.test(cut.value) || PLACE.test(cut.value) || cut.lead.includes("…")) return null;
+    masked.push({ text: `${cut.lead}${hiddenValue(cut.value)}`, hidden: 1 });
+  }
+  return masked;
 }
