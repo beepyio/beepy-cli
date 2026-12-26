@@ -3,7 +3,8 @@
 import { isApiKeyShape, keyHint } from "./key-mask.js";
 
 /*
- * Masking of well-known secret shapes in command output that goes into a post (`beepy run --tail`). A best effort: it
+ * Masking of well-known secret shapes, in command output that goes into a post (`beepy run --tail`) and in a command that
+ * somebody approves (`beepy ask --runs`). A best effort: it
  * hides what has a recognisable shape, never everything. Every hidden part becomes "…"; a fixed prefix that names the
  * kind of secret (`ghp_`, `AKIA`) stays, and a Beepy key keeps its prefix and last 4 characters, as everywhere else.
  * Every pattern is bounded or starts at a fixed text, so a long line costs linear time.
@@ -70,7 +71,19 @@ function maskPem(text: string): string {
   );
 }
 
-function maskNamed(text: string): string {
+/** A secret that was found: its value, and what the decision to hide it may depend on. */
+interface Found {
+  readonly value: string;
+  /** For a `name=value`: the name with its separator, and the text after the value and its quote. */
+  readonly named?: { readonly name: string; readonly after: string };
+  /** The three characters in front of a token shape. */
+  readonly before?: string;
+}
+
+/** Whether to hide what was found. */
+type Decide = (found: Found) => boolean;
+
+function maskNamed(text: string, hides: Decide): string {
   return text.replace(
     NAMED,
     (
@@ -79,24 +92,176 @@ function maskNamed(text: string): string {
       doubleQuoted: string | undefined,
       singleQuoted: string | undefined,
       bare: string | undefined,
+      at: number,
     ) => {
-      if (bare !== undefined) return `${name}${isApiKeyShape(bare) ? beepyKey(bare) : "…"}`;
-      const quoted = doubleQuoted ?? singleQuoted ?? "";
-      if (quoted === "" || quoted.includes("…")) return whole;
-      const quote = doubleQuoted === undefined ? "'" : '"';
-      return `${name}${quote}${isApiKeyShape(quoted) ? beepyKey(quoted) : "…"}${quote}`;
+      const value = doubleQuoted ?? singleQuoted ?? bare ?? "";
+      if (bare === undefined && (value === "" || value.includes("…"))) return whole;
+      if (
+        !hides({
+          value,
+          named: { name, after: text.slice(at + whole.length, at + whole.length + 64) },
+        })
+      )
+        return whole;
+      const quote = bare !== undefined ? "" : doubleQuoted === undefined ? "'" : '"';
+      return `${name}${quote}${isApiKeyShape(value) ? beepyKey(value) : "…"}${quote}`;
     },
   );
 }
 
+/** What may stand between a program and its option: quoted parts, escaped characters, and all that ends no command. */
+const BETWEEN = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\n|;&"'\\])*?(?<=\s)`;
+/** One word of a command, its quoted parts included. */
+const WORD = /(?:"[^"\n]*"|'[^'\n]*'|[^\s"'|;&])+/y;
+/** How far behind a program its options are looked for. */
+const REACH = 4_000;
+const REACH_IN_OUTPUT = 1_000;
+
+/** Programs that take a password in an option that does not say so. */
+const OPTIONS: readonly {
+  readonly program: RegExp;
+  readonly option: RegExp;
+  /** The password is what follows the first colon (`name:password`). */
+  readonly afterColon: boolean;
+}[] = [
+  {
+    program: /(?<![\w.-])(?:mysql[a-z]{0,10}|mariadb(?:-[a-z]{1,10})?)(?:\.exe)?(?=\s)/g,
+    option: new RegExp(`^${BETWEEN}-p(?=[^\\s;|&)])`),
+    afterColon: false,
+  },
+  {
+    program: /(?<![\w.-])curl(?:\.exe)?(?=\s)/g,
+    option: new RegExp(
+      `^${BETWEEN}(?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user)(?:[ \\t]+|=)?(?=[^\\s;|&)])`,
+    ),
+    afterColon: true,
+  },
+];
+
+/** The word without the quotes around all of it, and that quote. */
+function unquoted(word: string): { readonly inner: string; readonly quote: string } {
+  const quote = word.charAt(0);
+  const isWhole = /^(["'])(?:(?!\1).)*\1$/.test(word);
+  return isWhole ? { inner: word.slice(1, -1), quote } : { inner: word, quote: "" };
+}
+
+function maskOptions(text: string, hides: Decide, reach: number): string {
+  let out = text;
+  for (const { program, option, afterColon } of OPTIONS) {
+    let done = "";
+    let at = 0;
+    for (const match of out.matchAll(program)) {
+      let from = match.index + match[0].length;
+      while (from >= at) {
+        const found = option.exec(out.slice(from, from + reach));
+        if (found === null) break;
+        const start = from + found[0].length;
+        WORD.lastIndex = start;
+        const word = WORD.exec(out)?.[0];
+        if (word === undefined) {
+          // A quote that never ends: where the value does is not known.
+          hides({ value: out.slice(start, start + 1) });
+          break;
+        }
+        const { inner, quote } = unquoted(word);
+        const cut = afterColon ? inner.indexOf(":") + 1 : 0;
+        const value = inner.slice(cut);
+        if ((cut > 0 || !afterColon) && value !== "" && hides({ value })) {
+          done += `${out.slice(at, start)}${quote}${inner.slice(0, cut)}…${quote}`;
+          at = start + word.length;
+        }
+        from = start + word.length;
+      }
+    }
+    out = done + out.slice(at);
+  }
+  return out;
+}
+
+function maskShapes(text: string, hides: Decide, reach: number): string {
+  let out = maskOptions(maskNamed(text, hides), hides, reach);
+  for (const shape of TOKENS)
+    out = out.replace(shape, (whole: string, prefix: string, at: number, all: string) =>
+      hides({ value: whole.slice(prefix.length), before: all.slice(Math.max(0, at - 3), at) })
+        ? `${prefix}…`
+        : whole,
+    );
+  return out.replace(BEEPY_KEY, (key) => (hides({ value: key }) ? beepyKey(key) : key));
+}
+
 /**
  * The text with secrets hidden: the key in use (whatever its shape), Beepy keys, private key blocks, values named like
- * secrets (`DB_PASSWORD=…`, `"token": "…"`) and well-known token shapes.
+ * secrets (`DB_PASSWORD=…`, `"token": "…"`), the password of `mysql -p…` and `curl -u name:…`, and well-known token
+ * shapes. For output, which nobody approves: a value is hidden whole, whatever it holds.
  */
 export function maskSecrets(text: string, apiKey: string | null): string {
   // The key in use first and whole, so no shape below can hide only a part of it.
-  let out = apiKey === null || apiKey === "" ? text : text.split(apiKey).join(beepyKey(apiKey));
-  out = maskNamed(maskPem(out));
-  for (const shape of TOKENS) out = out.replace(shape, (_whole, prefix: string) => `${prefix}…`);
-  return out.replace(BEEPY_KEY, beepyKey);
+  const out = apiKey === null || apiKey === "" ? text : text.split(apiKey).join(beepyKey(apiKey));
+  return maskShapes(maskPem(out), () => true, REACH_IN_OUTPUT);
+}
+
+/** Nothing in it is acted on by a shell, and one can see it. */
+const PLAIN = /^(?=.*[\p{L}\p{N}])[\p{L}\p{N}_.,:/@%+=~-]+$/u;
+/** Only the name of a variable, which is no secret: `$TOKEN`, `${TOKEN}`, `%TOKEN%`, `$env:TOKEN`. */
+const VARIABLE = /^(["']?)(?:\$(?:env:)?[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%[A-Za-z_]\w*%)\1$/;
+/** A name that says its value is no secret but where one is, or what gives it: that value may run, so it stays. */
+const POINTER =
+  /(?:file|path|dir|helper|command|cmd|program|url|uri|host|server|name)["']?\s*[:=]\s*$/i;
+/** A file or an address: it may be what runs. */
+const PLACE = /^(?:[./~]|[A-Za-z]:[\\/])|:\/\//;
+/** What stands in front of a part of a path, which may be what runs; not that of an address (`https://token@host`). */
+const IN_A_PATH = /(?<!:\/)\/$|\\$/;
+/** The value goes on behind what was found of it. Another `name=` after a comma is no part of it. */
+const GOES_ON = /^["']?[\p{L}\p{N}_]|^,(?![\w.-]+[=:])[\p{L}\p{N}_]/u;
+/** `NAME= word`: for a shell an empty value, and `word` is the program it starts. */
+const EMPTY_VALUE = /[^\s:=]=[ \t]+$/;
+
+/** A secret stands in the command that cannot be hidden without hiding what a shell acts on. */
+class NotPlain extends Error {}
+
+/** Hides only a value that is plain; throws {@link NotPlain} when it is neither that nor surely no secret. */
+const hidesPlain: Decide = ({ value, named, before }) => {
+  if (VARIABLE.test(value)) return false;
+  // What an earlier shape has hidden already is no longer there to judge.
+  const isPlain = PLAIN.test(value.replaceAll("…", "x"));
+  if (!isPlain || IN_A_PATH.test(before ?? "")) throw new NotPlain();
+  if (named === undefined) return true;
+  if (POINTER.test(named.name)) return false;
+  if (
+    GOES_ON.test(named.after) ||
+    value.startsWith("=") ||
+    PLACE.test(value) ||
+    EMPTY_VALUE.test(named.name)
+  )
+    throw new NotPlain();
+  return true;
+};
+
+/** A command as it is shown to the person who approves it. */
+export interface MaskedCommand {
+  readonly text: string;
+  /** How many secrets are hidden in it, each as `…`. */
+  readonly hidden: number;
+}
+
+/**
+ * The command with its secrets hidden, for the person who approves it. That person must see all that a shell acts on, so
+ * only plain values are hidden: letters, digits and a few signs. Null when it holds a secret, or what looks like one,
+ * that is not plain: then it can be neither hidden nor sent.
+ */
+export function maskCommand(command: string): MaskedCommand | null {
+  if (PEM_BEGIN.test(command) || PEM_END.test(command)) return null;
+  const hide = (text: string) => maskShapes(text, hidesPlain, REACH);
+  try {
+    if (command.includes("…")) {
+      // Its own `…` would read as a hidden secret beside a real one, and could be a part of one.
+      const other = command.replaceAll("…", "x");
+      return hide(other) === other ? { text: command, hidden: 0 } : null;
+    }
+    const text = hide(command);
+    return { text, hidden: text.split("…").length - 1 };
+  } catch (error) {
+    if (error instanceof NotPlain) return null;
+    throw error;
+  }
 }
