@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1](https://github.com/beepyio/beepy-cli/compare/v0.2.0...v0.2.1) (2026-12-28)
+
+
+### Bug fixes
+
+* **cli:** cancel the ask when Ctrl-C stops the wait ([4d5c051](https://github.com/beepyio/beepy-cli/commit/4d5c0516f192fa1886e7ee0ed88ac86921a3984b))
+* **cli:** end the ask when the command stops waiting ([4d5c051](https://github.com/beepyio/beepy-cli/commit/4d5c0516f192fa1886e7ee0ed88ac86921a3984b))
+* **cli:** never take an answer from before the run for a yes ([#11](https://github.com/beepyio/beepy-cli/issues/11)) ([4d5c051](https://github.com/beepyio/beepy-cli/commit/4d5c0516f192fa1886e7ee0ed88ac86921a3984b))
+
 ## [0.2.0](https://github.com/beepyio/beepy-cli/compare/v0.1.3...v0.2.0) (2026-12-23)
 
 
