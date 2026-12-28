@@ -14,6 +14,10 @@ export const QUESTION_KEY = "answer";
 /** `--wait` without a value. */
 export const DEFAULT_WAIT_S = 600;
 const MAX_WAIT_S = 604_800;
+/** The shortest `expires_in` the API takes. */
+const MIN_EXPIRES_IN_S = 60;
+/** The API's own default for `expires_in`. */
+const DEFAULT_EXPIRES_IN_S = 3_600;
 const KEY = /^[a-z0-9_-]{1,32}$/;
 const MAX_LABEL = 40;
 const MAX_TEXT_ANSWER = 280;
@@ -89,6 +93,15 @@ export function waitSeconds(value: true | string): number {
     throw new CliError("wait_invalid", value);
   }
   return seconds;
+}
+
+/**
+ * How long the ask stays open without `--expires-in`: as long as the command waits (`waitS`; null for no wait), so nobody
+ * approves something that no longer runs. A longer wait than the API's default does not keep it open longer than that.
+ */
+export function defaultExpiresIn(waitS: number | null): number {
+  if (waitS === null) return DEFAULT_EXPIRES_IN_S;
+  return Math.min(DEFAULT_EXPIRES_IN_S, Math.max(MIN_EXPIRES_IN_S, waitS));
 }
 
 /** `--kind`: a short word such as deploy, delete, spend, access. */

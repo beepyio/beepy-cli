@@ -3,11 +3,19 @@
 import { Option, type Command } from "commander";
 import type { Ask, AskCreate, AskQuestion, KeyInfo, Priority, Tone } from "@beepyio/sdk";
 import { withRetries } from "../core/api.js";
-import { buildQuestion, checkKind, checkRef, testOutcome, waitSeconds } from "../core/ask-input.js";
+import {
+  buildQuestion,
+  checkKind,
+  checkRef,
+  defaultExpiresIn,
+  testOutcome,
+  waitSeconds,
+} from "../core/ask-input.js";
 import {
   answerText,
   askExitCode,
   chosenOptions,
+  takeBack,
   waitForAnswer,
   type WaitResult,
 } from "../core/ask-wait.js";
@@ -50,9 +58,8 @@ import {
 } from "./post-shared.js";
 
 const t = messages.ask;
-/** The API's own defaults; the generated request type wants them written out. */
+/** The API's own default; the generated request type wants it written out. */
 const DEFAULT_KIND = "other";
-const DEFAULT_EXPIRES_IN_S = 3_600;
 
 interface AskOptions {
   readonly confirm?: boolean;
@@ -116,7 +123,7 @@ function askBody(
   question: AskQuestion,
   channelId: string | undefined,
   o: AskOptions,
-  extra: { url?: string; expiresIn?: number; kind?: string; ref?: string },
+  extra: { url?: string; expiresIn: number; kind?: string; ref?: string },
   test: AskCreate["test_outcome"],
 ): AskCreate {
   return {
@@ -128,7 +135,7 @@ function askBody(
     ...(o.tone === undefined ? {} : { tone: o.tone }),
     ...(o.tag === undefined ? {} : { tags: [...o.tag] }),
     ...(extra.url === undefined ? {} : { url: extra.url }),
-    expires_in: extra.expiresIn ?? DEFAULT_EXPIRES_IN_S,
+    expires_in: extra.expiresIn,
     kind: extra.kind ?? DEFAULT_KIND,
     ...(extra.ref === undefined ? {} : { ref: extra.ref }),
     ...(test === undefined ? {} : { test_outcome: test }),
@@ -164,8 +171,8 @@ function header(
 
 /** "by Dana Whitfield", "by Sam Lee (stand-in)", "by Beepy (TEST)", or null when the API does not name the person. */
 function answeredBy(ask: Ask): string | null {
-  const answer = ask.answer;
-  if (answer === null) return null;
+  const answer = ask.answer as Ask["answer"] | undefined;
+  if (answer === null || answer === undefined) return null;
   if (answer.source === "test") return t.byTest;
   const person = answer.answered_by as typeof answer.answered_by | undefined;
   if (person === null || person === undefined) return null;
@@ -186,20 +193,60 @@ function chosenLabels(ask: Ask, question: AskQuestion): string[] {
 /** A field of the ask for a line; "?" when the server left it out, so the line that says what happened still comes. */
 const shown = (value: unknown): string => (typeof value === "string" ? clean(value) : "?");
 
+/** A time of the ask as the person reads it; null when it is missing or no date. */
+const timeText = (rt: Runtime, iso: unknown): string | null =>
+  typeof iso === "string"
+    ? timeOfDay(iso, rt.now(), { locale: messages.format.locale, timeZone: rt.env.TZ })
+    : null;
+
+/** "Approved by Dana Whitfield at 14:33": an answer that does not count for this run, without what it says. */
+function unusedAnswer(rt: Runtime, ask: Ask, question: AskQuestion, confirm: boolean): string {
+  const by = answeredBy(ask);
+  const exit = confirm ? askExitCode({ ask, end: "answered" }, question, true) : null;
+  const what =
+    exit === ExitCode.Ok
+      ? t.approved(by)
+      : exit === ExitCode.AskDenied
+        ? t.denied(by)
+        : t.answered(by);
+  const time = timeText(rt, (ask.answer as Ask["answer"] | undefined)?.answered_at);
+  return time === null ? what : t.at(what, time);
+}
+
+/** Until when the ask is open. */
+const untilText = (rt: Runtime, ask: Ask): string =>
+  timeText(rt, ask.expires_at) ?? shown(ask.expires_at);
+
+/** What Ctrl-C left behind: the ask canceled, ended before that, or open (as asked, or because the cancel failed). */
+function stoppedText(
+  rt: Runtime,
+  ask: Ask,
+  o: { confirm: boolean; question: AskQuestion; keepOpen: boolean },
+): string {
+  switch (ask.status) {
+    case "cancelled":
+      return t.stopped.cancelled;
+    case "answered":
+      return t.stopped.answered(unusedAnswer(rt, ask, o.question, o.confirm));
+    case "expired":
+      return t.stopped.expired(untilText(rt, ask));
+    default:
+      return o.keepOpen
+        ? t.stopped.keptOpen(untilText(rt, ask))
+        : t.stopped.maybeOpen(untilText(rt, ask));
+  }
+}
+
 /** The one line that says how the wait ended. */
 function resultLine(
   rt: Runtime,
   out: Output,
   s: Style,
   result: WaitResult,
-  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode },
+  o: { confirm: boolean; question: AskQuestion; waitS: number; exit: ExitCode; keepOpen: boolean },
 ): string {
   const { ask } = result;
-  const until = () =>
-    timeOfDay(ask.expires_at, rt.now(), {
-      locale: messages.format.locale,
-      timeZone: rt.env.TZ,
-    }) ?? shown(ask.expires_at);
+  const until = () => untilText(rt, ask);
   const lead = (role: Role, symbol: SymbolName, text: string) =>
     `${s.paint(role, s.sym(symbol))} ${text}`;
   const em = (text: string) => s.bold(text);
@@ -232,7 +279,7 @@ function resultLine(
     case "open":
       return lead("warning", "warn", t.noAnswer(duration(o.waitS), until()));
     case "interrupted":
-      return lead("warning", "warn", t.stopped(until()));
+      return lead("warning", "warn", stoppedText(rt, ask, o));
     default:
       return lead("warning", "warn", t.unknownStatus(shown(ask.status)));
   }
@@ -309,7 +356,8 @@ async function ask(
   );
   checkTags(o.tag ?? []);
   const url = o.url === undefined ? undefined : checkUrl(o.url);
-  const expiresIn = o.expiresIn === undefined ? undefined : expiresInSeconds(o.expiresIn);
+  const expiresIn =
+    o.expiresIn === undefined ? defaultExpiresIn(waitS) : expiresInSeconds(o.expiresIn);
   const kind = o.kind === undefined ? undefined : checkKind(o.kind);
   const ref = o.ref === undefined ? undefined : checkRef(o.ref);
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
@@ -319,7 +367,7 @@ async function ask(
   const message = composeMessage(args.title, args.text, body);
   const extra = {
     ...(url === undefined ? {} : { url }),
-    ...(expiresIn === undefined ? {} : { expiresIn }),
+    expiresIn,
     ...(kind === undefined ? {} : { kind }),
     ...(ref === undefined ? {} : { ref }),
   };
@@ -379,6 +427,14 @@ async function ask(
     );
     tagWarnings(out, created.ignored_tags);
   }
+  // `--confirm` with a key of the caller's: an ask that comes back answered may be an earlier run's, and that yes is not
+  // a yes to this one. On a later try it may also be this run's own, but only clocks could tell, and a clock can be
+  // wrong: so it never counts. A key made for this run alone has no earlier answer.
+  if (confirm && o.idempotencyKey !== undefined && created.status === "answered") {
+    const detail = messages.errors.ask_already_answered_hint;
+    scope.after = { lines: [], json: { detail, ask_id: created.id, ask: created } };
+    throw new CliError("ask_already_answered", unusedAnswer(rt, created, question, true));
+  }
   if (waitS === null) {
     if (out.json) out.data(created);
     else lines.write(`  ${t.askId(created.id)}`);
@@ -392,14 +448,27 @@ async function ask(
   scope.hints = { insufficient_scope: messages.errors.hints.insufficient_scope };
   // And whatever fails, the ask is on somebody's phone.
   scope.after = { lines: [t.maybeOpen(clean(created.id))], json: { ask_id: created.id } };
-  const result = await waitWithProgress(rt, out, { api, ask: created, waitS });
+  const waited = await waitWithProgress(rt, out, { api, ask: created, waitS });
+  // An `--expires-in` longer than the wait asks for an ask that outlives it, so Ctrl-C leaves that one open too.
+  const keepOpen = o.expiresIn !== undefined && expiresIn > waitS;
+  const result =
+    waited.end === "interrupted" && !keepOpen
+      ? { ...waited, ask: await takeBack(api, waited.ask) }
+      : waited;
   const exit = askExitCode(result, question, confirm);
+  const last = confirm && !out.json ? linesFor(out, true) : lines;
+  const writeResult = () => {
+    last.write(
+      resultLine(rt, out, last.style, result, { confirm, question, waitS, exit, keepOpen }),
+    );
+  };
   if (out.json) {
+    // The ask alone does not say that nothing waits for its answer anymore: that line goes to stderr.
+    if (result.end === "open" || result.end === "interrupted") writeResult();
     out.data(result.ask);
     return exit;
   }
-  const last = confirm ? linesFor(out, true) : lines;
-  last.write(resultLine(rt, out, last.style, result, { confirm, question, waitS, exit }));
+  writeResult();
   if (!confirm && exit === ExitCode.Ok) printAnswer(out, result.ask, question);
   return exit;
 }
@@ -429,7 +498,7 @@ export const registerAsk: RegisterCommand = (program, ctx) => {
     .option("--tag <tag>", messages.send.options.tag, collect)
     .option("--url <url>", messages.send.options.url)
     .option("--body <source>", t.options.body)
-    .option("--idempotency-key <key>", messages.send.options.idempotencyKey)
+    .option("--idempotency-key <key>", t.options.idempotencyKey)
     .optionsGroup(t.groups.testing)
     .option("--test-answer <answer>", t.options.testAnswer)
     .option("--dry-run", messages.dryRun.option)

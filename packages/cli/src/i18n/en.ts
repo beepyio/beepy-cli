@@ -497,9 +497,12 @@ Examples:
       allowText: "Let the person answer in their own words (up to 280 characters)",
       wait: "Wait for the answer (default 10m), such as --wait=30m",
       noWait: "Send the ask and exit without waiting; with --confirm exits 4, never 0",
-      expiresIn: "How long the ask stays open: 1m to 7d (default 1h)",
+      expiresIn:
+        "How long the ask stays open: 1m to 7d (default: as long as the wait, 1m to 1h; without a wait 1h)",
       kind: "What the ask is about, one short word (a-z 0-9 _) such as deploy, delete, spend (default other)",
       ref: "Your own ID (a job, an order); sent back with the ask",
+      idempotencyKey:
+        "Send this key so a repeated run does not ask twice (kept 24 h); use a new key for every decision: --confirm takes no earlier answer",
       testAnswer: "Test keys only: Beepy answers with this option key or text",
       body: "More text under the question (counts toward the 1,000-character text): - for stdin, @file, or the value",
     },
@@ -515,6 +518,10 @@ Approve. With --wait, an --option or --allow-text ask prints only the answer on
 stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
 Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
 (--confirm --no-wait and --confirm --dry-run: always 4).
+
+The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-C
+cancels it too (exit code 130). With an --expires-in longer than the wait it
+stays open, but starts nothing.
 `,
     approve: "Approve",
     deny: "Deny",
@@ -542,6 +549,8 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
     answered: (by: string | null, em = asIs) =>
       by === null ? em("Answered") : `${em("Answered")} ${by}`,
     after: (after: string) => `after ${after}`,
+    /** What was answered and when, for an answer that does not count for this run. */
+    at: (what: string, time: string) => `${what} at ${time}`,
     expired: (at: string) => `No answer: the ask expired at ${at}.`,
     unknownStatus: (status: string) =>
       `No answer: the ask ended with the status "${status}", which this version of beepy does not know.`,
@@ -553,8 +562,18 @@ Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
     } as Readonly<Record<string, string>>,
     cancelled: "The ask was canceled.",
     noAnswer: (wait: string, until: string) =>
-      `No answer in ${wait}. The ask stays open in Beepy until ${until}.`,
-    stopped: (until: string) => `Stopped waiting. The ask stays open in Beepy until ${until}.`,
+      `No answer in ${wait}. The ask stays open in Beepy until ${until}, but a later answer starts nothing.`,
+    /** After Ctrl-C: what became of the ask. */
+    stopped: {
+      cancelled: "Stopped waiting. The ask is canceled in Beepy.",
+      answered: (answer: string) =>
+        `Stopped waiting. The ask already had an answer, which starts nothing: ${answer}.`,
+      expired: (at: string) => `Stopped waiting. No answer: the ask expired at ${at}.`,
+      keptOpen: (until: string) =>
+        `Stopped waiting. The ask stays open in Beepy until ${until} (--expires-in), but a later answer starts nothing.`,
+      maybeOpen: (until: string) =>
+        `Stopped waiting, but beepy could not cancel the ask: it may still be open in Beepy until ${until}. A later answer starts nothing.`,
+    },
   },
   run: {
     args: {
@@ -751,6 +770,9 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ask_question_missing:
       "The question needs answers: --confirm, 2 to 4 --option, or --allow-text.",
     ask_title_missing: "The ask needs a question.",
+    ask_already_answered: (what: string) => `This ask was already answered: ${what}.`,
+    ask_already_answered_hint:
+      "That answer does not count now. To ask again, use a new --idempotency-key.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",
@@ -850,9 +872,7 @@ function networkWords(reason: string): string | null {
     return "the connection was cut";
   if (reason === "ENETUNREACH" || reason === "EHOSTUNREACH" || reason === "ENETDOWN")
     return "no network route to the address";
-  const proxied = /^Proxy (?:response \(|answered |Authentication Required \()(\d{3})/.exec(
-    reason,
-  )?.[1];
+  const proxied = /^Proxy (?:response \(|Authentication Required \()(\d{3})/.exec(reason)?.[1];
   if (proxied === "407") return "the proxy asks for a sign-in (HTTP 407)";
   if (proxied !== undefined) return `the proxy could not open the connection (HTTP ${proxied})`;
   if (reason.startsWith("UND_ERR_PRX") || /proxy/i.test(reason))

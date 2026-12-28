@@ -140,6 +140,7 @@ const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   title_missing: t.errors.title_missing_hint,
   ask_title_missing: ASK_EXAMPLE,
   ask_question_missing: ASK_EXAMPLE,
+  ask_already_answered: t.errors.ask_already_answered_hint,
   channel_needs_id: t.errors.channel_needs_id_hint,
   key_has_no_channels: t.errors.key_has_no_channels_hint,
   channel_default_gone: t.errors.channel_default_gone_hint,
@@ -171,7 +172,7 @@ function exitFor(error: unknown): ExitCode {
 /** What an error leaves behind, such as an ask that is still open: its lines, and fields for `--json`. */
 export interface ErrorAfter {
   readonly lines: readonly string[];
-  readonly json?: Readonly<Record<string, string>>;
+  readonly json?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -196,7 +197,7 @@ function renderProblem(
   error: unknown,
   key: KeyInUse | null,
   hints: Readonly<Record<string, string>>,
-  fields: Readonly<Record<string, string>> | undefined,
+  fields: Readonly<Record<string, unknown>> | undefined,
 ): ExitCode {
   const paused = error instanceof ApiError && error.problem?.code === "feature_paused";
   const exit = exitFor(error);

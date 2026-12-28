@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { approved, type Ask, type AskQuestion } from "@beepyio/sdk";
+import { approved, BeepyApiError, type Ask, type AskQuestion } from "@beepyio/sdk";
 import { MAX_TRIES, type Api } from "./api.js";
 import { APPROVE, CONFIRM_KEY } from "./ask-input.js";
 import { ExitCode } from "./exit-codes.js";
@@ -16,7 +16,7 @@ export interface WaitResult {
 
 export interface WaitOptions {
   readonly waitMs: number;
-  /** Aborted on Ctrl-C: the CLI stops waiting; the ask stays open in Beepy. */
+  /** Aborted on Ctrl-C: the CLI stops waiting; {@link takeBack} then ends the ask in Beepy. */
   readonly stop: AbortSignal;
   /** Once a minute of waiting, with the time left (the plain progress line that keeps a CI log alive). */
   readonly onMinute?: (leftMs: number) => void;
@@ -36,7 +36,38 @@ export async function waitForAnswer(api: Api, ask: Ask, o: WaitOptions): Promise
     ...(o.onMinute === undefined ? {} : { onProgress: o.onMinute }),
     ...(o.onRetry === undefined ? {} : { onRetry: o.onRetry }),
   });
-  return { ask: result.ask, end: result.end === "aborted" ? "interrupted" : result.end };
+  // Ctrl-C wins over an answer that came with it: what waited for the answer must not start.
+  const stopped = result.end === "aborted" || o.stop.aborted;
+  return { ask: result.ask, end: stopped ? "interrupted" : result.end };
+}
+
+/** How long the cancel after a Ctrl-C may take, with every try of it. */
+const TAKE_BACK_MS = 3_000;
+
+/** The ask that a refused cancel (`409`: it has ended) carries; null when the error holds none, or another one. */
+function endedAsk(error: unknown, askId: string): Ask | null {
+  if (!(error instanceof BeepyApiError)) return null;
+  const ask = error.problem?.ask as Partial<Ask> | null | undefined;
+  return ask?.id === askId && typeof ask.status === "string" ? (ask as Ask) : null;
+}
+
+/**
+ * Cancels an ask nobody waits for anymore, and returns it as the API last sent it: canceled, or answered or expired
+ * when that came first. Never throws: an ask that comes back pending may still be open in Beepy.
+ */
+export async function takeBack(api: Api, ask: Ask): Promise<Ask> {
+  if (ask.status !== "pending") return ask;
+  const limit = new AbortController();
+  const timer = setTimeout(() => {
+    limit.abort();
+  }, TAKE_BACK_MS);
+  try {
+    return await api.cancelAsk(ask.id, limit.signal);
+  } catch (error) {
+    return endedAsk(error, ask.id) ?? ask;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** What the ask holds as answers, by question key; null when it holds none that can be read, whatever its status says. */

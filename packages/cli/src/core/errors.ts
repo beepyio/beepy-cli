@@ -31,6 +31,7 @@ export type CliErrorCode =
   | "ask_title_missing"
   | "ask_question_missing"
   | "ask_confirm_mixed"
+  | "ask_already_answered"
   | "option_invalid"
   | "option_count"
   | "option_duplicate"

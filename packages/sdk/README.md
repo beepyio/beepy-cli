@@ -75,6 +75,8 @@ if (approved(result)) {
 }
 ```
 
+Asks need a paid plan (Pro or higher).
+
 **Always check with `approved(result)`, never with `if (result)`:** the result is an object, so `if (result)` is true after
 Deny too, and after a wait that ended without an answer.
 

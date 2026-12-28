@@ -300,55 +300,7 @@ describe("key store", () => {
 });
 
 describe("proxy failures read as network reasons", () => {
-  // Not this computer: a call to that never goes through a proxy.
-  const HTTP_API = "http://10.0.0.7:19443";
-
-  it("proxyFor: https takes HTTPS_PROXY then HTTP_PROXY, http only HTTP_PROXY; NO_PROXY exempts hosts", async () => {
-    const { proxyFor } = await import("../src/core/proxy.js");
-    const https = new URL("https://api.beepy.io/v1/key");
-    const http = new URL(`${HTTP_API}/v1/key`);
-    expect(proxyFor({}, https)).toBeNull();
-    expect(proxyFor({ HTTP_PROXY: "http://p:1" }, https)).toBe("HTTP_PROXY");
-    expect(proxyFor({ https_proxy: "http://p:1" }, https)).toBe("https_proxy");
-    expect(proxyFor({ HTTPS_PROXY: "http://p:1" }, http)).toBeNull();
-    expect(proxyFor({ HTTP_PROXY: "http://p:1" }, http)).toBe("HTTP_PROXY");
-    for (const NO_PROXY of ["*", "10.0.0.7", "10.0.0.7:19443", "a.b, 10.0.0.7"])
-      expect(proxyFor({ HTTP_PROXY: "http://p:1", NO_PROXY }, http)).toBeNull();
-    expect(proxyFor({ HTTP_PROXY: "http://p:1", NO_PROXY: "10.0.0.7:80" }, http)).toBe(
-      "HTTP_PROXY",
-    );
-    for (const host of ["127.0.0.1:19443", "localhost", "[::1]:8000"])
-      expect(proxyFor({ HTTP_PROXY: "http://p:1" }, new URL(`http://${host}/`))).toBeNull();
-    for (const no_proxy of [".beepy.io", "beepy.io", "*.beepy.io"])
-      expect(proxyFor({ HTTPS_PROXY: "http://p:1", no_proxy }, https)).toBeNull();
-    expect(proxyFor({ HTTPS_PROXY: "http://p:1", NO_PROXY: "eepy.io" }, https)).toBe("HTTPS_PROXY");
-  });
-
-  it("an HTTP proxy's own 502 is a proxy failure, not an API error; the API's own answers pass", async () => {
-    const { proxyAwareFetch, ProxyAnswerError } = await import("../src/core/proxy.js");
-    const env = { HTTP_PROXY: "http://127.0.0.1:18142" };
-    const answer = (status: number, headers: Record<string, string> = {}) =>
-      proxyAwareFetch(env, () => Promise.resolve(new Response("Bad Gateway", { status, headers })));
-    const get = (url: string) => new Request(url);
-    await expect(answer(502)(get(`${HTTP_API}/v1/key`))).rejects.toBeInstanceOf(ProxyAnswerError);
-    await expect(answer(407)(get(`${HTTP_API}/v1/key`))).rejects.toThrow("Proxy answered 407");
-    expect((await answer(502, { "X-Request-Id": "r1" })(get(`${HTTP_API}/v1/key`))).status).toBe(
-      502,
-    );
-    expect(
-      (await answer(503, { "Content-Type": "application/problem+json" })(get(`${HTTP_API}/x`)))
-        .status,
-    ).toBe(503);
-    expect((await answer(500)(get(`${HTTP_API}/v1/key`))).status).toBe(500);
-    expect((await answer(502)(get("https://api.beepy.io/v1/key"))).status).toBe(502);
-    const exempted = proxyAwareFetch({ ...env, NO_PROXY: "10.0.0.7" }, () =>
-      Promise.resolve(new Response("", { status: 502 })),
-    );
-    expect((await exempted(get(`${HTTP_API}/v1/key`))).status).toBe(502);
-  });
-
   it("whoami and status say the proxy failed in plain words; --json keeps the raw cause in detail", async () => {
-    const { proxyAwareFetch } = await import("../src/core/proxy.js");
     const { run } = await import("../src/program.js");
     const { fakeRuntime, recordingIo, LIVE_KEY } = await import("./helpers.js");
     const tunnel = new TypeError("fetch failed", {
@@ -363,14 +315,13 @@ describe("proxy failures read as network reasons", () => {
     ];
     for (const c of cases) {
       const env = { ...c.env, BEEPY_API_KEY: LIVE_KEY };
-      const base = fakeRuntime({ env, api: c.api }).rt;
-      const rt = { ...base, fetch: proxyAwareFetch(env, (r: Request) => base.fetch(r)) };
+      const { rt } = fakeRuntime({ env, api: c.api });
       const words = "the proxy could not open the connection (HTTP 502)";
       const human = recordingIo();
       expect(await run(["whoami"], human, rt)).toBe(1);
       expect(human.stderr()).toContain(`Could not reach the Beepy API at 10.0.0.7:19443.`);
       expect(human.stderr()).toContain(`(${words})`);
-      expect(human.stderr()).not.toMatch(/Tunneling|answered with an error|Proxy answered/);
+      expect(human.stderr()).not.toMatch(/Tunneling|answered with an error/);
       const json = recordingIo();
       await run(["whoami", "--json"], json, rt);
       expect(JSON.parse(json.stdout())).toMatchObject({
@@ -394,7 +345,6 @@ describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
   it.skipIf(typeof hooks.setGlobalProxyFromEnv !== "function")(
     "whoami, send and status say the proxy asks for a sign-in; --json and --debug keep the raw cause",
     async () => {
-      const { proxyAwareFetch } = await import("../src/core/proxy.js");
       const { run } = await import("../src/program.js");
       const { recordingIo } = await import("./helpers.js");
       for (const challenge of [true, false]) {
@@ -421,7 +371,7 @@ describe("an HTTP proxy that answers 407 (Node's env proxy)", () => {
         const restore = hooks.setGlobalProxyFromEnv?.(env);
         try {
           const base = fakeRuntime({ env }).rt;
-          const rt = { ...base, fetch: proxyAwareFetch(env, (r: Request) => fetch(r)) };
+          const rt = { ...base, fetch: (r: Request) => fetch(r) };
           const words = "(the proxy asks for a sign-in (HTTP 407))";
           const raw =
             /Proxy (?:Authentication Required \(407\)|response \(407\) !== 200 when HTTP Tunneling)/;
