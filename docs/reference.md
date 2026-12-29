@@ -363,7 +363,7 @@ beepy run --title "Nightly backup" --tail 20 -- ./backup.sh
 beepy run --channel Deploys -- terraform apply -auto-approve
 ```
 
-`beepy run -- <command> [args…]` posts a card when the command starts, runs the command, and ends the card with **succeeded**, **failed** or **canceled**.
+`beepy run -- <command> [args…]` posts a card when the command starts, runs the command, and ends the card with **succeeded**, **failed** or **canceled**. Runs need a paid plan (Pro or higher).
 
 **Exit code.** `beepy run` always exits with the command's own exit code. If the command cannot start, the code is 127 (not found) or 126 (not runnable), as in a shell.
 
