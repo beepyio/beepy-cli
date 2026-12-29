@@ -325,6 +325,76 @@ describe("a name that only holds a word for a secret", () => {
     ]);
   });
 
+  const STAGES = [
+    "DB_PASSWORD_PROD",
+    "API_KEY_LIVE",
+    "STRIPE_SECRET_KEY_TEST",
+    "PASSWORD_STAGING",
+    "TOKEN_V2",
+    "API_KEY_OLD",
+    "API_KEY_PROD_OLD",
+    "accessTokenProd",
+    "db-password-dev",
+    "token.2024",
+    "API_KEY_SECONDARY",
+    // the short words for a password
+    "DB_PASS",
+    "MYSQL_PWD",
+    "SMTP_PASS_PROD",
+  ];
+  const FORMS = (name: string, value: string) => [
+    `${name}=${value} ./x`,
+    `./x --${name}=${value}`,
+    `docker run -e ${name}=${value} app`,
+    `curl -d '{"${name}":"${value}"}' https://x.test`,
+    `helm upgrade a ./a --set ${name}=${value}`,
+  ];
+  it.each(STAGES)("hides a short value behind an environment or an age: %s", (name) => {
+    for (const [i, line] of FORMS(name, "hunter2pw").entries())
+      expect(maskCommand(line)).toEqual({ text: FORMS(name, "…")[i], hidden: 1 });
+    expect(maskWords(["env", `${name}=hunter2pw`])?.[1]?.text).toBe(`${name}=…`);
+  });
+
+  it.each([
+    "SECRETS_ENV",
+    "token_type",
+    "existingSecret",
+    "existingSecretProd",
+    "TOKEN_TTL",
+    "SECRET_REGION",
+    "passwordPolicy",
+    "max_tokens",
+    "TOKEN_TEST_MODE",
+    "TOKEN_NEWS",
+    "tests_passed",
+    "ftp_passive",
+    "PWD",
+    "BYPASS",
+  ])("shows what stands behind another word: %s", (name) => {
+    for (const line of FORMS(name, "hunter2pw"))
+      expect(maskCommand(line)).toEqual({ text: line, hidden: 0 });
+    expect(maskWords(["env", `${name}=hunter2pw`])?.[1]?.text).toBe(`${name}=hunter2pw`);
+  });
+
+  // `_PWD` is a folder as often as a password, so nothing that went through before is refused for it.
+  it.each([
+    "HOST_PWD=/srv/app docker compose up",
+    "HOST_PWD=$(pwd) docker compose up",
+    'HOST_PWD="$PWD/app" docker compose up',
+    "HOST_PWD=$PWD docker compose up",
+    "FIRST_PASS= ./x",
+  ])("leaves a folder or a command behind a short word as it is: %s", (command) => {
+    expect(maskCommand(command)).toEqual({ text: command, hidden: 0 });
+  });
+  it("does so in a list of words", () => {
+    const list = ["env", "HOST_PWD=/srv/my app", "HOST_PWD=$(pwd)"];
+    expect(maskWords(list)?.map(({ text }) => text)).toEqual(list);
+  });
+
+  it("hides no more than before in output", () => {
+    expect(maskSecrets("DB_PASS=abc123 TOKEN_V2=abc123", null)).toBe("DB_PASS=abc123 TOKEN_V2=…");
+  });
+
   it("still hides its value in output, which nobody approves", () => {
     expect(maskSecrets("SECRETS_ENV=production", null)).toBe("SECRETS_ENV=…");
   });

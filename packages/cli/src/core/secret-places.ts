@@ -144,7 +144,7 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
   if (holdsSecret(name, args, at)) return sure(all);
   if (isSecretOption(previous) && !text.startsWith("-")) return likely(all);
   const option = /^--?[^=…]*(?==)/.exec(text)?.[0] ?? "";
-  if (isSecretOption(option)) return likely(all);
+  if (isSecretOption(option) || endsAsSecret(option)) return likely(all);
   // `--from-literal=password=…`
   if (
     VALUE_OPTIONS.some(

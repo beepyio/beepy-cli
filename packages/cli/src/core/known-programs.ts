@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 
+import { withoutWhich } from "./secret-names.js";
 import { handsOn } from "./shell-walk.js";
 
 const list = (names: string): ReadonlySet<string> => new Set(names.trim().split(/\s+/));
@@ -167,7 +168,7 @@ export const baseName = (program: string): string => program.replace(/^.*[/\\]/s
 /** The name of a variable that says that it holds a secret, and not where one is or what gives it. */
 export const isSecretName = (name: string): boolean =>
   /password|passwd|passphrase|secret|token|credentials?|(?:^|_)(?:api|access|private)?_?key(?:_id)?$|_(?:pass|pwd)$/i.test(
-    name,
+    withoutWhich(name),
   ) && !/file|path|dir|helper|command|cmd|program|askpass|url|uri|host|server|name/i.test(name);
 
 /** Variables that say where or how a program works, and that lead none to a file of its own. */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { isApiKeyShape, keyHint } from "./key-mask.js";
-import { endsAsSecret, looksLikeSecret } from "./secret-names.js";
+import { endsAsSecret, endsInShortWord, looksLikeSecret, WHICH } from "./secret-names.js";
 
 /*
  * Masking of well-known secret shapes, in command output that goes into a post (`beepy run --tail`) and in a command that
@@ -21,8 +21,18 @@ const PEM_END = new RegExp(`-----END ${PEM_LABEL}-----`);
  * `\"`, `\\\"`, `'\''`, `'"'"'`, or the `` `" `` of PowerShell. Beside the colon behind a name in quotes, the line may break
  * once on each side, as in JSON; a value without quotes on the next line could be the next command, so it is none.
  */
-const NAMED =
-  /(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,48}(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}(?:(?:[\\`]{0,16}["']){1,6}(?:[ \t]{0,200}\r?\n)?[ \t]{0,200}:(?:[ \t]{0,200}\r?\n(?=[ \t]{0,200}[\\`]{0,16}["']))?[ \t]{0,200}|(?:[\\`]{0,16}["']){0,6}[ \t]{0,200}[:=][ \t]{0,200})/gi;
+const NAME = "(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,48}";
+const WORD_IN_NAME =
+  "(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}";
+const SEPARATOR =
+  /(?:(?:[\\`]{0,16}["']){1,6}(?:[ \t]{0,200}\r?\n)?[ \t]{0,200}:(?:[ \t]{0,200}\r?\n(?=[ \t]{0,200}[\\`]{0,16}["']))?[ \t]{0,200}|(?:[\\`]{0,16}["']){0,6}[ \t]{0,200}[:=][ \t]{0,200})/
+    .source;
+const NAMED = new RegExp(`${NAME}${WORD_IN_NAME}${SEPARATOR}`, "gi");
+/** In a command, also `DB_PASS=` and `MYSQL_PWD=`. Output keeps the longer words only. */
+const NAMED_IN_COMMAND = new RegExp(
+  `${NAME}(?:${WORD_IN_NAME}|_(?:pass|pwd)${WHICH})${SEPARATOR}`,
+  "gi",
+);
 
 /** A Beepy key anywhere, not only the one in use. */
 const BEEPY_KEY = /(?<![A-Za-z0-9_-])bpy_[A-Za-z0-9_-]{8,124}(?![A-Za-z0-9_-])/g;
@@ -176,12 +186,12 @@ const startsQuoted = (text: string, at: number): boolean => matchAt(FIRST_QUOTE,
 /** A quote with a space or nothing behind it is the end of a text (`grep 'token="' src`), not the start of a value. */
 const holdsNothing = ({ value, isOpen }: Value): boolean => isOpen && /^["']?(?:\s|$)/.test(value);
 
-function maskNamed(text: string, hides: Decide): string {
+function maskNamed(text: string, hides: Decide, pattern: RegExp): string {
   let out = "";
   let from = 0;
   const lineEnd = lineEnds(text);
-  NAMED.lastIndex = 0;
-  for (let name = NAMED.exec(text); name !== null; name = NAMED.exec(text)) {
+  pattern.lastIndex = 0;
+  for (let name = pattern.exec(text); name !== null; name = pattern.exec(text)) {
     const at = name.index + name[0].length;
     const found = startsQuoted(text, at)
       ? quotedAt(text, at, lineEnd(at))
@@ -197,7 +207,7 @@ function maskNamed(text: string, hides: Decide): string {
     if (!hides({ value, named, isOpen })) continue;
     out += `${text.slice(from, at)}${open}${hiddenValue(value)}${close}`;
     from = end;
-    NAMED.lastIndex = end;
+    pattern.lastIndex = end;
   }
   return out + text.slice(from);
 }
@@ -320,8 +330,8 @@ const shapeAt = (whole: string, at: number, all: string): NonNullable<Found["sha
   after: all.slice(at + whole.length, at + whole.length + 2),
 });
 
-function maskShapes(text: string, hides: Decide, reach: number): string {
-  let out = maskOptions(maskSpaced(maskNamed(text, hides), hides), hides, reach);
+function maskShapes(text: string, hides: Decide, reach: number, named = NAMED): string {
+  let out = maskOptions(maskSpaced(maskNamed(text, hides, named), hides), hides, reach);
   for (const shape of TOKENS)
     out = out.replace(shape, (whole: string, prefix: string, at: number, all: string) =>
       hides({ value: whole.slice(prefix.length), shape: shapeAt(whole, at, all) })
@@ -374,7 +384,7 @@ const isOrdinary = (named: string, value: string): boolean =>
   !endsAsSecret(bareName(named)) && !looksLikeSecret(value);
 
 /** Hides only a value that is plain; throws {@link NotPlain} when it is neither that nor surely no secret. */
-const hidesPlain: Decide = ({ value, named, shape, isOpen }) => {
+const hidesOrThrows: Decide = ({ value, named, shape, isOpen }) => {
   if (isOpen === true) throw new NotPlain();
   if (VARIABLE.test(value)) {
     if (ESCAPED_TAIL.test(named?.after ?? "")) throw new NotPlain();
@@ -394,6 +404,17 @@ const hidesPlain: Decide = ({ value, named, shape, isOpen }) => {
   )
     throw new NotPlain();
   return true;
+};
+
+/** A short word stands for a folder too (`HOST_PWD=$(pwd)`), so what is not plain behind it is no reason to refuse. */
+const hidesPlain: Decide = (found) => {
+  if (!endsInShortWord(bareName(found.named?.name ?? ""))) return hidesOrThrows(found);
+  try {
+    return hidesOrThrows(found);
+  } catch (error) {
+    if (error instanceof NotPlain) return false;
+    throw error;
+  }
 };
 
 /** A command as it is shown to the person who approves it. */
@@ -450,7 +471,7 @@ export const maskCommand = (command: string, found: Hidden[] = []): MaskedComman
 
 function maskLine(command: string, hides: Decide): MaskedCommand | null {
   if (PEM_BEGIN.test(command) || PEM_END.test(command)) return null;
-  const hide = (text: string) => maskShapes(text, hides, REACH);
+  const hide = (text: string) => maskShapes(text, hides, REACH, NAMED_IN_COMMAND);
   try {
     if (command.includes("…")) {
       // Its own `…` would read as a hidden secret beside a real one, and could be a part of one.
@@ -466,8 +487,10 @@ function maskLine(command: string, hides: Decide): MaskedCommand | null {
 }
 
 /** `NAME=value`, `--name=value` as one word, where the name says it holds a secret. */
-const NAMED_WORD =
-  /^([\w.-]{0,96}?(?:password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|credentials?)[\w.-]{0,48}=)([\s\S]+)$/i;
+const NAMED_WORD = new RegExp(
+  String.raw`^([\w.-]{0,96}?(?:(?:password|passwd|passphrase|secret|token|(?:api|access|private)[_-]?key|credentials?)[\w.-]{0,48}|_(?:pass|pwd)${WHICH})=)([\s\S]+)$`,
+  "i",
+);
 /** `password=x,tag=v2`: a list of its own, whose other parts are no secret. An option or a variable holds one value. */
 const LISTS_MORE = /^(?!-|[A-Z0-9_]+=)[^=]*=.*,[\w.-]+=/s;
 
@@ -503,6 +526,7 @@ function secretIn(word: string, { previous, mysql, curl }: Before): Cut {
   const named = NAMED_WORD.exec(word);
   const [, lead = "", value = ""] = named ?? [];
   if (named === null || POINTER.test(lead) || LISTS_MORE.test(word)) return null;
+  if (endsInShortWord(bareName(lead)) && (!PLAIN.test(value) || PLACE.test(value))) return null;
   return isOrdinary(lead, value) ? null : { lead, value };
 }
 
