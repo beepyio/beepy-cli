@@ -596,19 +596,19 @@ stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
 Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
 (--confirm --no-wait and --confirm --dry-run: always 4).
 
-The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-C
-cancels it too (exit code 130). With an --expires-in longer than the wait it
-stays open, but starts nothing.
+The ask ends when the wait ends, so a late Approve cannot look like a yes.
+Ctrl-C cancels it too (exit code 130). With an --expires-in longer than the wait
+it stays open, but starts nothing.
 
 With --confirm, -- and a command, the ask shows that command and only an Approve
-starts it: once, these words, without a shell. When the program or a file it names
-changes while the ask waits, nothing starts and beepy asks once more. Then the
-exit code is the command's own; 1 to 5, 64 and 130 can also be beepy's, before it
-starts. --json says which, with "started" in one line on stderr. Without
---confirm, a word after -- is the text of the ask.
+starts it: once, these words, without a shell. When the program or a file it
+names changes while the ask waits, nothing starts and beepy asks once more. Then
+the exit code is the command's own; 1 to 5, 64 and 130 can also be beepy's,
+before it starts. --json says which, with "started" in one line on stderr.
+Without --confirm, a word after -- is the text of the ask.
 
---runs only shows a command; it does not start it. A secret that cannot be hidden
-without hiding a part of the command is not sent (exit code 64).
+--runs only shows a command; it does not start it. A secret that cannot be
+hidden without hiding a part of the command is not sent (exit code 64).
 `,
     approve: "Approve",
     deny: "Deny",

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { run } from "../program.js";
+import { endWith, run } from "../program.js";
 
-process.exitCode = await run(process.argv.slice(2), {
+const code = await run(process.argv.slice(2), {
   out: (text) => {
     process.stdout.write(text);
   },
@@ -14,3 +14,4 @@ process.exitCode = await run(process.argv.slice(2), {
   errIsTTY: process.stderr.isTTY,
   columns: process.stderr.columns,
 });
+endWith(code);

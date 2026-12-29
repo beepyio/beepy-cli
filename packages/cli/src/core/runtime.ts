@@ -5,6 +5,7 @@ import { fstatSync, realpathSync, statSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
+import { holdFor } from "./end.js";
 import { CliError } from "./errors.js";
 import { directFetchOptions, followEnvProxy } from "./proxy.js";
 import { onInterrupt, onSignals } from "./signals.js";
@@ -396,6 +397,7 @@ function spawnChild(
       [child.stdout, process.stdout],
       [child.stderr, process.stderr],
     ] as const) {
+      if (from !== null) holdFor(from);
       from?.on("data", (chunk: Buffer) => {
         onOutput(chunk);
       });

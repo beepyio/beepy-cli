@@ -16,6 +16,8 @@ import type { Io } from "./ui/io.js";
 import { jsonText } from "./ui/layout.js";
 import { createOutput } from "./ui/output.js";
 
+export { endWith } from "./core/end.js";
+
 /**
  * The `beepy` program with its global options and every command. A usage error the parser finds prints nothing itself
  * (no message, no help): run() prints it, as one JSON object with `--json`, else as one line and one hint.

@@ -1,41 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { spawn } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import ts from "typescript";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { processRuntime } from "../src/core/runtime.js";
 import { json, keyInfo, LIVE_KEY } from "./helpers.js";
+import { buildProgram } from "./real-program.js";
 
-const packages = resolve(import.meta.dirname, "../..");
 const windows = process.platform === "win32";
-
-/** The sources as JavaScript, for a program of its own: a real signal needs a real process. */
-function compile(from: string, to: string): void {
-  for (const file of readdirSync(from, { recursive: true, encoding: "utf8" })) {
-    if (!file.endsWith(".ts") || file.endsWith(".d.ts")) continue;
-    const { outputText } = ts.transpileModule(readFileSync(join(from, file), "utf8"), {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
-    });
-    const out = join(to, file.replace(/\.ts$/, ".js"));
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, outputText);
-  }
-}
 
 describe.skipIf(windows)("a Ctrl-C in the same moment as the answer", () => {
   afterEach(() => {
@@ -86,23 +62,7 @@ describe.skipIf(windows)("a Ctrl-C in the same moment as the answer", () => {
   describe("beepy ask --confirm", () => {
     let dir = "";
     beforeAll(() => {
-      dir = mkdtempSync(join(tmpdir(), "beepy-ctrl-c-"));
-      const sdk = join(dir, "node_modules/@beepyio/sdk");
-      compile(join(packages, "cli/src"), join(dir, "cli"));
-      compile(join(packages, "sdk/src"), join(sdk, "dist"));
-      writeFileSync(join(dir, "package.json"), '{"type":"module"}');
-      cpSync(join(packages, "sdk/package.json"), join(sdk, "package.json"));
-      for (const one of ["cli", "sdk"]) {
-        const { dependencies = {} } = JSON.parse(
-          readFileSync(join(packages, one, "package.json"), "utf8"),
-        ) as { dependencies?: Record<string, string> };
-        for (const name of Object.keys(dependencies))
-          if (name !== "@beepyio/sdk")
-            symlinkSync(
-              resolve(packages, "../node_modules", name),
-              join(dir, "node_modules", name),
-            );
-      }
+      dir = buildProgram();
       // Notes when the program has ended: what comes after that is no longer its business.
       writeFileSync(
         join(dir, "end.js"),
