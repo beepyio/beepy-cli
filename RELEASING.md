@@ -42,9 +42,10 @@ the public interface (the changelog says how). Tags (`vX.Y.Z`) are never moved: 
 
 ## What is on
 
-- **CI** tests on Linux and Windows with Node.js 22 and 24. macOS (24 only) runs on pull requests, weekly and on a manual run,
-  not on a push: GitHub has few macOS machines, and a job that gets none fails the run. The Release
-  workflow tries the packages and programs on macOS again.
+- **CI** tests on Linux and Windows with Node.js 22 and 24. macOS (24 only) runs weekly, on a manual run and on pull requests
+  that change more than words (`*.md`, `LICENSE`, `.github/assets/`), not on a push. GitHub has few macOS machines: when none is
+  free, the run stays green with the notice "Not tested on macOS". **Before a release, check that a macOS job ran and passed on what
+  is released**; a manual run of CI starts one. The Release workflow tries the packages and programs on macOS again.
 - **Runs on a Release PR** are deleted by the Release PR workflow while they wait for an approval; GitHub would report them as
   failed at the merge. To run the checks on a Release PR anyway, close and reopen it by hand.
 - **Release PR** runs on every push to `main`. Merging the Release PR tags `vX.Y.Z` at once (`force-tag-creation`), makes a
