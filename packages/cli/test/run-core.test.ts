@@ -21,7 +21,7 @@ import {
   processRuntime,
   windowsSpawn,
   type WindowsLookup,
-  type WindowsProgram,
+  type Program,
 } from "../src/core/runtime.js";
 
 const code = (fn: () => unknown) => {
@@ -243,8 +243,8 @@ const HOSTILE = [
 const CMD_ENV = { PATH: "EXPANDED", cd: "C:\\work" };
 
 describe("windows: beepy run never lets cmd.exe read the arguments as commands", () => {
-  const exe: WindowsProgram = { kind: "file", path: "C:\\nodejs\\node.exe" };
-  const shim: WindowsProgram = { kind: "file", path: "C:\\work\\node_modules\\.bin\\notify.cmd" };
+  const exe: Program = { kind: "file", path: "C:\\nodejs\\node.exe" };
+  const shim: Program = { kind: "file", path: "C:\\work\\node_modules\\.bin\\notify.cmd" };
 
   it("starts a program (.exe, .com) directly with the arguments as they are, without cmd.exe", () => {
     expect(windowsSpawn(["node", "notify.js", 'a"&calc&"b'], exe, "C:\\Windows\\System32")).toEqual(
@@ -417,13 +417,13 @@ describe("process runtime: the wrapped command", () => {
     });
   });
 
-  it("listens for signals until removed", () => {
+  it("listens for signals until removed", async () => {
     const seen: string[] = [];
     const off = rt.onSignals(["SIGUSR2"], (signal) => {
       seen.push(signal);
     });
     expect(process.listenerCount("SIGUSR2")).toBeGreaterThan(0);
-    off();
+    await off();
     expect(process.listenerCount("SIGUSR2")).toBe(0);
     expect(typeof rt.hasTerminal).toBe("boolean");
   });

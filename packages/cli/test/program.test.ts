@@ -213,7 +213,7 @@ describe("beepy completion", () => {
     const r = await script("bash");
     expect(r.code).toBe(ExitCode.Ok);
     expect(r.out).toContain("complete -o default -F _beepy beepy");
-    expect(r.out).toContain('"beepy agent") case "$w" in setup|status|remove)');
+    expect(r.out).toContain('"beepy agent") case "$w" in setup|status|remove|hook)');
     expect(r.out).toMatch(
       /--agent\) COMPREPLY=\(\$\(compgen -W "auto claude-code cursor codex all"/,
     );
@@ -227,7 +227,7 @@ describe("beepy completion", () => {
     expect(zsh.out).toContain("bashcompinit");
     const fish = await script("fish");
     expect(fish.out).toContain(
-      "complete -c beepy -n '__fish_seen_subcommand_from agent; and not __fish_seen_subcommand_from setup status remove' -a 'remove'",
+      "complete -c beepy -n '__fish_seen_subcommand_from agent; and not __fish_seen_subcommand_from setup status remove hook' -a 'remove'",
     );
     expect(fish.out).toContain("-l tone -r -a 'neutral info success warning error'");
   });

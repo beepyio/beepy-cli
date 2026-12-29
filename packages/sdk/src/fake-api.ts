@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import type { Ask, Post, Run } from "./generated/public-v1.js";
+import { NOT_SENT } from "./same-ask.js";
 import { isAsk, isObject, isPost, isRun, type Guard } from "./shapes.js";
 import type { SentRequest } from "./testing.js";
 
@@ -24,7 +25,7 @@ const MAX_WAITS = 1000;
 const OF_POST =
   "channel_id connection_id title text priority url links event tags tone collapse_key".split(" ");
 const OF_ASK =
-  "channel_id connection_id kind title text questions ref metadata tags tone callback_endpoint_id".split(
+  "channel_id connection_id kind title text details questions ref metadata tags tone callback_endpoint_id".split(
     " ",
   );
 const OF_RUN = "channel_id run_key title step_count step_label".split(" ");
@@ -333,6 +334,7 @@ export class FakeApi {
   }
 
   #ask(id: string, sent: Fields): Ask {
+    const fields: Partial<Ask> = kept(OF_ASK, isAsk, sent);
     return {
       channel_id: null,
       kind: "other",
@@ -340,7 +342,8 @@ export class FakeApi {
       questions: [],
       tags: [],
       tone: "neutral",
-      ...kept(OF_ASK, isAsk, sent),
+      ...fields,
+      ...(fields.details === undefined ? {} : { details: { ...NOT_SENT, ...fields.details } }),
       id,
       post_id: this.#idOf(9),
       status: "pending",

@@ -7,6 +7,9 @@
  */
 type Em = (text: string) => string;
 const asIs: Em = (text) => text;
+/** Somebody else's words: with no quote inside, so that they end where the last one stands. */
+const quoted = (text: string): string =>
+  `"${text.replace(/["\u201c-\u201f\u00ab\u00bb\uff02]/g, "'")}"`;
 
 export const en = {
   program: {
@@ -60,6 +63,8 @@ Problems:  https://github.com/beepyio/beepy-cli/issues
       "Install the Beepy skill where your coding agent reads it; --mcp adds beepy mcp too",
     agentStatus: "Show what beepy agent setup installed and whether it is up to date",
     completion: "Print a shell completion script for bash, zsh or fish",
+    agentHook:
+      "Hook for Claude Code: ask on the phone before it runs a command, and let only that command run",
     agentRemove:
       "Take out what beepy agent setup installed (the skill and the MCP entry); nothing else is touched",
   },
@@ -274,6 +279,65 @@ A tool that cannot open a browser uses an API key with beepy ask instead.
       "Add --mcp to connect the agent over MCP too (beepy mcp asks for a consent in your browser once).",
     mcpNext:
       "Restart the agent so it reads the MCP settings; the first Beepy call opens a consent in your browser.",
+    hook: {
+      options: {
+        wait: "How long to wait for the answer, from 1m",
+      },
+      title: "Let Claude Code run this command?",
+      outsideSandbox: "Runs outside the sandbox.",
+      inBackground: "Runs in the background.",
+      claudeSays: (text: string) => `Claude says: ${quoted(text)}`,
+      /* The reasons go to Claude, or into Claude Code's own prompt. */
+      approved: "Approved in Beepy.",
+      denied:
+        "Denied in Beepy. Do not run this command, or another one that does the same, unless the user asks for it.",
+      cancelled:
+        "The ask in Beepy was canceled, so this command may not run. Ask the user before you go on.",
+      stopped: "Stopped before there was an answer in Beepy.",
+      failed:
+        "The answer in Beepy does not fit this command, so it may not run. Ask the user before you go on.",
+      noAnswer: "Nobody answered in Beepy in time.",
+      testKey: "beepy uses a test key, with which nobody is asked.",
+      notAsked: (why: string) => `No answer from Beepy: ${why}`,
+      notAllowed: (why: string) => `Not allowed by beepy: ${why}`,
+      otherTool: (tool: string) =>
+        `beepy agent hook asks on the phone about shell commands only, not about ${tool}.`,
+      unknownField: (field: string) =>
+        `This request holds "${field}", which this version of beepy cannot show on the phone.`,
+      noPrompt: (why: string) =>
+        `${why} Claude Code may not ask at the computer in this permission mode, so the step is blocked.`,
+      help: `
+Add it to .claude/settings.json (one project) or ~/.claude/settings.json (all):
+
+  {
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "beepy agent hook",
+              "if": "Bash(git push *)",
+              "timeout": 600,
+              "onFailure": "block"
+            }
+          ]
+        }
+      ]
+    }
+  }
+
+"if" picks the commands that matter, one rule for each entry; without it every
+command asks. Only an Approve lets the command run, and only that one. A Deny
+stops it. When nobody answers, or beepy cannot ask, Claude Code asks you at the
+computer. Keep "timeout" (seconds) at least 2 minutes above --wait, and keep
+"onFailure": without it a step goes on when beepy is missing or too slow.
+
+Not covered: other tools (edits, MCP tools) are never asked about on the phone;
+if "matcher" names them, Claude Code asks at the computer.
+`,
+    },
     noKeyWritten:
       "No key is written: the skill reads BEEPY_API_KEY, and beepy mcp signs in with a browser consent.",
     examples: `
@@ -284,6 +348,8 @@ Examples:
   beepy agent setup --dry-run           show the changes first
   beepy agent status                    what is installed, and if it is up to date
   beepy agent remove                    take it out again (--dry-run shows what goes)
+
+To approve Claude Code's commands on your phone: beepy agent hook --help
 `,
   },
   logout: {
@@ -483,18 +549,27 @@ Examples:
   ask: {
     groups: {
       answer: "How to answer:",
+      details: "What a yes starts:",
       waiting: "Waiting:",
       post: "Post options:",
       testing: "Testing:",
     },
     args: {
       title: "The question",
-      text: "Text under the question",
+      text: "Text under the question; with --confirm, after -- the command an Approve starts",
     },
     options: {
       confirm: "Approve / Deny; waits (default 10m) and exits 0 only on Approve, 5 on Deny",
       option: "An answer to pick, as key=Label; give 2 to 4",
       allowText: "Let the person answer in their own words (up to 280 characters)",
+      runs: "The command a yes starts, shown letter for letter; plain secrets in it are hidden as … (up to 4,000 characters)",
+      where:
+        "Where it runs, such as api-prod · /srv/api (needs a command or --runs, as the next four)",
+      changes: "What it changes, such as 2 tables",
+      checks: "What was checked, such as 14 passed",
+      about: "One line about it",
+      permanent: "Say that it can't be undone",
+      data: "A diff, JSON or text to open under the ask: - for stdin, @file, or the value (up to 256 KB)",
       wait: "Wait for the answer (default 10m), such as --wait=30m",
       noWait: "Send the ask and exit without waiting; with --confirm exits 4, never 0",
       expiresIn:
@@ -513,15 +588,27 @@ Examples:
   beepy ask "Anything to add to the release notes?" --allow-text --wait=1h
   git log --oneline -5 | beepy ask "Ship these?" --confirm --body - --wait=30m
 
+  beepy ask --confirm "Deploy?" --where api-prod -- ./deploy.sh prod
+
 --confirm always waits (10m unless --wait says otherwise) and exits 0 only on
 Approve. With --wait, an --option or --allow-text ask prints only the answer on
 stdout (the option key, or the text). Exit codes: 0 answered (--confirm:
 Approved), 5 Denied, 2 expired, 3 canceled, 4 no answer before the wait ended
 (--confirm --no-wait and --confirm --dry-run: always 4).
 
-The ask ends when the wait ends, so a late Approve cannot look like a yes. Ctrl-C
-cancels it too (exit code 130). With an --expires-in longer than the wait it
-stays open, but starts nothing.
+The ask ends when the wait ends, so a late Approve cannot look like a yes.
+Ctrl-C cancels it too (exit code 130). With an --expires-in longer than the wait
+it stays open, but starts nothing.
+
+With --confirm, -- and a command, the ask shows that command and only an Approve
+starts it: once, these words, without a shell. When the program or a file it
+names changes while the ask waits, nothing starts and beepy asks once more. Then
+the exit code is the command's own; 1 to 5, 64 and 130 can also be beepy's,
+before it starts. --json says which, with "started" in one line on stderr.
+Without --confirm, a word after -- is the text of the ask.
+
+--runs only shows a command; it does not start it. A secret that cannot be
+hidden without hiding a part of the command is not sent (exit code 64).
 `,
     approve: "Approve",
     deny: "Deny",
@@ -529,8 +616,11 @@ stays open, but starts nothing.
       `Sent to ${channel} ${dot} Approve or Deny in Beepy`,
     sentOpen: (channel: string, dot: string) => `Sent to ${channel} ${dot} Answer in Beepy`,
     replayed: (channel: string) => `Already sent to ${channel} with this idempotency key`,
+    runs: (command: string) => `Runs: ${command}`,
+    hiddenParts: (n: number) => (n === 1 ? "1 secret hidden" : `${String(n)} secrets hidden`),
     askId: (id: string) => `Ask ${id}`,
     maybeOpen: (id: string) => `The ask was sent and may still be open in Beepy: ${id}`,
+    notShownEnded: (id: string) => `The ask is no longer open in Beepy: ${id}`,
     notWaiting: "Not waiting (--no-wait): nobody has approved yet, so the exit code is 4.",
     dryRunNotApproved: "Nobody approves a dry run, so the exit code is 4.",
     test: (dot: string) => `TEST ${dot} test key: nobody is asked, nothing is delivered.`,
@@ -555,6 +645,28 @@ stays open, but starts nothing.
     unknownStatus: (status: string) =>
       `No answer: the ask ended with the status "${status}", which this version of beepy does not know.`,
     unreadable: "The ask counts as answered, but it holds no answer the question allows.",
+    otherDetails:
+      "The answered ask does not show the command that was sent, so its answer starts nothing.",
+    askingAgain: (name: string) =>
+      `"${name}" has changed since the ask was sent, so that answer starts nothing. Asking once more.`,
+    /** First in the line about a command, when beepy cannot tell all that it does. */
+    notAllKnown: "Beepy cannot check a part of it.",
+    /** Then the files that are compared again right before the start. It never says that one of them is what runs. */
+    compared: (names: string, more: number) =>
+      `Beepy only checks that these files are unchanged before the line starts: ${names}${more === 0 ? "" : ` and ${String(more)} more`}.`,
+    /** The same when no name can be shown. */
+    comparedCount: (count: number) =>
+      `Beepy only checks that ${count === 1 ? "1 file is" : `${String(count)} files are`} unchanged before the line starts.`,
+    comparedNone: "Beepy compared no files.",
+    /** What the caller says about the command, so that nobody takes it for Beepy's own word. */
+    senderSays: (text: string) => `Sender says: ${quoted(text)}`,
+    /** In front of all that in the second ask, as long as there is room for it. */
+    changedSince: (name: string | null): readonly string[] => [
+      ...(name === null ? [] : [`Asked again: ${name} changed after the first answer.`]),
+      "Asked again: a file that Beepy checks changed after the first answer.",
+      "Asked again: a file changed.",
+    ],
+    ended: { ok: "Finished", failed: "Failed", stopped: "Stopped" },
     cancelledBy: {
       sender: "The ask was canceled by its sender.",
       member: "The ask was canceled by an Owner or Admin.",
@@ -773,6 +885,62 @@ command runs anyway (--strict makes a successful command exit 1 then).
     ask_already_answered: (what: string) => `This ask was already answered: ${what}.`,
     ask_already_answered_hint:
       "That answer does not count now. To ask again, use a new --idempotency-key.",
+    ask_text_with_runs: "With a command Beepy writes the text: leave out your own, and --body.",
+    ask_text_with_runs_hint: "Say more with --about, --changes and --checks, or with --data.",
+    ask_stdin_twice: "Only one of --body and --data can read stdin (-).",
+    data_file_unreadable: "Could not read the --data file.",
+    runs_missing: (flag: string) =>
+      `${flag} needs the command it is about: --runs, or the command itself after --.`,
+    runs_empty: "--runs is empty.",
+    runs_too_long: (count: string) =>
+      `The command has ${count} characters as it is shown; an ask takes up to 4000.`,
+    runs_unseen_character: (character: string) =>
+      `The command holds a character nobody can see or tell from a space (${character}), so nothing was sent.`,
+    detail_line_invalid: (flag: string) =>
+      `${flag} takes one line, not empty and without characters nobody can see.`,
+    // 200 on the ask, less the words that mark it as the sender's.
+    detail_line_too_long: (flag: string) => `${flag} takes up to 185 characters.`,
+    secret_not_plain: (flag: string) =>
+      `${flag} seems to hold a secret that cannot be hidden safely, so nothing was sent.`,
+    secret_not_plain_hint:
+      "Name a variable instead, in single quotes: --runs './x --token \"$TOKEN\"'",
+    secret_may_run: "What looks like a secret there may be what runs, so nothing was sent.",
+    secret_may_run_hint: "Put the secret into a variable before, outside this line.",
+    password_takes_no_value:
+      "Not sent: --password takes no value here, so the next word is no password.",
+    password_takes_no_value_hint:
+      "Put --password in front of another option: dropdb --password -h db shop",
+    command_empty: "There is no command after --, so nothing was sent.",
+    command_with_runs:
+      "Give the command once: after -- (beepy starts it), or in --runs (it does not).",
+    command_no_wait:
+      "With a command after -- beepy has to wait for the answer: leave out --no-wait.",
+    command_outlives_wait: "With a command the ask must end with the wait.",
+    command_outlives_wait_hint: "Use --wait of 1m or more, and --expires-in of at most the wait.",
+    command_own_key: "A command takes no --idempotency-key: each yes counts for one start.",
+    command_not_found: (program: string) =>
+      `There is no program "${program}" to start, so nothing was sent.`,
+    command_not_found_hint:
+      "It starts without a shell: name a program or script, or use sh -c '…'.",
+    command_line_break: "Windows cannot pass a line break on to this program, so nothing was sent.",
+    command_secret_not_plain:
+      "The command seems to hold a secret that cannot be hidden: nothing was sent.",
+    command_secret_not_plain_hint:
+      "Let the command read the secret itself, from a variable or a file.",
+    command_file_unreadable: (name: string) =>
+      `Could not read "${name}", which the command names, so nothing was started.`,
+    command_files_too_slow:
+      "Reading the files the command names took too long: nothing was started.",
+    command_file_gone: (name: string) =>
+      `"${name}" is gone since the ask was sent, so nothing was started.`,
+    command_changed_again: (name: string) =>
+      `"${name}" has changed again since the ask was sent, so nothing was started.`,
+    command_no_time: (name: string) =>
+      `"${name}" has changed since the ask was sent, and less than a minute is left to ask again, so nothing was started.`,
+    command_too_late: "The wait was over before the answer was read, so nothing was started.",
+    command_not_started: (why: string) => `The command did not start: ${why}.`,
+    details_not_supported: "This Beepy API cannot show the command yet; the ask is void.",
+    details_not_the_same: "Beepy does not show the command as it was sent; the ask is void.",
     forExample: "For example:",
     askExample: 'beepy ask "Deploy?" --confirm --wait',
     ask_confirm_mixed: "--confirm is Approve / Deny only: leave out --option and --allow-text.",
@@ -825,6 +993,16 @@ command runs anyway (--strict makes a successful command exit 1 then).
     usage_invalid: (detail: string) => detail,
     mcp_url_invalid: "BEEPY_MCP_URL is not a usable address.",
     mcp_url_insecure: "BEEPY_MCP_URL must use https (http only for 127.0.0.1, ::1 or localhost).",
+    hook_input_missing:
+      "beepy agent hook is for Claude Code to start: see beepy agent hook --help.",
+    hook_request_unreadable:
+      "beepy agent hook could not read this request, so the step is blocked.",
+    hook_wait_too_short: "beepy agent hook takes a --wait of 1m or more.",
+    hook_stopped: "Stopped before the ask was sent.",
+    hook_command_too_long: "The command is too long to show on the phone.",
+    hook_folder_unclear: "The name of the folder cannot be shown as it is.",
+    hook_event_unknown: (event: string) =>
+      `beepy agent hook works under PreToolUse only, not under "${event}". Check the hooks in your Claude Code settings.`,
     agent_not_found: (scope: string) =>
       `No coding agent found ${scope === "user" ? "in your home folder" : "in this folder"}. Name one: --agent claude-code, cursor, codex or all.`,
     agent_path_linked: (path: string) =>

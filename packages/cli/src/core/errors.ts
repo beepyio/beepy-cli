@@ -32,6 +32,35 @@ export type CliErrorCode =
   | "ask_question_missing"
   | "ask_confirm_mixed"
   | "ask_already_answered"
+  | "ask_text_with_runs"
+  | "ask_stdin_twice"
+  | "data_file_unreadable"
+  | "runs_missing"
+  | "runs_empty"
+  | "runs_too_long"
+  | "runs_unseen_character"
+  | "detail_line_invalid"
+  | "detail_line_too_long"
+  | "secret_not_plain"
+  | "secret_may_run"
+  | "password_takes_no_value"
+  | "command_empty"
+  | "command_with_runs"
+  | "command_no_wait"
+  | "command_outlives_wait"
+  | "command_own_key"
+  | "command_not_found"
+  | "command_line_break"
+  | "command_secret_not_plain"
+  | "command_file_unreadable"
+  | "command_files_too_slow"
+  | "command_file_gone"
+  | "command_changed_again"
+  | "command_no_time"
+  | "command_too_late"
+  | "command_not_started"
+  | "details_not_supported"
+  | "details_not_the_same"
   | "option_invalid"
   | "option_count"
   | "option_duplicate"
@@ -65,6 +94,13 @@ export type CliErrorCode =
   | "usage_invalid"
   | "mcp_url_invalid"
   | "mcp_url_insecure"
+  | "hook_input_missing"
+  | "hook_request_unreadable"
+  | "hook_event_unknown"
+  | "hook_wait_too_short"
+  | "hook_stopped"
+  | "hook_folder_unclear"
+  | "hook_command_too_long"
   | "agent_not_found"
   | "agent_path_linked"
   | "config_dir_unsafe"
@@ -85,6 +121,25 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "ask_title_missing",
   "ask_question_missing",
   "ask_confirm_mixed",
+  "ask_text_with_runs",
+  "ask_stdin_twice",
+  "runs_missing",
+  "runs_empty",
+  "runs_too_long",
+  "runs_unseen_character",
+  "detail_line_invalid",
+  "detail_line_too_long",
+  "secret_not_plain",
+  "secret_may_run",
+  "password_takes_no_value",
+  "command_empty",
+  "command_with_runs",
+  "command_no_wait",
+  "command_outlives_wait",
+  "command_own_key",
+  "command_not_found",
+  "command_line_break",
+  "command_secret_not_plain",
   "option_invalid",
   "option_count",
   "option_duplicate",
@@ -135,7 +190,11 @@ export class CliError extends Error {
 }
 
 /** The API answered with a problem (RFC 9457), and the API could not be reached: the SDK's error classes. */
-export { BeepyApiError as ApiError, BeepyNetworkError as NetworkError } from "@beepyio/sdk";
+export {
+  BeepyApiError as ApiError,
+  BeepyDetailsError as DetailsError,
+  BeepyNetworkError as NetworkError,
+} from "@beepyio/sdk";
 
 /** The API itself says that the key no longer works. A bare 401 is not that: a proxy or gateway sends those too. */
 export function isKeyGone(error: unknown): boolean {

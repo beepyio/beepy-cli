@@ -39,6 +39,8 @@ const ended = (code: string, ask: Fields) => json(409, { code, title: "t", statu
 interface Setup {
   /** What the API answers to the cancel; it cancels the ask when left out. */
   readonly cancel?: (ask: Fields, tries: number) => Response | Promise<Response>;
+  /** An Approve comes, and Ctrl-C is handed over only once the CLI has stopped listening for it. */
+  readonly late?: boolean;
 }
 
 /** Runs `beepy ask` and presses Ctrl-C at its first wait call. */
@@ -71,6 +73,7 @@ async function stopped(args: readonly string[], o: Setup = {}) {
       const done = { ...ask, status: "cancelled", cancelled_by: "sender" };
       return o.cancel === undefined ? json(200, done) : o.cancel(ask, cancels);
     }
+    if (o.late === true) return json(200, { ...ask, ...approvedAt("14:43") });
     interrupt();
     return json(200, { ...ask, retry_after_s: 10 });
   };
@@ -79,7 +82,10 @@ async function stopped(args: readonly string[], o: Setup = {}) {
     now: () => START,
     onInterrupt: (handler) => {
       interrupt = handler;
-      return () => undefined;
+      return () => {
+        if (o.late === true) handler();
+        return Promise.resolve();
+      };
     },
     env: { BEEPY_API_KEY: LIVE_KEY, TZ: "UTC" },
   });
@@ -249,6 +255,15 @@ describe("an answer that comes in the same moment as Ctrl-C", () => {
     const api = { beepy: { asks: { waitForAnswer: waiting } } } as unknown as Api;
     const result = await waitForAnswer(api, answered, { waitMs: 1_000, stop: stop.signal });
     expect(result).toEqual({ ask: answered, end: "interrupted" });
+  });
+
+  it("counts also when it is handed over only at the end", async () => {
+    const { code, calls, stdout } = await stopped(["--confirm"], { late: true });
+    expect(code).toBe(130);
+    expect(calls).not.toContain(CANCEL);
+    expect(stdout).toBe(
+      "! Stopped waiting. The ask already had an answer, which starts nothing: Approved by Dana Whitfield at 14:43.\n",
+    );
   });
 
   it("needs no cancel", async () => {

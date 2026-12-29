@@ -88,13 +88,14 @@ No browser (server, CI, AI agent)? Make an API key in the web dashboard and set 
 | `beepy agent setup`           | Install the Beepy skill in Claude Code, Cursor or Codex; `--mcp` adds `beepy mcp`    |
 | `beepy agent status`          | Show what `agent setup` installed and whether it is up to date                       |
 | `beepy agent remove`          | Take out what `agent setup` installed; nothing else is touched                       |
+| `beepy agent hook`            | For Claude Code: approve a shell command on your phone before it runs                |
 | `beepy completion <shell>`    | Print a completion script for `bash`, `zsh` or `fish`                                |
 
 Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`, nothing printed on success), `--debug` (each request on stderr) and `--help`. `beepy <command> --help` lists every option with examples.
 
 ## Exit codes
 
-`beepy ask --confirm` waits for the answer and exits 0 only on Approve, 5 on Deny, never 0 without an answer. An Approve by a stand-in counts too; the result line shows it. A code never changes its meaning.
+`beepy ask --confirm` waits for the answer and exits 0 only on Approve, 5 on Deny, never 0 without an answer. An Approve by a stand-in counts too; the result line shows it. With `-- <command>` behind the question the ask shows that command, an Approve starts exactly it, and the exit code is then the command's own. A code never changes its meaning.
 
 <p align="center">
   <picture>
@@ -125,6 +126,7 @@ Every command takes `--json`, `--profile <name>`, `--no-color`, `--quiet` (`-q`,
 ## Use with AI agents and scripts
 
 - **Coding agents:** `beepy agent setup --mcp` installs the Beepy skill in Claude Code, Cursor or Codex and adds `beepy mcp`; `beepy agent remove` takes it out. [Coding agents](docs/reference.md#coding-agents-beepy-agent-setup) · [MCP server](docs/reference.md#mcp-server-for-ai-agents-beepy-mcp).
+- **Approve what Claude Code runs:** with `beepy agent hook` in its settings, Claude Code shows you a command on your phone first and runs it only after your Approve. [How to set it up, and what it does not cover](docs/reference.md#approving-what-claude-code-runs-beepy-agent-hook).
 - **No browser, no prompts:** set `BEEPY_API_KEY` and `BEEPY_CHANNEL`; no command asks for input on the terminal. [Environment](docs/reference.md#environment).
 - **From TypeScript:** [`@beepyio/sdk`](packages/sdk/README.md) sends posts and asks, waits for the answer and checks webhooks in your own code.
 - **Machine-readable:** `--json` prints one JSON object on stdout; `--dry-run` sends nothing; `--quiet` prints nothing on success. [JSON output](docs/reference.md#json-output) · [Dry run](docs/reference.md#dry-run).

@@ -62,4 +62,13 @@ describe("help text", () => {
     }
     expect(early).toEqual([]);
   });
+
+  it("has no running text wider than 80 columns", async () => {
+    const wide = [...(await everyHelp())].flatMap(([command, text]) =>
+      text
+        .split("\n")
+        .flatMap((line) => (prose(line) && line.length > WIDTH ? [`${command}: "${line}"`] : [])),
+    );
+    expect(wide).toEqual([]);
+  });
 });

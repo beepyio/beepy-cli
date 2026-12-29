@@ -15,7 +15,9 @@ import { keyInUse, renderError, type ErrorAfter, type KeyInUse } from "./render.
 export interface Context {
   readonly io: Io;
   readonly rt: Runtime;
-  /** One of the named exit codes, or for `beepy run` the wrapped command's own code. */
+  /** The arguments as they were typed: only they tell where the `--` stood. */
+  readonly args: readonly string[];
+  /** One of the named exit codes, or the own code of a command that beepy started. */
   exitCode: number;
   /** The terminal's background once a command found it (the update notice after it uses the same). */
   background?: Background | null;

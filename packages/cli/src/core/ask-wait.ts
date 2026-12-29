@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { approved, BeepyApiError, type Ask, type AskQuestion } from "@beepyio/sdk";
+import {
+  approved,
+  approvedFor,
+  BeepyApiError,
+  type Ask,
+  type AskDetailsInput,
+  type AskQuestion,
+} from "@beepyio/sdk";
 import { MAX_TRIES, type Api } from "./api.js";
+import { stillShows } from "./ask-details.js";
 import { APPROVE, CONFIRM_KEY } from "./ask-input.js";
 import { ExitCode } from "./exit-codes.js";
 
@@ -119,15 +127,23 @@ function answersQuestion(ask: Ask, question: AskQuestion): boolean {
  * The exit code of a wait. `--confirm` exits 0 only on Approve (the SDK's `approved`): any other answer counts as
  * Deny (5), and every other end is non-zero, so `beepy ask --confirm … && deploy` never deploys on anything else.
  * Without it, 0 needs an answer that the question allows. An end or an answer this version does not know is a failure
- * (1): nothing may fall through to 0.
+ * (1): nothing may fall through to 0. With `details` (what was sent), an answer to an ask that shows another command or
+ * place is a failure too.
  */
-export function askExitCode(result: WaitResult, question: AskQuestion, confirm: boolean): ExitCode {
+export function askExitCode(
+  result: WaitResult,
+  question: AskQuestion,
+  confirm: boolean,
+  details?: AskDetailsInput,
+): ExitCode {
+  const yes = { question: CONFIRM_KEY, option: APPROVE };
   const { ask } = result;
   switch (result.end) {
     case "answered":
       if (answersOf(ask) === null) return ExitCode.Failure;
+      if (details !== undefined && !stillShows(ask, details)) return ExitCode.Failure;
       if (confirm)
-        return approved(ask, { question: CONFIRM_KEY, option: APPROVE })
+        return (details === undefined ? approved(ask, yes) : approvedFor(ask, details, yes))
           ? ExitCode.Ok
           : ExitCode.AskDenied;
       return answersQuestion(ask, question) ? ExitCode.Ok : ExitCode.Failure;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { Command, CommanderError, Help, Option } from "commander";
+import { HOOK_BLOCKS, isHookCall } from "./commands/agent-hook.js";
 import { commands, type Context } from "./commands/index.js";
 import { problemJson } from "./commands/render.js";
 import { startUpdateNotice } from "./commands/update-notice.js";
@@ -14,6 +15,8 @@ import { messages } from "./i18n/index.js";
 import type { Io } from "./ui/io.js";
 import { jsonText } from "./ui/layout.js";
 import { createOutput } from "./ui/output.js";
+
+export { endWith } from "./core/end.js";
 
 /**
  * The `beepy` program with its global options and every command. A usage error the parser finds prints nothing itself
@@ -34,9 +37,11 @@ export function createProgram(ctx: Context, jsonErrors = false): Command {
     .option("--debug", messages.options.debug)
     .configureHelp({
       showGlobalOptions: true,
-      // `ask` parses its question as optional (for its own hints) but lists it as required, as its usage line does.
+      // `ask` parses its question as optional (for its own hints) but lists it as required, as its usage line does; the command after `--` stands only there.
       subcommandTerm: (command) =>
-        command.name() === "ask" ? `ask ${command.usage()}` : new Help().subcommandTerm(command),
+        command.name() === "ask"
+          ? `ask ${command.usage().replace(/ \[-- .*/, "")}`
+          : new Help().subcommandTerm(command),
     })
     .addHelpText("after", messages.program.environment)
     .exitOverride()
@@ -93,7 +98,7 @@ export async function run(
         io.err(`${line}\n`);
       })
     : base;
-  const ctx: Context = { io, rt, exitCode: ExitCode.Ok };
+  const ctx: Context = { io, rt, args, exitCode: ExitCode.Ok };
   const jsonErrors = hasFlag(args, "--json");
   const program = createProgram(ctx, jsonErrors);
   const updateNotice = startUpdateNotice(ctx, args);
@@ -102,12 +107,16 @@ export async function run(
     await program.parseAsync(args, { from: "user" });
     code = ctx.exitCode;
   } catch (error) {
-    if (!(error instanceof CommanderError)) throw error;
+    if (!(error instanceof CommanderError)) {
+      if (!isHookCall(args)) throw error;
+      io.err(`${messages.errors.hook_request_unreadable}\n`);
+      return HOOK_BLOCKS;
+    }
     code = error.exitCode === 0 ? ExitCode.Ok : ExitCode.Usage;
     if (code === ExitCode.Usage) printUsageError(error, args, jsonErrors, io, rt);
   }
   await updateNotice();
-  return code;
+  return code !== ExitCode.Ok && isHookCall(args) ? HOOK_BLOCKS : code;
 }
 
 /**

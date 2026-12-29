@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Joystery Ltd
 export { createBeepyClient, DEFAULT_BASE_URL } from "./client.js";
 export type { BeepyClient, BeepyClientOptions } from "./client.js";
-export { approved } from "./approval.js";
-export type { ApprovedOptions } from "./approval.js";
+export { approved, approvedFor } from "./approval.js";
+export type { AboutToStart, ApprovedOptions } from "./approval.js";
 export { createBeepy } from "./beepy.js";
 export type {
   AskListParams,
@@ -26,6 +26,7 @@ export type {
 } from "./beepy.js";
 export {
   BeepyApiError,
+  BeepyDetailsError,
   BeepyNetworkError,
   BeepyWebhookError,
   networkReason,
@@ -45,7 +46,10 @@ export type {
   AppStatus,
   Ask,
   AskAnswer,
+  AskChange,
   AskCreate,
+  AskDetails,
+  AskDetailsInput,
   AskEscalation,
   AskOption,
   AskPage,

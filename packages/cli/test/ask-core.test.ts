@@ -128,12 +128,12 @@ describe("the process runtime", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
-  it("adds a Ctrl-C handler and takes it away again", () => {
+  it("adds a Ctrl-C handler and takes it away again", async () => {
     const rt = processRuntime();
     const before = process.listenerCount("SIGINT");
     const off = rt.onInterrupt(() => undefined);
     expect(process.listenerCount("SIGINT")).toBe(before + 1);
-    off();
+    await off();
     expect(process.listenerCount("SIGINT")).toBe(before);
   });
 
@@ -149,7 +149,7 @@ describe("the process runtime", () => {
         for (const listener of added()) listener("SIGINT");
       };
       signal();
-      off();
+      void off();
       return { exit, handler, added, signal };
     };
     afterEach(() => {

@@ -141,6 +141,7 @@ function setup(
       handler = h;
       return () => {
         handler = null;
+        return Promise.resolve();
       };
     },
     raise: (signal) => {
