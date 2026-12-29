@@ -482,20 +482,121 @@ describe("a name that only holds a word for a secret", () => {
     },
   );
 
-  // `_PWD` is a folder as often as a password, so nothing that went through before is refused for it.
-  it.each([
+  // `_PWD` is a folder as often as a password: what can be one, or is made by the shell, stays as it is.
+  const FOLDERS = [
     "HOST_PWD=/srv/app docker compose up",
+    "HOST_PWD='/srv/my app' docker compose up",
+    "HOST_PWD=. docker compose up",
+    "HOST_PWD=../app docker compose up",
+    "HOST_PWD=~ docker compose up",
+    "HOST_PWD=~/app docker compose up",
+    "HOST_PWD=~ann/app docker compose up",
+    "HOST_PWD=.config docker compose up",
+    String.raw`HOST_PWD='C:\Users\ann' docker compose up`,
+    String.raw`HOST_PWD='\\nas\share' docker compose up`,
+    String.raw`set HOST_PWD=%CD%\app`,
+    String.raw`$env:HOST_PWD="$env:USERPROFILE\app"`,
     "HOST_PWD=$(pwd) docker compose up",
+    "HOST_PWD=$(git rev-parse --show-toplevel) docker compose up",
+    'HOST_PWD="$(cd "$(dirname "$0")" && pwd)" docker compose up',
+    "HOST_PWD=`pwd` docker compose up",
     'HOST_PWD="$PWD/app" docker compose up',
+    'HOST_PWD="$HOME/my app" docker compose up',
     "HOST_PWD=$PWD docker compose up",
+    "HOST_PWD=${PWD}/app docker compose up",
+    "HOST_PWD=${PWD%/*} docker compose up",
+    "HOST_PWD=$BASE$SUB docker compose up",
+    "HOST_PWD=$1 docker compose up",
+    "HOST_PWD=$PWD-old docker compose up",
+    "HOST_PWD=${PWD}.old docker compose up",
+    "(export HOST_PWD=$PWD)",
+    "docker run -v $HOST_PWD:$PWD:ro app",
+    "docker run -v ${HOST_PWD}:${WORKDIR}:ro app",
+    "HOST_PWD=${HOST_PWD:-$PWD} docker compose up",
+    "HOST_PWD=${HOST_PWD:-$(git rev-parse --show-toplevel)} docker compose up",
+    "HOST_PWD=${HOST_PWD:-/srv/app} docker compose up",
+    '[ -z "${DB_PASS:-}" ] && ./x',
+    `bash -c 'HOST_PWD='"$PWD/app"' docker compose up'`,
+    String.raw`bash -c "HOST_PWD=\$(pwd) docker compose up"`,
+    String.raw`bash -c "HOST_PWD=\$PWD docker compose up"`,
+    "HOST_PWD_OLD=$(pwd) docker compose up",
     "FIRST_PASS= ./x",
-  ])("leaves a folder or a command behind a short word as it is: %s", (command) => {
+    "npm test -- --tests_passed='a b!'",
+  ];
+  it.each(FOLDERS)("leaves a folder or a command behind a short word as it is: %s", (command) => {
     expect(maskCommand(command)).toEqual({ text: command, hidden: 0 });
   });
   it("does so in a list of words", () => {
-    const list = ["env", "HOST_PWD=/srv/my app", "HOST_PWD=$(pwd)"];
+    const list = [
+      "env",
+      "HOST_PWD=/srv/my app",
+      "HOST_PWD=$(pwd)",
+      "HOST_PWD=$HOME/my app",
+      "HOST_PWD=${HOST_PWD:-$PWD}",
+      "HOST_PWD=~",
+      "HOST_PWD=..",
+      "tests_passed=a b!",
+    ];
     expect(maskWords(list)?.map(({ text }) => text)).toEqual(list);
   });
+
+  const SHORT_NAMES = [
+    "DB_PASS",
+    "MYSQL_PWD",
+    "DB_PASS_PROD",
+    "DB_PASS_ADMIN",
+    "MYSQL_PWD_READONLY",
+    "db.pass",
+    "db-pass",
+    "smtp-pwd-eu",
+  ];
+  const SIGNS = [
+    ..."P@ss!9x hunter#2 p*ss (x9) a|b <x>9 x^9 9{x} [x]9 x?9 .ss!9x ~P@ss!9x $ecret!9x P$$w0rd".split(
+      " ",
+    ),
+    String.raw`p\9x`,
+    "$a$b!9",
+    "${A}P@ss!9x",
+    "$ecret-9x",
+    "$ECRET!9x",
+    "correct horse",
+    "x;9",
+    "-P@ss!9x",
+    "https://x9.test/a",
+  ];
+  it.each(SHORT_NAMES)("never shows a value with a sign behind a short word: %s", (name) => {
+    for (const value of SIGNS) {
+      const lines = [...FORMS(name, `'${value}'`), `export ${name}='${value}'`].filter(
+        (line) => !line.startsWith("curl"),
+      );
+      for (const line of lines) expect([line, maskCommand(line)]).toEqual([line, null]);
+      for (const word of [`${name}=${value}`, `--${name}=${value}`])
+        expect([word, maskWords(["env", word, "./x"])]).toEqual([word, null]);
+    }
+  });
+  it.each([
+    'export DB_PASS_ADMIN="P@ss!9x"',
+    "DB_PASS=P@ss!9x ./x",
+    String.raw`DB_PASS=P@ss\!9x ./x`,
+    "DB_PASS=$'P@ss!9x' ./x",
+    String.raw`DB_PASS="\$ecret9x" ./x`,
+    "DB_PASS='P@ss!9x",
+    "DB_PASS=${DB_PASS:-P@ss!9x} ./x",
+    `curl -d '{"db_pass":"P@ss!9x"}' https://x.test`,
+    `bash -c "DB_PASS='P@ss!9x' ./x"`,
+  ])("nor in another way to write it: %s", (command) => {
+    expect(maskCommand(command)).toBeNull();
+  });
+
+  it.each(["$A", "\\\\$A", "${A}", "${A:-", "%A%", "\\\\", "~a", "$A:"])(
+    "reads a long value behind a short word in linear time: %s",
+    (part) => {
+      const start = performance.now();
+      maskCommand(`DB_PASS='${part.repeat(20_000)}!' ./x`);
+      maskWords(["env", `DB_PASS=${part.repeat(20_000)}!`]);
+      expect(performance.now() - start).toBeLessThan(1_000);
+    },
+  );
 
   it("hides no more than before in output", () => {
     expect(maskSecrets("DB_PASS=abc123 TOKEN_V2=abc123", null)).toBe("DB_PASS=abc123 TOKEN_V2=…");

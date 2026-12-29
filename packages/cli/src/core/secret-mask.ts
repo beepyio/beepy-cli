@@ -435,15 +435,38 @@ const hidesOrThrows: Decide = ({ value, named, shape, isOpen }) => {
   return true;
 };
 
-/** A short word stands for a folder too (`HOST_PWD=$(pwd)`), so what is not plain behind it is no reason to refuse. */
+/** What a folder or a variable may end with, or go on behind: `$PWD/app`, `${HOST_PWD:-$PWD}`, but not `$ecret!9`. */
+const PATH_GOES_ON = String.raw`(?:["']?$|[/}]|\\[\w.])`;
+/** `/srv/my app`, `.`, `../app`, `~ann/app`, `C:\app`, `\\nas\app`. */
+const FOLDER = new RegExp(
+  String.raw`^["']?(?:/|[.~][\w.-]*${PATH_GOES_ON}|[A-Za-z]:[\\/]|\\{2,16}[\w.-]+\\)`,
+);
+/** `${PWD}`, `${PWD%/*}`; a value may be cut at a space in it. */
+const IN_BRACES = String.raw`\\{0,16}\$\{[#!]?\w+(?:[^\w}][^}]*)?(?:\}|$)`;
+/**
+ * `$(pwd)`, `` `pwd` ``, `$PWD/app`, `${PWD%/*}`, `$1`, `%CD%\app`. Only a name in capitals or in `{…}` may go on with
+ * another sign (`$PWD:ro`, `$PWD-old`) or stand behind a `\`, as inside of quotes for another shell: `"\$ecret"` and
+ * `'$ecret-9'` are passwords. No two forms in a group begin alike, so a long value costs linear time.
+ */
+const MADE_BY_SHELL = new RegExp(
+  [
+    String.raw`^["']?\\{0,16}(?:\$\(|${"`"})`,
+    String.raw`^["']?(?:\$(?:env:)?[A-Za-z_]\w*|\\{1,16}\$[A-Z_][A-Z0-9_]*|\$[\d@*]|%[A-Za-z_]\w*%|${IN_BRACES})+${PATH_GOES_ON}`,
+    String.raw`^["']?(?:\\{0,16}\$[A-Z_][A-Z0-9_]*|${IN_BRACES})+[).:-]`,
+  ].join("|"),
+);
+/** The short words for a password stand for a folder too: `HOST_PWD=/srv/app`, `HOST_PWD=$(pwd)`. */
+const isFolder = (value: string): boolean => FOLDER.test(value) || MADE_BY_SHELL.test(value);
+
+/** As {@link hidesOrThrows}, but a folder behind a short word is shown, and is no reason to refuse. */
 const hidesPlain: Decide = (found) => {
-  if (!isByShortWord(bareName(found.named?.name ?? ""))) return hidesOrThrows(found);
-  try {
-    return hidesOrThrows(found);
-  } catch (error) {
-    if (error instanceof NotPlain) return false;
-    throw error;
-  }
+  const { value, named } = found;
+  if (named === undefined || !isByShortWord(bareName(named.name))) return hidesOrThrows(found);
+  // `${HOST_PWD:-/srv/app}`: what stands in for a variable without a value, which may be nothing.
+  const isDefault = named.name.endsWith(":") && /^[-=+?]/.test(value);
+  const given = isDefault ? value.slice(1) : value;
+  if (isFolder(given) || (isDefault && given.startsWith("}"))) return false;
+  return hidesOrThrows(found);
 };
 
 /** A command as it is shown to the person who approves it. */
@@ -564,7 +587,7 @@ function secretIn(word: string, { previous, mysql, curl, ghSecret }: Before): Cu
   const named = NAMED_WORD.exec(word);
   const [, lead = "", value = ""] = named ?? [];
   if (named === null || pointsElsewhere(lead) || LISTS_MORE.test(word)) return null;
-  if (isByShortWord(bareName(lead)) && (!PLAIN.test(value) || PLACE.test(value))) return null;
+  if (isByShortWord(bareName(lead)) && isFolder(value)) return null;
   return isOrdinary(lead, value) ? null : { lead, value };
 }
 
