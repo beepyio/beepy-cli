@@ -156,14 +156,15 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
       expect((await type(CTRL_C, { delay })).ran).toBe(false);
   });
 
-  // The wait ends 245 ms after the question: on a busy computer the last answer may miss it, so it may try again.
+  // The wait ends 245 ms after the question. The latest answer comes at 150 ms, not just before the end: a busy computer
+  // types it late, and one that comes after the end is the shell's. terminal-query.test.ts holds the length of the wait.
   it.each([
     [30, 0],
     [120, 0],
     [120, 60],
-    [235, 0],
-    [235, 60],
-    [235, 200],
+    [150, 0],
+    [150, 60],
+    [150, 120],
   ])(
     "leaves nothing of an answer after %i ms for the shell, with a Ctrl-C after %i ms",
     { retry: 4 },

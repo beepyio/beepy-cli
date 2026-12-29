@@ -16,7 +16,7 @@ const CTRL_C = "\x03";
 /** How long the signal may take to end the program. */
 const SIGNAL_MS = 100;
 
-/** What was typed in raw mode and is not read yet; never waits for more. */
+/** What lies in the terminal and is not read yet; never waits for more. Without raw mode, whole lines only. */
 function unread(): string {
   try {
     const fd = openSync("/dev/tty", constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
@@ -42,8 +42,9 @@ function interrupt(): void {
  * Asks the controlling terminal for its background colour and returns its raw answer ("" when it gave none in
  * `timeoutMs`), or null when there is no terminal to ask. The terminal is read in raw mode (nothing is echoed) until
  * its DA1 answer, which comes after any OSC 11 answer: the answer is never left for the shell or a wrapped command to
- * read. A terminal that does not answer in time is still read up to {@link DRAIN_MS} for a late answer. A Ctrl-C typed
- * meanwhile ends the program as at any other time, once the answer is read or the wait is over.
+ * read. A terminal that does not answer in time is still read up to {@link DRAIN_MS} for a late answer. Both times
+ * count from the question. A Ctrl-C typed meanwhile ends the program as at any other time, once the answer is read or
+ * the wait is over.
  */
 export function queryBackground(timeoutMs: number): Promise<string | null> {
   let fd: number;
@@ -59,39 +60,47 @@ export function queryBackground(timeoutMs: number): Promise<string | null> {
     let input = "";
     let answer: string | null = null;
     let done = false;
+    const timers: NodeJS.Timeout[] = [];
     const finish = () => {
       if (done) return;
       done = true;
-      clearTimeout(answerTimer);
-      clearTimeout(drainTimer);
+      timers.forEach(clearTimeout);
       tty.off("data", onData);
+      // On a busy computer the time can be over before what came in time is read, so what still lies there counts. It
+      // must be read in raw mode: after it, a line without its end stays in the terminal, for the shell.
+      let rest = unread();
       try {
         tty.setRawMode(false);
       } catch {
         // The terminal is gone; nothing is left to restore.
       }
       // From here on a Ctrl-C is a signal again. One typed just before may still wait as a byte.
-      const isInterrupted = (input + unread()).includes(CTRL_C);
+      rest += unread();
       tty.destroy();
-      if (isInterrupted) interrupt();
-      else resolve(answer ?? input);
+      input += rest;
+      if (input.includes(CTRL_C)) interrupt();
+      else resolve(rest === "" ? (answer ?? input) : input);
     };
     const onData = (chunk: Buffer) => {
       input += chunk.toString("latin1");
       // A Ctrl-C waits for the answer too: one that comes after the end would be typed into the shell.
       if (DA1_ANSWER.test(input)) finish();
     };
-    // In time: what came so far is the answer; later bytes are only swallowed.
-    const answerTimer = setTimeout(() => {
-      answer = input;
-    }, timeoutMs);
-    const drainTimer = setTimeout(finish, timeoutMs + DRAIN_MS);
     tty.on("data", onData);
     tty.on("error", finish);
     try {
       writeSync(fd, QUESTION);
     } catch {
       finish();
+      return;
     }
+    // Only now: a busy computer can take long to get here, and the terminal has its whole time from the question on.
+    timers.push(
+      // In time: what came so far is the answer; later bytes are only swallowed.
+      setTimeout(() => {
+        answer = input;
+      }, timeoutMs),
+      setTimeout(finish, timeoutMs + DRAIN_MS),
+    );
   });
 }
