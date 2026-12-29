@@ -21,6 +21,13 @@ const UNCLEAR =
   // eslint-disable-next-line no-misleading-character-class -- each is looked for by itself
   /[\p{C}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u0334-\u0338\u20d0-\u20ff\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]|(?<![\p{L}\p{M}])\p{M}|(?! )\p{Zs}|^ | $| (?= )|(?<= ) /gu;
 
+/** All that may have to be written out: always, or only as an own `…` or as a letter outside ASCII. */
+const WRITTEN_OUT = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class -- as in UNCLEAR
+  String.raw`[\\']|${UNCLEAR.source}|(?<dots>…)|(?<letter>\P{ASCII})`,
+  "gu",
+);
+
 const SHORT: Readonly<Record<string, string>> = {
   "\n": "\\n",
   "\r": "\\r",
@@ -44,10 +51,12 @@ function written(character: string): string {
  */
 export function quoteWord(word: string, hidden = false): string {
   if (word === "") return "''";
-  let out = word.replace(/[\\']/g, written).replace(UNCLEAR, written);
-  if (!hidden) out = out.replaceAll("…", written);
   // The same letters can be stored in two ways that look the same: only the usual one is shown as it is.
-  if (word.normalize("NFC") !== word) out = out.replace(/[^\0-\x7f…]/gu, written);
+  const isUsual = word.normalize("NFC") === word;
+  const out = word.replace(WRITTEN_OUT, (character, dots?: string, letter?: string) => {
+    const stays = (dots !== undefined && hidden) || (letter !== undefined && isUsual);
+    return stays ? character : written(character);
+  });
   if (out !== word.replaceAll("\\", "\\\\")) return `$'${out}'`;
   return BARE.test(word) && !EXPANDS.test(word) ? word : `'${word}'`;
 }
