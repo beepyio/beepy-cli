@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, realpathSync, statSync } from "node:fs";
 import { access, open, realpath, stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Words } from "./command-words.js";
 import type { Hidden } from "./secret-mask.js";
@@ -16,6 +16,7 @@ import {
   type Program,
   type Runtime,
 } from "./runtime.js";
+import { isPlainCommand, isPlainLine, type PlainWorld } from "./plain-line.js";
 import { MAX_FOLDERS, walkShellLine, walkWords, type Walk } from "./shell-walk.js";
 import { shellWords } from "./shell-words.js";
 import { windowsSystemDir } from "./windows-store.js";
@@ -106,7 +107,8 @@ async function stateOf(path: string, check?: () => void): Promise<string> {
   }
   if (isDevice(real)) return "device";
   const info = await stat(real);
-  if (info.isDirectory()) return "folder";
+  // Behind a link that takes its place, the same names are other files.
+  if (info.isDirectory()) return `folder ${real}`;
   return info.isFile() ? `file ${await hashOf(real, check)} ${real}` : "other";
 }
 
@@ -153,9 +155,6 @@ export async function readCommandFiles(rt: Runtime, words: Words): Promise<Comma
 
 /** Commands and options behind which a PowerShell line goes on in another folder. */
 const MOVES = /^(?:-C|cd|sl|pushd|chdir|(?:set|push)-location)$/i;
-/** What a PowerShell line may hold of which one cannot tell what it stands for. */
-const UNKNOWN_IN_POWERSHELL =
-  /[*?`{}()]|\$|(?:^|[\s;&|])(?:iex|invoke-expression|pwsh|powershell|popd|pop-location|(?:cd|sl|pushd|chdir|(?:set|push)-location)\s+-)/i;
 
 /** A word with its home folder and its variables filled in, as far as they are known here. */
 function filledIn(rt: Runtime, word: string): string {
@@ -173,10 +172,10 @@ function filledIn(rt: Runtime, word: string): string {
 /** How long the files of a shell line may take to read. */
 const SHELL_FILES_MS = 30_000;
 
-type Followed = Pick<
-  Walk,
-  "texts" | "programs" | "scripts" | "searchPaths" | "folders" | "isKnown"
->;
+type Followed = Pick<Walk, "texts" | "programs" | "scripts" | "searchPaths" | "folders"> & {
+  /** False when the ask has to say that a part of the line cannot be checked. */
+  readonly isKnown: boolean;
+};
 
 /** As {@link walkShellLine}, by the words alone: for PowerShell, whose lines are not read any closer. */
 function followWords(rt: Runtime, line: string): Followed {
@@ -200,21 +199,49 @@ function followWords(rt: Runtime, line: string): Followed {
     scripts: new Set(),
     searchPaths: new Set(),
     folders,
-    isKnown: !UNKNOWN_IN_POWERSHELL.test(filledIn(rt, line)),
+    isKnown: true,
   };
 }
 
 const worldOf = ({ cwd, homedir, env }: Runtime) => ({ cwd, homedir, env });
 
-/** What a line for a shell names and where it goes, as far as one can tell without running it. */
+function isRealFolder(from: string, to: string): boolean {
+  try {
+    const path = resolve(realpathSync(from), to);
+    // Behind a link, `..` leads a shell elsewhere than a program.
+    if (to.includes("..") && realpathSync(from) !== resolve(from)) return false;
+    return realpathSync(path) === path && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+const plainWorldOf = (rt: Runtime): PlainWorld => ({ ...worldOf(rt), isRealFolder });
+
+/**
+ * What a line for a shell names and where it goes, as far as one can tell without running it. `isKnown` needs two yeses:
+ * the line is understood whole, and nothing in it was found to be known only while it runs.
+ */
 export function followLine(rt: Runtime, line: string, shell: "posix" | "powershell"): Followed {
-  return shell === "posix" ? walkShellLine(line, worldOf(rt)) : followWords(rt, line);
+  const walk = shell === "posix" ? walkShellLine(line, worldOf(rt)) : followWords(rt, line);
+  const { texts, programs, scripts, searchPaths, folders } = walk;
+  const isKnown = walk.isKnown && isPlainLine(line, plainWorldOf(rt), shell);
+  return { texts, programs, scripts, searchPaths, folders, isKnown };
 }
 
 /** The same for the words of a command that starts without a shell of its own, such as `sh -c '…'`. */
 export function followCommand(rt: Runtime, words: Words): Followed {
-  return walkWords(words, worldOf(rt));
+  const walk = walkWords(words, worldOf(rt));
+  const { texts, programs, scripts, searchPaths, folders } = walk;
+  const isKnown = walk.isKnown && isPlainCommand(words, plainWorldOf(rt));
+  return { texts, programs, scripts, searchPaths, folders, isKnown };
 }
+
+/** Behind a link, `..` leads the system to another place than the names alone say. */
+const throughLink = (from: string, place: string): readonly string[] =>
+  /[^/\\.][/\\]+(?:\.[/\\]+)*\.\./.test(isAbsolute(place) ? place : `x/${place}`)
+    ? [isAbsolute(place) ? place : `${from}/${place}`]
+    : [];
 
 /** Every path that may be meant: each name from each folder, and the programs that the `PATH` leads to. */
 async function pathsOf(
@@ -226,7 +253,9 @@ async function pathsOf(
   const paths = new Set<string>();
   for (const text of texts) {
     check();
-    for (const place of placesIn(text)) for (const from of folders) paths.add(resolve(from, place));
+    for (const place of placesIn(text))
+      for (const from of folders)
+        for (const path of [resolve(from, place), ...throughLink(from, place)]) paths.add(path);
   }
   const searched = [rt.env.PATH, ...searchPaths];
   for (const text of scripts) {

@@ -259,6 +259,8 @@ describe("wrong use exits 64 before any call", () => {
     [["--runs", "x".repeat(4_001)], "has 4001 characters as it is shown; an ask takes up to 4000."],
     [["--runs", "ls \u202egnp.exe"], "(\\u202e)"],
     [["--runs", "ls\u200b"], "(\\u200b)"],
+    [["--runs", "ls\u00a0-a"], "(\\u00a0)"],
+    [["--runs", "ls\u3000-a"], "(\\u3000)"],
     [["--runs", "ls\u001b[2K"], "(\\u001b)"],
     [["--runs", "ls\rrm"], "(\\u000d)"],
     [["--runs", "ls\u{e0041}"], "(\\u{e0041})"],

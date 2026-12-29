@@ -20,11 +20,14 @@ const UNSEEN =
   // eslint-disable-next-line no-misleading-character-class -- each is looked for by itself
   /\r(?!\n)|[^\P{Cc}\t\n\r]|\u034f|[\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\uffa0\ufff0-\ufff8]|[\u{e0000}-\u{e0fff}]|(?<!\p{So})[\ufe00-\ufe0f]/u;
 
+/** Looks like a space and is none: a shell takes it for a letter, so another file could be named than one reads. */
+const NO_SPACE = /(?! )\p{Zs}/u;
+
 const length = (text: string) => Array.from(text).length;
 
 /** The first unseen character, written visibly (`\u202e`); null when there is none. */
-function unseenIn(text: string): string | null {
-  const code = UNSEEN.exec(text)?.[0].codePointAt(0);
+function unseenIn(text: string, more?: RegExp): string | null {
+  const code = (UNSEEN.exec(text) ?? more?.exec(text))?.[0].codePointAt(0);
   if (code === undefined) return null;
   const hex = code.toString(16);
   return code > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
@@ -45,7 +48,7 @@ const LINES = ["about", "where", "changes", "checks"] as const;
 /** The command as the person will see it, letter for letter but for its secrets, and how many of them are hidden. */
 function shownCommand(runs: string): { readonly text: string; readonly hidden: number } {
   if (runs.trim() === "") throw new CliError("runs_empty");
-  const unseen = unseenIn(runs);
+  const unseen = unseenIn(runs, NO_SPACE);
   if (unseen !== null) throw new CliError("runs_unseen_character", unseen);
   const masked = maskCommand(runs);
   if (masked === null || masked.hidden > MAX_HIDDEN)
@@ -59,7 +62,8 @@ function shownCommand(runs: string): { readonly text: string; readonly hidden: n
 /** One line beside the command. Spaces and line breaks at its ends go, as `$(…)` may leave some there. */
 function shownLine(flag: string, value: string): string {
   const line = value.trim();
-  if (line === "" || /[\t\n\r]/.test(line) || unseenIn(line) !== null)
+  const blank = flag === "--where" ? NO_SPACE : undefined;
+  if (line === "" || /[\t\n\r]/.test(line) || unseenIn(line, blank) !== null)
     throw new CliError("detail_line_invalid", flag);
   const masked = maskCommand(line);
   if (masked === null) throw new CliError("secret_not_plain", flag);

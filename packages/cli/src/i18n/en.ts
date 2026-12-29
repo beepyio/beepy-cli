@@ -647,7 +647,7 @@ without hiding a part of the command is not sent (exit code 64).
     askingAgain: (name: string) =>
       `"${name}" has changed since the ask was sent, so that answer starts nothing. Asking once more.`,
     /** In front of the line about a command, when the files it starts cannot all be named before it runs. */
-    notAllKnown: "Beepy cannot check a part of it: it is only known when it runs.",
+    notAllKnown: "Beepy cannot check a part of it.",
     /** The line in the second ask; the person has just said yes to the same command. */
     changedSince: (name: string | null) =>
       `Asked again: ${name ?? "a file it uses"} changed after the first answer.`,
@@ -880,7 +880,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     runs_too_long: (count: string) =>
       `The command has ${count} characters as it is shown; an ask takes up to 4000.`,
     runs_unseen_character: (character: string) =>
-      `The command holds a character nobody can see (${character}), so nothing was sent.`,
+      `The command holds a character nobody can see or tell from a space (${character}), so nothing was sent.`,
     detail_line_invalid: (flag: string) =>
       `${flag} takes one line, not empty and without characters nobody can see.`,
     detail_line_too_long: (flag: string) => `${flag} takes up to 200 characters.`,
@@ -889,7 +889,7 @@ command runs anyway (--strict makes a successful command exit 1 then).
     secret_not_plain_hint:
       "Name a variable instead, in single quotes: --runs './x --token \"$TOKEN\"'",
     secret_may_run: "What looks like a secret there may be what runs, so nothing was sent.",
-    secret_may_run_hint: "Write out what runs, so that it can stand on the ask.",
+    secret_may_run_hint: "Put the secret into a variable before, outside this line.",
     command_empty: "There is no command after --, so nothing was sent.",
     command_with_runs:
       "Give the command once: after -- (beepy starts it), or in --runs (it does not).",

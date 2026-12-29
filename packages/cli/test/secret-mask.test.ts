@@ -347,6 +347,27 @@ describe("secrets behind escaped quotes", () => {
         expect(maskCommand(`./x ${name}${quote}\n${value}${quote}`)).toBeNull();
   });
 
+  it.each([
+    [`'{"password":     "${value}"}'`],
+    [`'{"password":\t    "${value}"}'`],
+    [`'{"password"      :"${value}"}'`],
+    [`'{"password":\n  "${value}"}'`],
+    [`'{"password"\n: "${value}"}'`],
+    [`'{"password"\r\n  :\r\n  "${value}"}'`],
+    [`"{\\"password\\":\n  \\"${value}\\"}"`],
+    [`'user:         app\npassword:     ${value}'`],
+    [`'user:         app\npassword:     "${value}"'`],
+  ])("hides a value far behind its name: %#", (body) => {
+    const shown = maskCommand(`curl -d ${body} https://x.test`);
+    expect(shown?.text).toBe(`curl -d ${body.replace(value, "…")} https://x.test`);
+    expect(maskSecrets(body, null)).toBe(body.replace(value, "…"));
+  });
+
+  it("does not take the next command for a value", () => {
+    for (const text of ["echo token:\nmake all", "TOKEN=\nmake all", "echo 'token'\nmake all"])
+      expect(maskCommand(text)?.text).toBe(text);
+  });
+
   it("leaves what is empty, or a variable, alone", () => {
     for (const text of [
       `-d "{\\"password\\":\\"\\",\\"a\\":\\"b\\"}"`,

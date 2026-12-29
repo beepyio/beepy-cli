@@ -57,6 +57,8 @@ export interface ShellLine {
   readonly steps: readonly Step[];
   /** False when a quote or a bracket never ends, or when it is nested too deep to read. */
   readonly isWhole: boolean;
+  /** It gives a name to commands of its own, so that a name may stand for something else than elsewhere. */
+  readonly namesCommands: boolean;
 }
 
 const MAX_DEPTH = 40;
@@ -133,6 +135,7 @@ type Block = "if" | "loop" | "case" | "function" | "group";
 class Reader {
   readonly steps: Step[] = [];
   isWhole = true;
+  namesCommands = false;
   private at = 0;
   private depth = 0;
   private heredocs: Heredoc[] = [];
@@ -151,7 +154,7 @@ class Reader {
       // A bracket that closes nothing.
       this.at += 1;
     }
-    return { steps: this.steps, isWhole: this.isWhole };
+    return { steps: this.steps, isWhole: this.isWhole, namesCommands: this.namesCommands };
   }
 
   private give(pattern: RegExp): RegExpExecArray | null {
@@ -236,6 +239,7 @@ class Reader {
           this.blanks();
           this.word();
           isBody = true;
+          this.namesCommands = true;
           return true;
         case "{":
           open(isBody ? "function" : "group");
@@ -300,6 +304,7 @@ class Reader {
         // `name()`: what follows is its body.
         isBody = words.length === 1 && this.give(/\([ \t]*\)/y) !== null;
         if (isBody) {
+          this.namesCommands = true;
           words = [];
           continue;
         }
@@ -451,6 +456,7 @@ class Reader {
       read(reader, parts);
       for (const step of reader.steps) this.steps.push(step);
       this.isWhole &&= reader.isWhole;
+      this.namesCommands ||= reader.namesCommands;
     });
     return wordOf(parts);
   }

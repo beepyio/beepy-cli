@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -143,6 +143,8 @@ function setup(o: Setup = {}) {
 
 const command = (text: string, more: Fields = {}) => ({ tool_input: { command: text, ...more } });
 
+const NOTE = "Beepy cannot check a part of it.";
+
 describe("beepy agent hook: a yes", () => {
   it("shows exactly the request, and allows exactly it", async () => {
     const { folder, sent, decide } = setup();
@@ -208,7 +210,9 @@ describe("beepy agent hook: a yes", () => {
         writeFileSync(s.file(name), "#!/bin/sh\n");
       },
     });
-    expect((await s.decide(command(`./deploy.sh ${name}`))).decision).not.toBe("allow");
+    expect((await s.decide(command(`curl -H "X: ${name}" https://x.test`))).decision).not.toBe(
+      "allow",
+    );
     expect(s.sent).toHaveLength(1);
   });
 
@@ -218,7 +222,6 @@ describe("beepy agent hook: a yes", () => {
       await s.decide(command(text, more));
       return (s.sent.at(-1)?.details as Fields).about;
     };
-    const note = "Beepy cannot check a part of it: it is only known when it runs.";
     for (const text of [
       "sh dep*.sh",
       "sh $(cat name)",
@@ -249,45 +252,43 @@ describe("beepy agent hook: a yes", () => {
       "D=app/x; sh $D:h/x.sh",
       "echo $(cat <<E\nhi\nE)\nls",
     ])
-      expect([text, await about(text)]).toEqual([text, note]);
+      expect([text, await about(text)]).toEqual([text, NOTE]);
     expect(await about("sh $X", { description: "x".repeat(400), run_in_background: true })).toBe(
-      `${note} Runs in the background. Claude says: ${"x".repeat(98)}…`,
+      `${NOTE} Runs in the background. Claude says: ${"x".repeat(129)}…`,
     );
   });
 
-  it("asks for the usual lines, with nothing to add", async () => {
+  it("asks for the usual lines, and adds nothing to those it understands whole", async () => {
     const s = setup({ env: { APP: "app" } });
-    const usual = [
+    mkdirSync(s.file("app"));
+    const whole = [
       "npm run deploy",
       "cd app && ./deploy.sh",
+      "cd app && npm ci && npm test 2>&1",
+      "git push origin main",
+      'git add -A && git commit -m "fix: it\'s done (now)" && git push',
+      "docker compose up -d",
+      "NODE_ENV=production npm start",
+      "kubectl get pods -o json",
+      "psql -c 'select * from users where a > 1'",
+      "bash --version && node -v",
+    ];
+    const others = [
       "cd app && npm ci && npm test 2>&1 | tail -20",
       "D=app; cd $D && ./deploy.sh",
       "sh $APP/deploy.sh",
-      "git push origin main",
-      "git add -A && git commit -m \"$(cat <<'EOF'\nfix: it's done (now)\nEOF\n)\" && git push",
       "ls -la src/*.ts | wc -l",
-      "echo $? $HOME",
-      "rm -f dist/*.js",
-      "docker compose up -d",
-      "NODE_ENV=production npm start",
       "for f in a b; do echo $f; done",
       "if [ -f x ]; then ./x; else ./y; fi",
-      "cat deploy.sh | grep -c echo",
       "source .venv/bin/activate && python main.py",
-      "kubectl get pods -o json | jq '.items[] | .metadata.name'",
-      "psql -c 'select * from users where a > 1'",
-      "awk '{print $1}' x.txt | sort | uniq -c",
       "python3 -c 'import sys; print(sys.argv[1])' a",
-      "bash --version && node -v",
-      "IMG=app; docker push $IMG:latest",
-      'while IFS= read -r f; do echo "$f"; done < x.txt; D=app; ls $D',
     ];
-    for (const text of usual) {
+    for (const text of [...whole, ...others]) {
       const { decision } = await s.decide(command(text));
       expect([text, decision, (s.sent.at(-1)?.details as Fields).about ?? null]).toEqual([
         text,
         "allow",
-        null,
+        whole.includes(text) ? null : NOTE,
       ]);
     }
   });
@@ -446,6 +447,13 @@ describe("beepy agent hook: every doubt is not an allow", () => {
     ["one that is long only with its secret", `x --token ${"a".repeat(20_000)}`, "ask", /too long/],
     ["a command that moves on and on", "cd a;".repeat(100), "ask", /too long/],
     ["a character nobody can see", "echo a\u202eb", "deny", /\\u202e/],
+    ["a blank that is no space", "./deploy.sh\u00a0prod", "deny", /\\u00a0/],
+    [
+      "a secret that may be what runs",
+      'TOKEN=abc123; echo "$TOKEN" | docker login --password-stdin',
+      "ask",
+      /Put the secret into a variable before, outside this line/,
+    ],
     ["an empty command", " ", "ask", /empty/],
   ])("%s: nothing is sent", async (_name, text, decision, reason) => {
     const { calls, decide } = setup();

@@ -109,8 +109,26 @@ const KNOWN: readonly RegExp[] = [
 ];
 
 const maxDoubt = (a: Doubt, b: Doubt): Doubt => (a > b ? a : b);
-const nameOf = (program: string) => program.replace(/^.*[/\\]/s, "").replace(/\.exe$/i, "");
+/** In lower case, as not every system tells the case of a file name. */
+const nameOf = (program: string) =>
+  program
+    .replace(/^.*[/\\]/s, "")
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
 const isOption = (word: string) => /^[-+]./.test(word);
+/** A script of this name is what comes to the program from elsewhere. */
+const isDevice = (path: string) => /^\/+(?:dev|proc)\//.test(path);
+/** These take `NAME=value` as a word like any other, also in quotes. */
+const TAKES_SETS = /^(?:env|sudo|doas|export|declare|typeset|local|readonly)$/;
+
+/** Does a program of this name start another one, or run what its words or its input hold? */
+export const handsOn = (program: string): boolean =>
+  [SHELLS, INTERPRETERS, AWKS, WRAPPERS, LINE_TAKERS, MOVERS, DECLARERS, FILLERS].some((known) =>
+    known.test(nameOf(program)),
+  ) ||
+  /^(?:find|fd|eval|trap|alias|source|\.|set|test|\[|\[\[|sed|vim?|ex|ed|emacs|expect|make-?)$/.test(
+    nameOf(program),
+  );
 
 class Walker {
   readonly texts = new Set<string>();
@@ -421,8 +439,14 @@ class Walker {
     return withVar(state, arg.sets, value);
   }
 
-  private program(step: CommandStep, words: readonly Arg[], before: State, line: Pipeline): State {
+  private program(step: CommandStep, all: readonly Arg[], before: State, line: Pipeline): State {
     let state = before;
+    const taker = all.findIndex(({ text }) => TAKES_SETS.test(nameOf(text)));
+    const words = all.map((word, i) =>
+      taker !== -1 && i > taker && word.sets === null
+        ? { ...word, sets: SETS.exec(word.text)?.[1] ?? null }
+        : word,
+    );
     /** Where a program may stand: `sudo -u ann env A=b deploy` has it in four places. */
     const places = [...leads(words, 0)];
     for (const [i, { text }] of words.entries())
@@ -499,7 +523,9 @@ class Walker {
     // What comes through the pipe becomes words of the program.
     if (/^(?:xargs|parallel)$/.test(name) && step.joined === "pipe") {
       const program = [...leads(words, at)].at(-1) ?? at;
-      if (program !== at && !READERS.test(nameOf(words[program]?.text ?? ""))) this.miss(1, false);
+      const started = words[program]?.text ?? "";
+      if (program === at || handsOn(started)) this.miss(2, true);
+      else if (!READERS.test(nameOf(started))) this.miss(1, false);
     }
     if (LINE_TAKERS.test(name)) this.lineTaker(name, args, state);
     if (MOVERS.test(name)) return this.move(name, args, state);
@@ -521,7 +547,7 @@ class Walker {
       }
     if (name === "source" || name === ".") {
       if (args[0] !== undefined) {
-        this.runs(args[0]);
+        this.runs(isDevice(args[0].text) ? { ...args[0], doubt: 2 } : args[0]);
         this.scripts.add(args[0].text);
       }
       this.isTainted = true;
@@ -581,7 +607,8 @@ class Walker {
     this.hiddenOperand(args);
     if (operand !== undefined && operand.text !== "-" && !readsInput) {
       // `find … -exec sh {} +`, `xargs -I{} sh {}`
-      this.runs(operand.text.includes("{}") ? { ...operand, doubt: 2 } : operand);
+      const isMade = operand.text.includes("{}") || isDevice(operand.text);
+      this.runs(isMade ? { ...operand, doubt: 2 } : operand);
       this.scripts.add(operand.text);
       return;
     }
@@ -632,7 +659,8 @@ class Walker {
     this.hiddenOperand(args);
     const { text, doubt } = args[script] ??
       args.find((arg) => !isOption(arg.text)) ?? { text: "-", doubt: 0 };
-    if (text !== "-") this.runs({ text: "", doubt: text.includes("{}") ? 2 : doubt });
+    if (text !== "-")
+      this.runs({ text: "", doubt: text.includes("{}") || isDevice(text) ? 2 : doubt });
     else if (isPlace && !args.some((arg) => /^--?(?:version|help|v|h|V)$/.test(arg.text)))
       this.input(step, args, 0, state, false);
   }

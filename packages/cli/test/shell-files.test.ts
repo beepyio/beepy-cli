@@ -160,7 +160,7 @@ describe.skipIf(onWindows)("readShellFiles", () => {
   it.each([
     ["cd app; ./deploy.ps1", "app/deploy.ps1", true],
     ["Set-Location app; ./deploy.ps1", "app/deploy.ps1", true],
-    ["& $env:APP/deploy.ps1", "app/deploy.ps1", true],
+    ["& $env:APP/deploy.ps1", "app/deploy.ps1", false],
     ["Set-Location -Path app; ./deploy.ps1", "deploy.ps1", false],
     ["$x = 'deploy.ps1'; & ./$x", "deploy.ps1", false],
     ["iex (cat deploy.ps1)", "deploy.ps1", false],

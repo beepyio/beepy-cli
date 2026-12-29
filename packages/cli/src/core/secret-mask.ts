@@ -17,10 +17,11 @@ const PEM_END = new RegExp(`-----END ${PEM_LABEL}-----`);
 
 /**
  * `name=` / `name:` where the name says that it holds a secret. The name may stand in quotes, and these in others: `"`,
- * `\"`, `\\\"`, `'\''`, `'"'"'`, or the `` `" `` of PowerShell.
+ * `\"`, `\\\"`, `'\''`, `'"'"'`, or the `` `" `` of PowerShell. Beside the colon behind a name in quotes, the line may break
+ * once on each side, as in JSON; a value without quotes on the next line could be the next command, so it is none.
  */
 const NAMED =
-  /(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,48}(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}(?:[\\`]{0,16}["']){0,6}[ \t]{0,4}[:=][ \t]{0,4}/gi;
+  /(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,48}(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}(?:(?:[\\`]{0,16}["']){1,6}(?:[ \t]{0,200}\r?\n)?[ \t]{0,200}:(?:[ \t]{0,200}\r?\n(?=[ \t]{0,200}[\\`]{0,16}["']))?[ \t]{0,200}|(?:[\\`]{0,16}["']){0,6}[ \t]{0,200}[:=][ \t]{0,200})/gi;
 
 /** A Beepy key anywhere, not only the one in use. */
 const BEEPY_KEY = /(?<![A-Za-z0-9_-])bpy_[A-Za-z0-9_-]{8,124}(?![A-Za-z0-9_-])/g;
@@ -238,6 +239,8 @@ const SPACED = new RegExp(
 );
 const BARE_WORD = /[^\s"'|;&<>()#-][^\s"'|;&<>()]*/y;
 const IS_SECRET_OPTION = new RegExp(`^${SECRET_OPTION}$`, "i");
+/** Is this the name of an option whose value is a secret? */
+export const isSecretOption = (word: string): boolean => IS_SECRET_OPTION.test(word);
 /** The option's value is a file (`--private-key ~/.ssh/deploy`), or names one (`--secret id=npmrc,src=.npmrc`). */
 const VISIBLE_PLACE = /^(?:~|\.{1,2})\/|^[A-Za-z]:[\\/]/;
 const isNoSecret = (option: string, value: string): boolean =>

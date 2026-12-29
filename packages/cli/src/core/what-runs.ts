@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { standsAsSecret } from "./secret-mask.js";
+import { showsOnlySecretsHidden } from "./secret-places.js";
 import { HIDDEN, walkShellLine } from "./shell-walk.js";
 
 /** Stands in for a hidden value where the line uses it. It has the shape of no secret itself. */
 const MARK = "x9".repeat(12);
 /** `NAME=…`, `$NAME = "…"`, `NAME=(a …)`: a name that the line gives a hidden value. */
 const GIVEN =
-  /(?<![\w.$?&-])(?:\$(?:env:)?)?([A-Za-z_]\w{0,99})[ \t]{0,4}\+?=[ \t]{0,4}(?:\([^)…]*|"[^"…]*|'[^'…]*|[^\s"';&|…]*)…/gi;
+  /(?<![\w.$?&-])(?:\$(?:env:)?)?([A-Za-z_]\w{0,99})[ \t]{0,200}\+?=[ \t]{0,200}(?:\([^)…]*|"[^"…]*|'[^'…]*|[^\s"';&|…]*)…/gi;
 /** `for NAME in a … b` */
 const EACH = /\bfor\s{1,9}([A-Za-z_]\w{0,99})\s{1,9}in\b[^;\n…]*…/g;
 /** No real line passes a secret on more often. */
@@ -47,13 +48,14 @@ function secretNames(line: string): ReadonlySet<string> | null {
 }
 
 /**
- * Whether a line with hidden secrets still shows all that it runs. This is the one place that decides it: a hidden value
- * may be neither a program, nor a script, nor a part of a line that is run, and when the line makes itself what it runs
+ * Whether a line with hidden secrets still shows all that it runs. This is the one place that decides it: every hidden
+ * value has to stand in a known place of a secret, behind a program that does nothing else with it. Such a value may be
+ * neither a program, nor a script, nor a part of a line that is run, and when the line makes itself what it runs
  * (`$(…)`, a pipe into `sh`), nobody can say that no hidden value is in it.
  */
 export function showsWhatRuns(masked: string): boolean {
   const names = secretNames(masked);
-  if (names === null) return false;
+  if (names === null || !showsOnlySecretsHidden(masked)) return false;
   const { hidesWhatRuns, makesWhatRuns, codes } = walkShellLine(masked, {
     cwd: "/",
     homedir: "~",

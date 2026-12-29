@@ -465,7 +465,7 @@ describe("a file that changes while the ask waits", () => {
 
   it.skipIf(onWindows)("says in the ask when it cannot follow a part of the command", async () => {
     const m = setup({ env: { PATH: "/bin" } });
-    const note = "Beepy cannot check a part of it: it is only known when it runs.";
+    const note = "Beepy cannot check a part of it.";
     await m.ask(...CONFIRM, "--", "sh", "-c", "sh dep*.sh");
     expect(m.details(1).about).toBe(note);
     await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh $(ls)");

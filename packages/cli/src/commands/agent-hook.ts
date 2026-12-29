@@ -170,7 +170,13 @@ async function askFirst(
     // Nobody reads its answer anymore, so nobody should be able to give one.
     if (left !== null) await takeBack(left.api, left.ask);
     if (isStopped()) return deny(t.stopped);
-    const why = clean(String(problemJson(error).title));
+    const { title } = problemJson(error);
+    // What to do instead: the reason is all that Claude Code and the person at the computer get.
+    const hint =
+      error instanceof CliError && error.code === "secret_may_run"
+        ? ` ${messages.errors.secret_may_run_hint}`
+        : "";
+    const why = clean(`${String(title)}${hint}`);
     return error instanceof CliError && DENIED.has(error.code)
       ? deny(t.notAllowed(why))
       : atTheDesk(t.notAsked(why));
