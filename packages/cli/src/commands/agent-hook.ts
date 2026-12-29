@@ -2,11 +2,19 @@
 // Copyright (c) 2026 Joystery Ltd
 import type { Command } from "commander";
 import type { Ask } from "@beepyio/sdk";
-import { hiddenIn, MAX_LINE, saidLine, shellDetails } from "../core/ask-details.js";
+import type { AskDetailsInput } from "@beepyio/sdk";
+import { hiddenIn, MAX_LINE, saidLine, shellDetails, withAbout } from "../core/ask-details.js";
 import { buildQuestion, waitSeconds } from "../core/ask-input.js";
 import { takeBack } from "../core/ask-wait.js";
 import { PASSED_ON } from "../core/child.js";
-import { checkHidden, firstChange, followLine, readShellFiles } from "../core/command-files.js";
+import {
+  checkHidden,
+  firstChange,
+  followLine,
+  readShellFiles,
+  type FileStates,
+} from "../core/command-files.js";
+import { checkedLines } from "./compared.js";
 import { CliError, type CliErrorCode } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
@@ -69,10 +77,15 @@ function stoppable(rt: Runtime) {
   return { rt: { ...rt, onInterrupt }, isStopped: () => stopped, off };
 }
 
-/** The line under the command: what beepy cannot see, what Claude Code asks for beside it, and what Claude says. */
-function aboutLine(rt: Runtime, run: ShellRequest): string | undefined {
+/** The line under the command: what beepy compared, what Claude Code asks for beside it, and what Claude says. */
+function aboutLine(
+  rt: Runtime,
+  run: ShellRequest,
+  files: FileStates,
+  details: AskDetailsInput,
+): string | undefined {
   const parts = [
-    ...(followLine(rt, run.command, run.shell).isKnown ? [] : [messages.ask.notAllKnown]),
+    ...checkedLines(rt, followLine(rt, run.command, run.shell), files, details),
     ...(run.outsideSandbox ? [t.outsideSandbox] : []),
     ...(run.inBackground ? [t.inBackground] : []),
   ];
@@ -93,16 +106,17 @@ async function askFirst(
   /** The last ask that was sent, as long as its answer has not been read. */
   let open: { readonly api: Asking["api"]; readonly ask: Ask } | null = null;
   try {
-    const details = shellDetails(run.command, rt.cwd, () => aboutLine(rt, run));
+    const shown = shellDetails(run.command, rt.cwd);
     const hidden = hiddenIn(run.command);
     let files = await readShellFiles(rt, run.command, run.shell);
+    const about = () => aboutLine(rt, run, files, shown);
     await checkHidden(rt, hidden, files);
     const { channelId, ...sender } = await askSender(rt, out, scope, o.channel);
     // Nobody is asked with a test key, so there is no yes to wait for.
     if (scope.key?.prefix === "bpy_test_") return atTheDesk(t.testKey);
     const request: CommandAsk = {
       title: t.title,
-      details,
+      details: withAbout(shown, about()),
       questions: [
         buildQuestion(
           { confirm: true, options: [], allowText: false },
@@ -146,6 +160,7 @@ async function askFirst(
         files = now;
         return change;
       },
+      about,
     });
     if (isStopped()) return deny(t.stopped);
     switch (exit) {

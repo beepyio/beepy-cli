@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { standsAsSecret } from "./secret-mask.js";
-import { showsOnlySecretsHidden } from "./secret-places.js";
+import { hiddenPlaces } from "./secret-places.js";
 import { HIDDEN, walkShellLine } from "./shell-walk.js";
 
 /** Stands in for a hidden value where the line uses it. It has the shape of no secret itself. */
@@ -55,7 +55,7 @@ function secretNames(line: string): ReadonlySet<string> | null {
  */
 export function showsWhatRuns(masked: string): boolean {
   const names = secretNames(masked);
-  if (names === null || !showsOnlySecretsHidden(masked)) return false;
+  if (names === null || hiddenPlaces(masked) === "other") return false;
   const { hidesWhatRuns, makesWhatRuns, codes } = walkShellLine(masked, {
     cwd: "/",
     homedir: "~",
@@ -67,3 +67,6 @@ export function showsWhatRuns(masked: string): boolean {
   );
   return !hidesWhatRuns && !makesWhatRuns && !isInCode;
 }
+
+/** Whether all that is hidden in such a line is surely a secret, and not only named like one. */
+export const hidesOnlySecrets = (masked: string): boolean => hiddenPlaces(masked) === "sure";

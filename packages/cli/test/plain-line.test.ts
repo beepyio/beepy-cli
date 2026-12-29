@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -15,8 +16,10 @@ import {
   firstChange,
   followCommand,
   followLine,
+  readCommandFiles,
   readShellFiles,
 } from "../src/core/command-files.js";
+import { comparedLine } from "../src/commands/compared.js";
 import type { Words } from "../src/core/command-words.js";
 import { fakeRuntime } from "./helpers.js";
 
@@ -27,7 +30,12 @@ function setup(env: Record<string, string> = {}) {
   for (const folder of ["app", "app/sub", "other", "home", "deep/er"])
     mkdirSync(join(cwd, folder), { recursive: true });
   symlinkSync("deep/er", join(cwd, "link"));
-  for (const name of ["deploy.sh", "app/deploy.sh", "deep/deploy.sh", "home/deploy.sh"])
+  for (const name of [
+    ...["deploy.sh", "app/deploy.sh", "app/sub/deploy.sh", "deep/deploy.sh", "home/deploy.sh"],
+    ...["app/seed.js", "manage.py", "shop.sql", "app/x.mk", "tasks.rb", "k8s.yaml", "b.yaml"],
+    "deploy.ps1",
+    "app/deploy.ps1",
+  ])
     writeFileSync(join(cwd, name), "#!/bin/sh\n", { mode: 0o755 });
   const { rt } = fakeRuntime({
     cwd,
@@ -199,6 +207,64 @@ describe.skipIf(onWindows)("a line that is understood whole", () => {
     "cp -R other app && sh app/deploy.sh",
     "ls > deploy.sh && sh deploy.sh",
     "curl -o deploy.sh https://x.test && sh deploy.sh",
+    "git pull && make -f app/x.mk",
+    "git pull && psql -f shop.sql",
+    "git pull && psql shop < shop.sql",
+    'git pull && sqlite3 a.db ".read shop.sql"',
+    "git pull && rake -f tasks.rb",
+    "git pull && bun app/seed.js",
+    "git pull && uv run manage.py",
+    "git pull && pnpm exec ./deploy.sh",
+    "git pull && bash -v < deploy.sh",
+    "npm run build && node app/seed.js",
+    "npm run build && bun dist/new.js",
+    "npm run build && pnpm exec ./dist/new",
+    "make build && ./deploy.sh",
+    "./deploy.sh && app/deploy.sh",
+    "node app/seed.js; ./deploy.sh",
+    "go build -o deploy.sh ./cmd && ./deploy.sh",
+    "aws --profile prod s3 cp s3://a/deploy.sh deploy.sh && sh deploy.sh",
+    "aws s3api get-object --bucket a --key deploy.sh deploy.sh && sh deploy.sh",
+    "kubectl --context prod cp a:/deploy.sh deploy.sh && sh deploy.sh",
+    "docker compose -f b.yaml cp api:/deploy.sh deploy.sh && ./deploy.sh",
+    "git log --output=deploy.sh && ./deploy.sh",
+    "git commit -m x && ./deploy.sh",
+    "uniq shop.sql deploy.sh && ./deploy.sh",
+    "rm app/seed && node app/seed.js",
+    "> deploy.sh\n./deploy.sh",
+    // files that the program looks for under another name, or in another folder
+    "node app/seed",
+    "node app",
+    "node .",
+    "sh -c 'node app/seed'",
+    "python3 missing.py",
+    "bun app/seed",
+    "bun app",
+    "rake -r ./app/seed",
+    "./missing.sh",
+    "pnpm --filter api exec ./deploy.sh",
+    "pnpm -r exec ./deploy.sh",
+    "pnpm -F api exec ./deploy.sh",
+    "npm exec -w api -c ./deploy.sh",
+    "npm exec --workspace=api -c ./deploy.sh",
+    "npm exec prettier -w api",
+    "npx -w api prettier",
+    "yarn workspace api exec ./deploy.sh",
+    "make -Capp -f x.mk",
+    "make -kC app -f x.mk",
+    "make -C app -C sub -f x.mk",
+    "make --directory=app --directory=sub -f x.mk",
+    'make run CMD="cd app && ./deploy.sh"',
+    './deploy.sh --cmd="cd app && ./deploy.sh"',
+    "psql -c '\\cd app' -f shop.sql",
+    'sqlite3 a.db ".cd app" ".read shop.sql"',
+    "HOME+=/x; cd app && ./deploy.sh",
+    "CDPATH+=./x; cd app && ./deploy.sh",
+    "app/python3 -m tool",
+    "~/shims/python3 -m tool",
+    // a variable where no secret goes
+    'dropdb --password "$STAGE"',
+    'helm upgrade --pass-credentials "$STAGE"',
     // no end, or no beginning
     "",
     "echo 'a",
@@ -207,6 +273,12 @@ describe.skipIf(onWindows)("a line that is understood whole", () => {
     "ls &&",
   ])("carries the note: %s", (line) => {
     expect(isKnown(line)).toBe(false);
+  });
+
+  it("carries the note for a script that is no file but a pipe with a name", () => {
+    const { rt, cwd } = setup();
+    execFileSync("mkfifo", [join(cwd, "pipe.sh")]);
+    expect(followLine(rt, "sh pipe.sh", "posix").isKnown).toBe(false);
   });
 
   it("carries the note where the surroundings change what a word stands for", () => {
@@ -236,10 +308,103 @@ describe.skipIf(onWindows)("a line that is understood whole", () => {
       "sh -c '",
       "cd app; cd ..; ",
       "A=b ",
+      "npm app/x ",
+      "npm; npm app/x.sh; ",
       "\\\n",
     ])
       followLine(rt, part.repeat(Math.floor(16_000 / part.length)), "posix");
     expect(performance.now() - begun).toBeLessThan(3_000);
+  });
+});
+
+describe.skipIf(onWindows)("the files that the ask names", () => {
+  const named = async (line: string) => {
+    const { rt } = setup();
+    const { compared } = followLine(rt, line, "posix");
+    return comparedLine(rt, compared, await readShellFiles(rt, line, "posix"), line);
+  };
+
+  it.each([
+    ["./deploy.sh production", "deploy.sh"],
+    ["cd app && ./deploy.sh && cd ..", "app/deploy.sh"],
+    ["~/deploy.sh", "home/deploy.sh"],
+    ["cd app/sub && ../deploy.sh", "app/deploy.sh"],
+    ["API_KEY=abc123 node app/seed.js --all", "app/seed.js"],
+    ["env API_KEY=abc123 ./deploy.sh > a.log 2>&1", "deploy.sh"],
+    ["sh -c 'cd app && sh deploy.sh'", "app/deploy.sh"],
+    ["python3 manage.py migrate --settings=shop.sql && systemctl restart app", "manage.py"],
+    ["psql -h db.x.test -d shop -f shop.sql", "shop.sql"],
+    ["mysql shop < shop.sql", "shop.sql"],
+    ["make -f app/x.mk deploy", "app/x.mk"],
+    ["kubectl apply -f k8s.yaml -f b.yaml", "k8s.yaml, b.yaml"],
+    ["docker compose -f k8s.yaml -f b.yaml up -d", "k8s.yaml, b.yaml"],
+    ["helm upgrade api ./app -f b.yaml", "b.yaml"],
+    // the first one was compared, the second one may be another by then
+    ["./deploy.sh && app/deploy.sh", null],
+    ["node app/seed.js && ./deploy.sh", "app/seed.js"],
+  ])("are those that were compared: %s", async (line, names) => {
+    expect(await named(line)).toBe(names === null ? undefined : `Compared: ${names}.`);
+  });
+
+  it.each([
+    "npm run deploy",
+    "make deploy",
+    "git add deploy.sh",
+    "cat deploy.sh && git pull && make deploy",
+    "npm run build && node app/seed.js",
+    "git pull && ./deploy.sh",
+    "./deploy.sh; git pull; ./deploy.sh",
+    "./deploy.sh; git pull; sh DEPLOY.SH",
+    "./deploy.sh && some-tool && sh deploy.sh",
+    "cp app/deploy.sh deploy.sh && ./deploy.sh",
+    "ls > deploy.sh; ./deploy.sh",
+    "node app/seed",
+    "./missing.sh",
+    "ls | ./deploy.sh",
+    "sh *.sh",
+    "pnpm --filter api exec ./deploy.sh",
+    "make -C app -f x.mk",
+    "make --directory=app -f x.mk",
+    "psql -c '\\cd app' -f shop.sql",
+    // they run it on another computer, or in a container
+    "ssh a@x.test ./deploy.sh",
+    "docker compose exec db psql -f shop.sql",
+    "docker run app ./deploy.sh",
+    "kubectl exec a -- make -f app/x.mk",
+    "cd link && ./deploy.sh",
+    "cd missing && ./deploy.sh",
+  ])("are none that the line could replace or find elsewhere: %s", async (line) => {
+    expect(await named(line)).toBeUndefined();
+  });
+
+  it("are named only as far as the ask shows them, and as one can read them", async () => {
+    const { rt, cwd } = setup();
+    const { compared } = followLine(rt, "./deploy.sh", "posix");
+    const states = await readShellFiles(rt, "./deploy.sh", "posix");
+    expect(comparedLine(rt, compared, states, "./…")).toBeUndefined();
+    expect(comparedLine(rt, compared, new Map(), "./deploy.sh")).toBeUndefined();
+    const all = ["a b.sh", "é.sh", "token=abc123.sh", "plain.sh"].map((name) => join(cwd, name));
+    const files = new Map(all.map((path) => [path, "file x"]));
+    expect(comparedLine(rt, new Set(all), files, all.join(" "))).toBe(
+      "Compared: plain.sh and 3 more.",
+    );
+    const many = Array.from({ length: 30 }, (_, i) => join(cwd, `script-${String(i)}.sh`));
+    const line = comparedLine(
+      rt,
+      new Set(many),
+      new Map(many.map((path) => [path, "file x"])),
+      many.join(" "),
+    );
+    expect(line).toMatch(/^Compared: script-0\.sh, .* and \d+ more\.$/);
+    expect(line?.length).toBeLessThanOrEqual(120);
+  });
+
+  it("holds for the words of a command as for a line", async () => {
+    const { rt } = setup();
+    const words: Words = ["./deploy.sh", "a b", "$HOME"];
+    const { states } = await readCommandFiles(rt, words);
+    const { compared } = followCommand(rt, words);
+    expect(comparedLine(rt, compared, states, words.join(" "))).toBe("Compared: deploy.sh.");
   });
 });
 

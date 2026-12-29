@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { askDetails } from "../src/core/ask-details.js";
 import type { Words } from "../src/core/command-words.js";
+import { hidesOnlySecrets } from "../src/core/what-runs.js";
 
 // Token-shaped names are put together at run time, so secret scanners never see one in the source.
 const token = `ghp_${"aB3".repeat(12)}`;
@@ -11,6 +12,53 @@ const key = "bpy_" + "tidies_everything";
 
 const runs = (line: string) => () => askDetails({ runs: line }, null);
 const starts = (words: Words) => () => askDetails({}, words);
+
+describe("what is hidden is surely a secret, or the ask says so", () => {
+  const isSure = (line: string) => {
+    const details = askDetails({ runs: line }, null);
+    expect(details?.runs).toContain("…");
+    return hidesOnlySecrets(details?.runs ?? "");
+  };
+  it.each([
+    "vercel deploy --token abc123",
+    "kubectl --token=abc123 get pods",
+    "docker login x.test -u ci --password abc123",
+    "mysql -u root --password=abc123 shop",
+    "mysql -u root -pabc123 shop",
+    "helm upgrade a ./a --set db.password=abc123",
+    "TOKEN=abc123 ./deploy.sh",
+    `curl -H "Authorization: Bearer ${"aB3".repeat(12)}" https://x.test`,
+    "sh -c 'vercel deploy --token abc123'",
+  ])("a known option that takes one: %s", (line) => {
+    expect(isSure(line)).toBe(true);
+  });
+
+  it.each([
+    "helm upgrade api --pass-credentials acme-api",
+    "./deploy.sh --rotate-token production",
+    "./deploy.sh --rotate-token=production",
+    "npm run deploy -- --rotate-token production",
+    "some-tool --token abc123",
+    "pulumi config set --secret production",
+    "docker run app dropdb --password shop",
+    "docker exec db dropdb --password shop",
+    "kubectl exec db -- dropdb --password shop",
+    "sh -c './deploy.sh --rotate-token production'",
+    // a value behind a name
+    "heroku config:set API_KEY=abc123 -a acme-api",
+    "fly secrets set API_KEY=abc123",
+    "kubectl set env deployment/api API_KEY=abc123 -n prod",
+    "gcloud run services update api --update-env-vars API_KEY=abc123",
+    "gcloud run services update api --update-env-vars=A=b,API_KEY=abc123",
+    "vault kv put kv/app password=abc123",
+    "npm config set //registry.npmjs.org/:_authToken=abc123",
+    "make deploy API_KEY=abc123",
+    "az webapp config appsettings set -n api --settings API_KEY=abc123",
+    "ansible-playbook site.yml -e db_password=abc123",
+  ])("anything else: %s", (line) => {
+    expect(isSure(line)).toBe(false);
+  });
+});
 
 describe("what the shell would run is never hidden", () => {
   it.each([
@@ -54,6 +102,19 @@ describe("what the shell would run is never hidden", () => {
     `cat <<E\n$(${name})\nE`,
     "export TOKEN=tidy; python3 -c \"import os; os.system(os.environ['TOKEN'])\"",
     "python3 -c \"password='tidy'; run(password)\"",
+    // the database, as the option takes no value there
+    "dropdb -h x.test --password shop",
+    "psql --password shop -c 'delete from a'",
+    'mysql -u app --password shop -e "drop table a"',
+    // a folder or a file
+    `psql -c '\\cd ${name}' -f a.sql`,
+    "psql -c '\\i token=tidy/all.sql'",
+    "make -f token=tidy",
+    "scp token=tidy a@x.test:",
+    "git push origin token=tidy",
+    "dropdb token=tidy",
+    "make -Ctoken=tidy",
+    'npm exec -c "cd token=tidy && ./x.sh"',
     // in no known place of a secret
     `./x ${token}`,
     `bash deploy.sh ${token}`,

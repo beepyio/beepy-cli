@@ -4,7 +4,7 @@ import type { Ask, AskDetailsInput } from "@beepyio/sdk";
 import { shownWords, type Words } from "./command-words.js";
 import { CliError } from "./errors.js";
 import { maskCommand, maskWords, type Hidden } from "./secret-mask.js";
-import { showsWhatRuns } from "./what-runs.js";
+import { hidesOnlySecrets, showsWhatRuns } from "./what-runs.js";
 
 /** Limits of public.v1 (AskDetailsInput), checked here so a wrong value exits 64 before any call. */
 const MAX_RUNS = 4_000;
@@ -106,12 +106,23 @@ export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsI
   };
 }
 
+/** Whether something is hidden that is only named like a secret, so that it may be what the command is about. */
+export const hidesMore = ({ runs, hidden_parts }: AskDetailsInput): boolean =>
+  hidden_parts > 0 && !hidesOnlySecrets(runs);
+
 /** What is hidden in a line or in a list of words, as it was: to look whether it names something that can be run. */
 export function hiddenIn(command: string | Words): readonly Hidden[] {
   const found: Hidden[] = [];
   if (typeof command === "string") maskCommand(command, found);
   else maskWords(command, found);
   return found;
+}
+
+/** The same with another line about the command, or without one. */
+export function withAbout(details: AskDetailsInput, about: string | undefined): AskDetailsInput {
+  const rest = { ...details };
+  delete rest.about;
+  return about === undefined ? rest : { ...rest, about };
 }
 
 /** Two parts of one line. The second is cut when both do not fit. */
@@ -126,6 +137,7 @@ export function joinedLine(first: string, second: string | undefined): string {
 
 /** How much of what an agent says about its command stands on the card. */
 const MAX_SAID = 150;
+const MIN_SAID = 12;
 
 /**
  * What an agent says about its command, as one line of up to `room` characters; undefined when there is nothing that
@@ -133,6 +145,8 @@ const MAX_SAID = 150;
  */
 export function saidLine(description: string | undefined, room: number): string | undefined {
   const max = Math.min(room, MAX_SAID);
+  // A few letters say nothing.
+  if (max < MIN_SAID) return undefined;
   const line = (description ?? "").replace(/\s+/g, " ").trim();
   if (line === "" || unseenIn(line) !== null) return undefined;
   const masked = maskCommand(line)?.text;
@@ -146,16 +160,12 @@ export function saidLine(description: string | undefined, room: number): string 
 const MAX_COMMAND = 16_000;
 
 /** What the ask shows of a command that somebody else runs in `folder`, but only after this caller's yes. */
-export function shellDetails(
-  command: string,
-  folder: string,
-  about: () => string | undefined,
-): AskDetailsInput {
+export function shellDetails(command: string, folder: string): AskDetailsInput {
   // Hidden secrets make a command shorter on the card than it is.
   if (command.length > MAX_COMMAND) throw new CliError("hook_command_too_long");
   let details: AskDetailsInput | undefined;
   try {
-    details = askDetails({ runs: command, where: folder, about: about() }, null);
+    details = askDetails({ runs: command, where: folder }, null);
   } catch (error) {
     // Nobody has typed `--runs` here.
     if (error instanceof CliError && error.code === "secret_not_plain" && error.detail === "--runs")

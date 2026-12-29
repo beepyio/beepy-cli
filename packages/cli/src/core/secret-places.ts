@@ -2,10 +2,13 @@
 // Copyright (c) 2026 Joystery Ltd
 import {
   baseName,
+  holdsSecret,
   isFileTool,
   isKnownProgram,
   isOwnScript,
+  isPasswordSwitch,
   isSecretName,
+  namesThings,
   PLAIN_SHELLS,
   SCRIPT_RUNNERS,
 } from "./known-programs.js";
@@ -16,7 +19,22 @@ import { handsOn, HIDDEN } from "./shell-walk.js";
 /*
  * Tells whether every hidden part of a line stands where a secret goes. A part that stands anywhere else could be a
  * folder, a file or a program, so the ask is refused then. It counts: the places that it knows, and all hidden parts.
+ * Some places only look like one of a secret: `--rotate-token x` may name what is hit. There the ask has to say so.
  */
+
+/** How many hidden parts stand surely in the place of a secret, and how many only seem to. */
+interface Count {
+  readonly sure: number;
+  readonly likely: number;
+}
+
+const NONE: Count = { sure: 0, likely: 0 };
+const sure = (count: number): Count => ({ sure: count, likely: 0 });
+const likely = (count: number): Count => ({ sure: 0, likely: count });
+const sum = (a: Count, b: Count): Count => ({
+  sure: a.sure + b.sure,
+  likely: a.likely + b.likely,
+});
 
 /** Stands in a word for what a shell fills in. */
 const FILLED = "\0";
@@ -41,7 +59,14 @@ const IN_ADDRESS =
   /[A-Za-z][\w+.-]*:\/\/(?:[^\s'"/?@]*(?=@)|[^\s'"?…]*\?[^\s'"]*|hooks\.slack\.com\/[^\s'"]*)/g;
 const CURL_USER = /^(?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user)$/;
 const CURL_USER_WORD = /^(?:-[A-Za-z]{0,10}?u|--(?:proxy-)?user=)[^:]*:[^:]*$/;
+const TAKES_ORDERS = /^(?:psql|mysql|mariadb)$/;
 const MYSQL = /^(?:mysql[a-z]*|mariadb(?:-[a-z]+)?)$/;
+/** `\cd`, `\i`, `\!` of psql, `\.` and `source` of mysql: what follows is a folder, a file or a program. */
+const HAS_ORDERS = /\\[A-Za-z!.]|(?:^|[\s;])(?:source|system)\s/;
+/** `NAME=…` as a word, in a list (`A=b,NAME=…`), behind an option or in `{…}`. */
+const NAMED = /(?:^|[,{=:])([A-Za-z_]\w*)=(?:[a-z]{2,6}_)?…(?=$|[,}])/g;
+/** Behind these stands a folder or a file, whatever it is called. */
+const PLACE_OPTION = /^-(?:[Cf]|-?[\w-]*(?:dir|directory|cwd|prefix|root|file|filename|config))$/;
 const RUNS_ELSEWHERE = /^(?:docker|podman|kubectl)$/;
 
 const countOf = (text: string): number => text.split(HIDDEN).length - 1;
@@ -58,7 +83,7 @@ function countInSet(text: string): number {
 }
 
 function countInAddress(text: string): number {
-  return [...text.matchAll(IN_ADDRESS)].reduce((sum, [address]) => sum + countOf(address), 0);
+  return [...text.matchAll(IN_ADDRESS)].reduce((all, [address]) => all + countOf(address), 0);
 }
 
 const isSet = (text: string): boolean => /^(?:\0:)?[A-Za-z_]\w*=/.test(text);
@@ -101,21 +126,25 @@ function isTrusted(program: string, args: readonly string[]): boolean {
 }
 
 /** How many hidden parts of the word at `at` stand in a place of a secret. */
-function countInWord(name: string, args: readonly string[], at: number, nesting: number): number {
+function countInWord(name: string, args: readonly string[], at: number, nesting: number): Count {
   const text = args[at] ?? "";
   const previous = args[at - 1] ?? "";
   const all = countOf(text);
-  if (isSecretOption(previous) && !text.startsWith("-")) return all;
-  if (/^--?[^=…]*=/.test(text)) {
-    const option = text.slice(0, text.indexOf("="));
-    if (isSecretOption(option)) return all;
-    // `--from-literal=password=…`
-    if (VALUE_OPTIONS.some((one) => one.program.test(name) && one.option.test(option))) return all;
-  }
-  if (VALUE_OPTIONS.some((one) => one.program.test(name) && one.option.test(previous))) return all;
-  if (MYSQL.test(name) && /^-p[^\s]/.test(text)) return all;
+  if (isPasswordSwitch(name, previous) || /^-C./.test(text)) return NONE;
+  if (holdsSecret(name, args, at)) return sure(all);
+  if (isSecretOption(previous) && !text.startsWith("-")) return likely(all);
+  const option = /^--?[^=…]*(?==)/.exec(text)?.[0] ?? "";
+  if (isSecretOption(option)) return likely(all);
+  // `--from-literal=password=…`
+  if (
+    VALUE_OPTIONS.some(
+      (one) => one.program.test(name) && (one.option.test(option) || one.option.test(previous)),
+    )
+  )
+    return TAKES_ORDERS.test(name) && HAS_ORDERS.test(text) ? NONE : sure(all);
+  if (MYSQL.test(name) && /^-p[^\s]/.test(text)) return sure(all);
   if (name === "curl" && (CURL_USER.test(previous) ? /^[^…]*:/ : CURL_USER_WORD).test(text))
-    return all;
+    return sure(all);
   const isLast = at === args.length - 1;
   const isRemoteLine = name === "ssh" && at > 0 && isLast;
   const isInnerLine =
@@ -124,24 +153,25 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
     /^-[le]{0,2}c$/.test(previous) &&
     PLAIN_SHELLS.has(args[at - 2] ?? "");
   if (isRemoteLine || isInnerLine) return countPlaces(text, nesting + 1);
-  // Behind an option for a folder, it is none.
-  return /^-(?:C|-?[\w-]*(?:dir|directory|cwd|prefix|root))$/.test(previous)
-    ? 0
-    : countInAddress(text);
+  if (PLACE_OPTION.test(previous)) return NONE;
+  const inAddress = countInAddress(text);
+  return inAddress > 0 || /\s/.test(text) || namesThings(name)
+    ? sure(inAddress)
+    : likely([...text.matchAll(NAMED)].filter(([, word = ""]) => isSecretName(word)).length);
 }
 
 /** How many hidden parts of a line stand in a place of a secret. */
-function countPlaces(line: string, nesting: number): number {
-  if (nesting > MAX_NESTING) return 0;
-  let count = 0;
+function countPlaces(line: string, nesting: number): Count {
+  if (nesting > MAX_NESTING) return NONE;
+  let count = NONE;
   /** Files that the line has written into. */
   const written = new Set<string>();
   const { steps, namesCommands } = readShellLine(line);
-  if (namesCommands) return 0;
+  if (namesCommands) return NONE;
   for (const step of steps) {
     if (step.kind !== "command") continue;
     const texts = step.words.map(textOf);
-    if (texts[0] === "alias") return 0;
+    if (texts[0] === "alias") return NONE;
     let start = 0;
     while (isSet(texts[start] ?? "")) start += 1;
     // `$NAME = "…"` in PowerShell, whose variables are no program.
@@ -151,31 +181,37 @@ function countPlaces(line: string, nesting: number): number {
     const at = isExport || isAssignment ? texts.length : programAt(texts, start);
     // Whatever cannot be told adds nothing to the count.
     const end = at === -1 ? start : at;
-    for (const text of texts.slice(0, end)) count += countInSet(text);
-    if (isAssignment) count += countOf(texts[2] ?? "");
+    for (const text of texts.slice(0, end)) count = sum(count, sure(countInSet(text)));
+    if (isAssignment) count = sum(count, sure(countOf(texts[2] ?? "")));
     const program = texts[end] ?? "";
     if (at !== -1 && program !== "") {
       const args = texts.slice(end + 1);
       const name = baseName(program);
       if (written.has(name) || (PLAIN_SHELLS.has(name) && written.has(baseName(args[0] ?? ""))))
-        return 0;
+        return NONE;
       const isLine =
         PLAIN_SHELLS.has(name) && /^-[le]{0,2}c$/.test(args[0] ?? "") && args.length === 2;
-      if (isLine) count += countPlaces(args[1] ?? "", nesting + 1);
+      if (isLine) count = sum(count, countPlaces(args[1] ?? "", nesting + 1));
       else if (isTrusted(program, args))
         for (const [i, text] of args.entries()) {
           if (!text.includes(HIDDEN)) continue;
           // Behind a shell of its own, the word may be a part of what that shell runs.
           const isHandedOn = args.slice(0, i - 2).some((arg) => PLAIN_SHELLS.has(baseName(arg)));
-          if (!isHandedOn) count += countInWord(name, args, i, nesting);
+          if (!isHandedOn) count = sum(count, countInWord(name, args, i, nesting));
         }
-    } else if (at === -1) return 0;
+    } else if (at === -1) return NONE;
     for (const { kind, writes, word } of step.redirects)
       if (kind === "file" && writes) written.add(baseName(textOf(word)));
   }
   return count;
 }
 
-/** Whether every hidden part of a line, as the ask would show it, stands in a known place of a secret. */
-export const showsOnlySecretsHidden = (masked: string): boolean =>
-  countPlaces(masked, 0) === countOf(masked);
+/**
+ * Where the hidden parts of a line stand, as the ask would show it: each in a known place of a secret, some only in one
+ * that is named like it, or some in another.
+ */
+export function hiddenPlaces(masked: string): "sure" | "likely" | "other" {
+  const count = countPlaces(masked, 0);
+  if (count.sure + count.likely !== countOf(masked)) return "other";
+  return count.likely === 0 ? "sure" : "likely";
+}

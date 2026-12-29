@@ -648,6 +648,11 @@ without hiding a part of the command is not sent (exit code 64).
       `"${name}" has changed since the ask was sent, so that answer starts nothing. Asking once more.`,
     /** In front of the line about a command, when the files it starts cannot all be named before it runs. */
     notAllKnown: "Beepy cannot check a part of it.",
+    /** In front of it: the files that are compared again right before the start. */
+    compared: (names: string, more: number) =>
+      `Compared: ${names}${more === 0 ? "" : ` and ${String(more)} more`}.`,
+    /** For `--runs`, where the shell starts the command and beepy only shows it. */
+    comparedNone: "Beepy compared no files.",
     /** The line in the second ask; the person has just said yes to the same command. */
     changedSince: (name: string | null) =>
       `Asked again: ${name ?? "a file it uses"} changed after the first answer.`,

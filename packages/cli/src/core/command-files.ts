@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { createHash } from "node:crypto";
-import { constants, realpathSync, statSync } from "node:fs";
+import { constants, readdirSync, realpathSync, statSync } from "node:fs";
 import { access, open, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Words } from "./command-words.js";
 import type { Hidden } from "./secret-mask.js";
@@ -16,7 +16,7 @@ import {
   type Program,
   type Runtime,
 } from "./runtime.js";
-import { isPlainCommand, isPlainLine, type PlainWorld } from "./plain-line.js";
+import { readPlainCommand, readPlainLine, type PlainWorld } from "./plain-line.js";
 import { MAX_FOLDERS, walkShellLine, walkWords, type Walk } from "./shell-walk.js";
 import { shellWords } from "./shell-words.js";
 import { windowsSystemDir } from "./windows-store.js";
@@ -172,13 +172,17 @@ function filledIn(rt: Runtime, word: string): string {
 /** How long the files of a shell line may take to read. */
 const SHELL_FILES_MS = 30_000;
 
-type Followed = Pick<Walk, "texts" | "programs" | "scripts" | "searchPaths" | "folders"> & {
+type Places = Pick<Walk, "texts" | "programs" | "scripts" | "searchPaths" | "folders">;
+
+export type Followed = Places & {
   /** False when the ask has to say that a part of the line cannot be checked. */
   readonly isKnown: boolean;
+  /** The files that the ask may name as compared, by their paths. */
+  readonly compared: ReadonlySet<string>;
 };
 
 /** As {@link walkShellLine}, by the words alone: for PowerShell, whose lines are not read any closer. */
-function followWords(rt: Runtime, line: string): Followed {
+function followWords(rt: Runtime, line: string): Places & Pick<Walk, "isKnown"> {
   const words = shellWords(line, "powershell").map((word) => ({
     ...word,
     text: filledIn(rt, word.text),
@@ -216,7 +220,43 @@ function isRealFolder(from: string, to: string): boolean {
   }
 }
 
-const plainWorldOf = (rt: Runtime): PlainWorld => ({ ...worldOf(rt), isRealFolder });
+function kindOf(from: string, name: string): "file" | "folder" | null {
+  try {
+    const info = statSync(resolve(from, name));
+    return info.isFile() ? "file" : info.isDirectory() ? "folder" : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Looks for a name with an ending; it reads each folder once, however many words name something in it. */
+function longerNames(): PlainWorld["hasLonger"] {
+  const entries = new Map<string, readonly string[]>();
+  const entriesOf = (folder: string) => {
+    const known = entries.get(folder);
+    if (known !== undefined) return known;
+    let found: readonly string[] = [];
+    try {
+      found = readdirSync(folder);
+    } catch {
+      // No folder, or none that may be read: then nothing in it is started either.
+    }
+    entries.set(folder, found);
+    return found;
+  };
+  return (from, name) => {
+    const path = resolve(from, name);
+    const start = `${basename(path)}.`;
+    return entriesOf(dirname(path)).some((entry) => entry.startsWith(start));
+  };
+}
+
+const plainWorldOf = (rt: Runtime): PlainWorld => ({
+  ...worldOf(rt),
+  isRealFolder,
+  kindOf,
+  hasLonger: longerNames(),
+});
 
 /**
  * What a line for a shell names and where it goes, as far as one can tell without running it. `isKnown` needs two yeses:
@@ -225,16 +265,18 @@ const plainWorldOf = (rt: Runtime): PlainWorld => ({ ...worldOf(rt), isRealFolde
 export function followLine(rt: Runtime, line: string, shell: "posix" | "powershell"): Followed {
   const walk = shell === "posix" ? walkShellLine(line, worldOf(rt)) : followWords(rt, line);
   const { texts, programs, scripts, searchPaths, folders } = walk;
-  const isKnown = walk.isKnown && isPlainLine(line, plainWorldOf(rt), shell);
-  return { texts, programs, scripts, searchPaths, folders, isKnown };
+  const { isPlain, compared } = readPlainLine(line, plainWorldOf(rt), shell);
+  const isKnown = walk.isKnown && isPlain;
+  return { texts, programs, scripts, searchPaths, folders, isKnown, compared };
 }
 
 /** The same for the words of a command that starts without a shell of its own, such as `sh -c '…'`. */
 export function followCommand(rt: Runtime, words: Words): Followed {
   const walk = walkWords(words, worldOf(rt));
   const { texts, programs, scripts, searchPaths, folders } = walk;
-  const isKnown = walk.isKnown && isPlainCommand(words, plainWorldOf(rt));
-  return { texts, programs, scripts, searchPaths, folders, isKnown };
+  const { isPlain, compared } = readPlainCommand(words, plainWorldOf(rt));
+  const isKnown = walk.isKnown && isPlain;
+  return { texts, programs, scripts, searchPaths, folders, isKnown, compared };
 }
 
 /** Behind a link, `..` leads the system to another place than the names alone say. */
@@ -246,7 +288,7 @@ const throughLink = (from: string, place: string): readonly string[] =>
 /** Every path that may be meant: each name from each folder, and the programs that the `PATH` leads to. */
 async function pathsOf(
   rt: Runtime,
-  { texts, programs, scripts, searchPaths, folders }: Followed,
+  { texts, programs, scripts, searchPaths, folders }: Places,
   check: () => void,
 ): Promise<ReadonlySet<string>> {
   if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");

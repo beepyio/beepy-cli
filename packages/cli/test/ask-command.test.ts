@@ -145,6 +145,7 @@ describe("beepy ask --confirm … -- <command>", () => {
       runs: "./deploy.sh prod 'a b'",
       runs_kind: "command",
       where: "api-prod",
+      about: "Compared: deploy.sh.",
       permanent: false,
       tied: true,
       hidden_parts: 0,
@@ -335,7 +336,8 @@ describe("a file that changes while the ask waits", () => {
     expect(m.sent).toHaveLength(2);
     expect(m.details(2)).toEqual({
       ...m.details(1),
-      about: "Asked again: deploy.sh changed after the first answer. Release 2",
+      about:
+        "Asked again: deploy.sh changed after the first answer. Compared: deploy.sh. Release 2",
       replaces: askId(1),
     });
     expect(m.sent[1]).toMatchObject({ title: "Deploy?", expires_in: 595 });
@@ -471,7 +473,9 @@ describe("a file that changes while the ask waits", () => {
     await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh $(ls)");
     expect(m.details(2).about).toBe(`${note} Ships it`);
     await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh ./deploy.sh");
-    expect(m.details(3).about).toBe("Ships it");
+    expect(m.details(3).about).toBe("Compared: deploy.sh. Ships it");
+    await m.ask(...CONFIRM, "--", "./deploy.sh", "--rotate-token", "production");
+    expect(m.details(4).about).toBe(`Compared: deploy.sh. ${note}`);
   });
 
   it("sends nothing when what it would hide is the name of a file", async () => {
@@ -492,7 +496,9 @@ describe("a file that changes while the ask waits", () => {
       },
     });
     await m.ask(...CONFIRM, ...DEPLOY, "--token", secret);
-    expect(m.details(2).about).toBe("Asked again: a file it uses changed after the first answer.");
+    expect(m.details(2).about).toBe(
+      "Asked again: a file it uses changed after the first answer. Compared: deploy.sh. Beepy cannot check a part of it.",
+    );
     expect(JSON.stringify(m.sent)).not.toContain(secret);
   });
 

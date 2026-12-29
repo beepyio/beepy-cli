@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -164,7 +174,7 @@ describe("beepy agent hook: a yes", () => {
         runs: "./deploy.sh prod",
         runs_kind: "command",
         where: folder,
-        about: "Claude says: Deploy to prod",
+        about: "Compared: deploy.sh. Claude says: Deploy to prod",
         tied: true,
         permanent: false,
         hidden_parts: 0,
@@ -261,6 +271,7 @@ describe("beepy agent hook: a yes", () => {
   it("asks for the usual lines, and adds nothing to those it understands whole", async () => {
     const s = setup({ env: { APP: "app" } });
     mkdirSync(s.file("app"));
+    copyFileSync(s.file("deploy.sh"), s.file("app/deploy.sh"));
     const whole = [
       "npm run deploy",
       "cd app && ./deploy.sh",
@@ -288,9 +299,45 @@ describe("beepy agent hook: a yes", () => {
       expect([text, decision, (s.sent.at(-1)?.details as Fields).about ?? null]).toEqual([
         text,
         "allow",
-        whole.includes(text) ? null : NOTE,
+        !whole.includes(text)
+          ? NOTE
+          : text.endsWith("./deploy.sh")
+            ? "Compared: app/deploy.sh."
+            : null,
       ]);
     }
+  });
+
+  it("reads the command anew for the second ask", async () => {
+    const s = setup({
+      waiting: (n) => {
+        if (n !== 1) return;
+        renameSync(s.file("app"), s.file("app2"));
+        symlinkSync("app2", s.file("app"));
+      },
+    });
+    mkdirSync(s.file("app"));
+    copyFileSync(s.file("deploy.sh"), s.file("app/deploy.sh"));
+    await s.decide(command("cd app && ./deploy.sh"));
+    expect(s.sent.map((ask) => (ask.details as Fields).about)).toEqual([
+      "Compared: app/deploy.sh.",
+      `Asked again: app changed after the first answer. ${NOTE}`,
+    ]);
+  });
+
+  it("keeps the line short enough, whatever stands in it", async () => {
+    const s = setup();
+    const name = `${"long-".repeat(17)}x.sh`;
+    writeFileSync(s.file(name), "#!/bin/sh\n");
+    const more = { run_in_background: true, dangerouslyDisableSandbox: true };
+    await s.decide(command(`sh ${name} && ls | wc`, { ...more, description: "Tidy up" }));
+    await s.decide(
+      command(`sh ${name} && some-tool`, { ...more, description: "Tidy up the whole folder" }),
+    );
+    expect(s.sent.map((ask) => (ask.details as Fields).about)).toEqual([
+      `${NOTE} Runs outside the sandbox. Runs in the background. Claude says: Tidy up`,
+      `Compared: ${name}. ${NOTE} Runs outside the sandbox. Runs in the background.`,
+    ]);
   });
 
   it("takes --wait and --channel", async () => {
@@ -322,7 +369,7 @@ describe("beepy agent hook: a yes", () => {
     expect(s.sent[1]?.details).toMatchObject({
       replaces: askId(1),
       about:
-        "Asked again: deploy.sh changed after the first answer. Claude says: Deploy to production",
+        "Asked again: deploy.sh changed after the first answer. Compared: deploy.sh. Claude says: Deploy to production",
     });
   });
 });

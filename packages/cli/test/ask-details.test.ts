@@ -122,7 +122,7 @@ describe("beepy ask --runs", () => {
       details: {
         runs,
         runs_kind: "command",
-        about: "Adds the index",
+        about: "Beepy compared no files. Adds the index",
         where: WHERE,
         changes: "2 tables",
         checks: "14 passed",
@@ -135,6 +135,16 @@ describe("beepy ask --runs", () => {
     expect(api.sent[0]).not.toHaveProperty("text");
   });
 
+  it("says that nothing was compared, and when what it hides may be no secret", async () => {
+    const api = setup();
+    await api.call(...CONFIRM, "--runs", "./deploy.sh");
+    await api.call(...CONFIRM, "--runs", "./deploy.sh --rotate-token production");
+    expect(api.sent.map((ask) => (ask.details as Fields).about)).toEqual([
+      "Beepy compared no files.",
+      "Beepy compared no files. Beepy cannot check a part of it.",
+    ]);
+  });
+
   it("shows the command and its hidden secrets, and never the secret itself", async () => {
     const secret = "hunter".repeat(2);
     const argv = [...CONFIRM, "--runs", `DB_PASSWORD=${secret} ./x`, "--about", `token: ${secret}`];
@@ -143,7 +153,7 @@ describe("beepy ask --runs", () => {
     expect(code).toBe(0);
     expect(api.sent[0]?.details).toMatchObject({
       runs: "DB_PASSWORD=… ./x",
-      about: "token: …",
+      about: "Beepy compared no files. token: …",
       hidden_parts: 1,
     });
     expect(err).toContain("  Runs: DB_PASSWORD=… ./x\n  1 secret hidden\n");
