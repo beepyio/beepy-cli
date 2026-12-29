@@ -32,13 +32,13 @@
 
 ## What it is
 
-`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iPhone and iPad; Android is coming soon). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer and exit with it.
+`beepy` sends posts and asks from your terminal, scripts, CI and AI agents to **you and your team** in the Beepy mobile app (iPhone, iPad and Android). You read them on your phone and answer asks there: Approve / Deny, an option, or a short text. The command can wait for that answer and exit with it.
 
 Beepy is not a push-notification service for your own app: it cannot reach your app's users. Everything goes to members of your Beepy workspace, in the Beepy mobile app. To reach your app's own users, with their consent, there is [Beepy Connect](https://docs.beepy.io/connect).
 
 ## Install
 
-You need a Beepy account ([web dashboard](https://app.beepy.io) or the mobile app) and the **Beepy mobile app** on your phone, signed in to the same account. Links on [beepy.io](https://beepy.io).
+You need a Beepy account ([web dashboard](https://app.beepy.io) or the mobile app) and the **Beepy mobile app** on your phone ([App Store](https://apps.apple.com/app/beepy/id6846029689) · [Google Play](https://play.google.com/store/apps/details?id=io.beepy.app)), signed in to the same account.
 
 ```sh
 # npm (Node.js 22.12+, also Windows)
@@ -66,7 +66,7 @@ beepy send "Hello from my terminal"
 beepy ask --confirm "Ship it?" && echo "Approved"
 ```
 
-Asks need a paid plan (Pro or higher).
+Asks and `beepy run` need a paid plan (Pro or higher).
 
 No browser (server, CI, AI agent)? Make an API key in the web dashboard and set `BEEPY_API_KEY` instead of step 1.
 

@@ -10,7 +10,9 @@ It also checks [webhook signatures](#check-a-webhook-signature) and comes with a
 - **ESM only;** `require("@beepyio/sdk")` also works on Node.js 22.12+.
 - **0.x:** the exported type names follow the API contract and may change in a minor version; the changelog says when.
 
-You need a Beepy account and an API key: make one in the [web dashboard](https://app.beepy.io). The command line tool
+You need a Beepy account, the **Beepy mobile app** on your phone
+([App Store](https://apps.apple.com/app/beepy/id6846029689) · [Google Play](https://play.google.com/store/apps/details?id=io.beepy.app))
+and an API key: make one in the [web dashboard](https://app.beepy.io). The command line tool
 [`@beepyio/cli`](https://www.npmjs.com/package/@beepyio/cli) is built on this SDK.
 
 ## Install
@@ -75,7 +77,7 @@ if (approved(result)) {
 }
 ```
 
-Asks need a paid plan (Pro or higher).
+Asks and runs need a paid plan (Pro or higher).
 
 **Always check with `approved(result)`, never with `if (result)`:** the result is an object, so `if (result)` is true after
 Deny too, and after a wait that ended without an answer.
