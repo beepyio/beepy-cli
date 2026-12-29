@@ -13,7 +13,7 @@ import {
   SCRIPT_RUNNERS,
 } from "./known-programs.js";
 import { isSecretOption } from "./secret-mask.js";
-import { endsAsSecret } from "./secret-names.js";
+import { endsAsSecret, saysWhichSecret } from "./secret-names.js";
 import { readShellLine, type Word } from "./shell-line.js";
 import { handsOn, HIDDEN } from "./shell-walk.js";
 
@@ -88,7 +88,7 @@ const textOf = ({ parts }: Word): string =>
 function countInSet(text: string): number {
   const name = /^(?:\0:)?([A-Za-z_]\w*)=/.exec(text)?.[1];
   if (name === undefined) return 0;
-  if (isSecretName(name)) return countOf(text);
+  if (isSecretName(name) || saysWhichSecret(name)) return countOf(text);
   return /(?:^|_)(?:URL|URI|DSN|PROXY)$/i.test(name) ? countInAddress(text) : 0;
 }
 
@@ -144,7 +144,7 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
   if (holdsSecret(name, args, at)) return sure(all);
   if (isSecretOption(previous) && !text.startsWith("-")) return likely(all);
   const option = /^--?[^=…]*(?==)/.exec(text)?.[0] ?? "";
-  if (isSecretOption(option) || endsAsSecret(option)) return likely(all);
+  if (isSecretOption(option) || endsAsSecret(option) || saysWhichSecret(option)) return likely(all);
   // `--from-literal=password=…`
   if (
     VALUE_OPTIONS.some(
@@ -167,7 +167,11 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
   const inAddress = countInAddress(text);
   return inAddress > 0 || /\s/.test(text) || namesThings(name)
     ? judged(text, inAddress)
-    : likely([...text.matchAll(NAMED)].filter(([, word = ""]) => isSecretName(word)).length);
+    : likely(
+        [...text.matchAll(NAMED)].filter(
+          ([, word = ""]) => isSecretName(word) || saysWhichSecret(word),
+        ).length,
+      );
 }
 
 /** How many hidden parts of a line stand in a place of a secret. */

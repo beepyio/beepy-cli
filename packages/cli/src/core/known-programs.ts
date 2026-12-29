@@ -129,6 +129,11 @@ const SECRET_OPTIONS: readonly {
   { program: /^vercel$/, option: TOKEN },
   { program: /^cargo$/, option: TOKEN, when: ([first]) => /^(?:publish|yank)$/.test(first ?? "") },
   { program: /^(?:fly|flyctl)$/, option: /^--access-token$/, when: (args) => !args.includes("--") },
+  {
+    program: /^gh$/,
+    option: /^(?:-b|--body)$/,
+    when: ([first, second]) => first === "secret" && second === "set",
+  },
   { program: /^wget$/, option: /^--(?:http-|ftp-)?password$/ },
 ];
 

@@ -31,6 +31,7 @@ describe("what is hidden is surely a secret, or the ask says so", () => {
     "export DB_PASSWORD_OLD=abc123 && ./deploy.sh",
     "docker run -e API_KEY_LIVE=abc123 app",
     "MYSQL_PWD=abc123 mysql -u root shop",
+    "gh secret set DB_PASSWORD -b abc123",
     `curl -H "Authorization: Bearer ${"aB3".repeat(12)}" https://x.test`,
     "sh -c 'vercel deploy --token abc123'",
   ])("a known option that takes one: %s", (line) => {
@@ -53,6 +54,19 @@ describe("what is hidden is surely a secret, or the ask says so", () => {
     // the value looks like a secret, its name does not
     `SECRET_KEY_BASE=${"aB3".repeat(8)} ./deploy.sh`,
     `docker run -e SECRET_KEY_BASE=${"aB3".repeat(8)} app`,
+    // one more word behind the name of a secret
+    "DB_PASSWORD_ADMIN=abc123 ./deploy.sh",
+    "API_KEY_STRIPE=abc123 node sync.js",
+    "API_KEY_HOSTINGER=abc123 node sync.js",
+    "DB_PASS_ADMIN=abc123 ./deploy.sh",
+    "export TOKEN_GITHUB=abc123 && ./deploy.sh",
+    "docker run --rm -e DB_PASSWORD_ROOT=abc123 acme/api",
+    "helm upgrade a ./a --set auth.dbPasswordReplica=abc123",
+    "heroku config:set API_KEYS=abc123 -a acme",
+    "terraform apply -var db_password_eu=abc123",
+    "./deploy.sh --db-password-backup=abc123",
+    "./deploy.sh --db-pass=abc123",
+    `curl -d '{"apiKeyInternal":"abc123"}' https://x.test`,
     // the same value once more
     "curl -d 'password=abc123&password_confirmation=abc123' https://x.test",
     // a value behind a name

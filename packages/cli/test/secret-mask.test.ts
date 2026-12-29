@@ -376,6 +376,112 @@ describe("a name that only holds a word for a secret", () => {
     expect(maskWords(["env", `${name}=hunter2pw`])?.[1]?.text).toBe(`${name}=hunter2pw`);
   });
 
+  const UUID = "3f2b8c1a-9d4e-4f6a-8b7c-1e2d3c4b5a69";
+  const HEADS = [
+    "DB_PASSWORD",
+    "API_KEY",
+    "TOKEN",
+    "CLIENT_SECRET",
+    "SSH_PASSPHRASE",
+    "ACCESS_KEY",
+  ];
+  const camel = (name: string) =>
+    name.toLowerCase().replace(/_([a-z0-9])/g, (_all, letter: string) => letter.toUpperCase());
+  const SPELLINGS = (name: string) => [name, camel(name), name.toLowerCase().replaceAll("_", "-")];
+  it.each([
+    // whose it is
+    ..."ADMIN ROOT OWNER READONLY RO RW REPLICA MASTER BACKUP APP WEB WORKER GUEST".split(" "),
+    // where it is used
+    ..."EU US US_EAST_1 INTERNAL PUBLIC SHARED PROD_EU ADMIN_PROD".split(" "),
+    // for which service
+    ..."STRIPE GITHUB OPENAI AWS SENDGRID POSTGRES HOSTINGER".split(" "),
+    // a form of it
+    ..."HASH SALT PEPPER BASE BASE64 VALUE STRING JSON PEM CONFIRMATION DEFAULT".split(" "),
+  ])("hides a value behind a name with one more word: _%s", (word) => {
+    for (const head of HEADS)
+      for (const name of SPELLINGS(`${head}_${word}`))
+        for (const value of ["hunter2", UUID, "a@b+c=d"]) {
+          for (const [i, line] of FORMS(name, value).entries())
+            expect(maskCommand(line)).toEqual({ text: FORMS(name, "…")[i], hidden: 1 });
+          expect(maskWords(["env", `${name}=${value}`])?.[1]?.text).toBe(`${name}=…`);
+        }
+  });
+
+  it.each([
+    "API_KEYS",
+    "APP_SECRETS",
+    "apiKeys",
+    "AUTH_TOKENS",
+    "PASSWORDS",
+    "API_KEYS_STRIPE",
+    "API_KEY_SERVER",
+    "DB_PASSWORD_SERVER",
+    "secrets.db",
+    "redis.password.eu",
+    "dbpasswordadmin",
+    "DB_PASS_ADMIN",
+    "MYSQL_PWD_READONLY",
+    "db-pass",
+    "db.pass",
+    "smtp-pwd-prod",
+  ])("hides a value behind several of them, or a name in another form: %s", (name) => {
+    for (const [i, line] of FORMS(name, "hunter2").entries())
+      expect(maskCommand(line)).toEqual({ text: FORMS(name, "…")[i], hidden: 1 });
+    expect(maskWords(["env", `${name}=hunter2`])?.[1]?.text).toBe(`${name}=…`);
+  });
+
+  it("never shows a value with a space or a sign behind such a name", () => {
+    for (const value of ["correct horse", "p4ss!w0rd$1"]) {
+      expect(maskCommand(`DB_PASSWORD_ADMIN='${value}' ./x`)).toBeNull();
+      expect(maskWords(["env", `DB_PASSWORD_ADMIN=${value}`])).toBeNull();
+    }
+  });
+
+  it.each([
+    ..."ENV TYPE TTL EXPIRES_IN EXPIRY NAME ID URL FILE PATH DIR REGION SCOPE SCOPES".split(" "),
+    ..."TABLE USER POLICY MIN_LENGTH COUNT LIMIT VERSION PREFIX HEADER PROVIDER STORE".split(" "),
+    ..."MANAGER BACKEND ENABLED REQUIRED ROTATION_DAYS RESET_USER ISSUER AUDIENCE".split(" "),
+    ..."ALGORITHM FORMAT NAMESPACE PROJECT ACCOUNT OWNER_EMAIL HASHERS ARN STATUS".split(" "),
+    ..."ACTION SOURCE MODE GROUP TARGET CHECK STAGE_NAME TYPE_PROD THRESHOLD".split(" "),
+  ])("shows what a name says that is no secret: _%s", (word) => {
+    for (const head of HEADS.filter((one) => one !== "ACCESS_KEY" || word !== "ID"))
+      for (const name of SPELLINGS(`${head}_${word}`)) {
+        for (const line of FORMS(name, "prod-db"))
+          expect(maskCommand(line)).toEqual({ text: line, hidden: 0 });
+        expect(maskWords(["env", `${name}=prod-db`])?.[1]?.text).toBe(`${name}=prod-db`);
+      }
+  });
+
+  it.each([
+    "ssh -o PasswordAuthentication=no a@b.test",
+    "DB_PASSWORD_LOGIN=true ./x",
+    "TOKENIZERS_PARALLELISM=false python train.py",
+    "TOKENIZER=gpt2 ./x",
+    "./x --passwordless=yes --tokentype=all --max-new-tokens=100",
+    "git -c credential.https://github.com.helper=store pull",
+    'gh secret set NPM_TOKEN --body "$NPM_TOKEN"',
+    'gh secret set NPM_TOKEN --body "$(cat token.txt)"',
+    "gh secret set NPM_TOKEN < token.txt",
+    "gh pr create -b hunter2",
+    "SECRET_SERVER=vault TOKEN_SERVER=auth ./x",
+    "git -c alias.token-prune=gc token-prune",
+  ])("leaves what is no secret: %s", (command) => {
+    expect(maskCommand(command)).toEqual({ text: command, hidden: 0 });
+  });
+
+  it.each(["-b hunter2", "--body hunter2", "--body=hunter2", "-b 'hunter2'"])(
+    "hides the secret that gh is given: %s",
+    (option) => {
+      const line = `gh secret set DB_PASSWORD ${option} -R acme/api`;
+      const text = line.replace("hunter2", "…");
+      expect(maskCommand(line)).toEqual({ text, hidden: 1 });
+      const words = line.replaceAll("'", "").split(" ");
+      expect(maskWords(words)?.map((word) => word.text)).toEqual(
+        text.replaceAll("'", "").split(" "),
+      );
+    },
+  );
+
   // `_PWD` is a folder as often as a password, so nothing that went through before is refused for it.
   it.each([
     "HOST_PWD=/srv/app docker compose up",
