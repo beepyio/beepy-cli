@@ -56,54 +56,17 @@ jobs:
       - name: Package exports and types (publint, arethetypeswrong)
         run: npm run check:package
 
-  mac:
-    name: Is a Mac needed
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      needed: ${{ steps.look.outputs.needed }}
-    steps:
-      - if: ${{ github.event_name == 'pull_request' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2 # the merge of the pull request and the commit of main before it
-          persist-credentials: false
-      - id: look
-        name: Look at what the pull request changes
-        env:
-          PRIVATE: ${{ github.event.repository.private }}
-        run: |
-          needed=true
-          if [ "$GITHUB_EVENT_NAME" = push ] || { [ "$PRIVATE" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; }; then
-            needed=false
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # Without renames: a source file that becomes a .md file counts as a change of code.
-            files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
-            code="$(grep -vE '\.md$|^LICENSE$|^\.github/assets/' <<< "$files" || true)"
-            if [ -z "$code" ]; then
-              needed=false
-              echo "Only words and pictures changed: no test on macOS."
-            fi
-          fi
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-
   test:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
-    needs: mac
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-latest' }} # the job `mac-result` fails the run instead
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # macOS and Windows minutes are billed while the repository is private: they run on the weekly schedule and on
-        # manual runs then, and on every run once the repository is public.
-        os: ${{ fromJSON((github.event.repository.private && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && '["ubuntu-latest"]' || needs.mac.outputs.needed != 'true' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        # Windows minutes are billed while the repository is private: they run on the weekly schedule and on manual runs
+        # then, and on every run once the repository is public. The test on macOS has a workflow of its own: macos.yml.
+        os: ${{ fromJSON((github.event.repository.private && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         node: [22, 24]
-        # macOS: one job, and only when the job `mac` asks for it: not on a push, and not for a change of words only. Other pull
-        # requests, the weekly schedule, manual runs and the Release workflow test on macOS.
-        exclude:
-          - { os: macos-latest, node: 22 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,40 +81,3 @@ jobs:
       - run: npm run build
       - name: Smoke test the beepy command
         run: node packages/cli/dist/bin/beepy.js --version
-
-  mac-result:
-    # GitHub has few Macs. When it finds none for us, the job ends without a single step, although nothing is wrong. So the test on
-    # macOS cannot fail the run by itself, and this job fails it when a step on the Mac failed.
-    name: Result on macOS
-    needs: [mac, test]
-    if: ${{ always() && needs.mac.outputs.needed == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {} # the list of jobs of a public repository is open to everyone
-    steps:
-      - name: Look at how the test on macOS ended
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          result=unknown
-          for _ in 1 2 3 4 5 6; do
-            # The list can be some seconds behind.
-            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" | jq -r '
-              [.jobs[] | select(.name | contains("Test (macos-latest"))]
-              | if length == 0 then "none"
-                elif any(.[]; .status != "completed") then "unknown"
-                elif any(.[].steps[]; .conclusion == "failure") then "failed"
-                elif any(.[]; .steps == []) then "no-mac"
-                elif all(.[]; .conclusion == "success") then "passed"
-                else "stopped" end')" || result=unknown
-            [ "${result:-unknown}" = unknown ] || break
-            sleep 10
-          done
-          case "$result" in
-            passed) echo "The tests passed on macOS." ;;
-            none) echo "This run has no test on macOS." ;;
-            no-mac) echo "::notice title=Not tested on macOS::No Mac was free: not tested on macOS." ;;
-            stopped) echo "::warning title=Not tested on macOS::The test on macOS was stopped, and no step had failed." ;;
-            failed) echo "::error::The test on macOS failed: see the job Test (macos-latest, ...)."; exit 1 ;;
-            *) echo "::error::Could not read how the test on macOS ended."; exit 1 ;;
-          esac

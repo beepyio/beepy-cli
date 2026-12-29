@@ -11,6 +11,21 @@ const workflow = (name: string): string =>
   readFileSync(resolve(import.meta.dirname, "../../.github/workflows", name), "utf8");
 const release = workflow("release.yml");
 
+interface Workflow {
+  on: Record<string, unknown>;
+  permissions: unknown;
+  jobs: Record<
+    string,
+    {
+      "runs-on": string;
+      if?: string;
+      permissions?: unknown;
+      steps: { uses?: string; run?: string }[];
+    }
+  >;
+}
+const macos = parse(workflow("macos.yml")) as Workflow;
+
 describe("release.yml", () => {
   it("reads no npm token: npm publishes through trusted publishing", () => {
     expect(release).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
@@ -39,13 +54,15 @@ describe("release.yml", () => {
 });
 
 describe("runs that fail although nothing is wrong", () => {
-  it("asks for one macOS machine in CI", () => {
-    const { jobs } = parse(workflow("ci.yml")) as {
-      jobs: { test: { strategy: { matrix: { node: number[]; exclude: unknown[] } } } };
-    };
-    const { node, exclude } = jobs.test.strategy.matrix;
-    expect(node).toEqual([22, 24]);
-    expect(exclude).toEqual([{ os: "macos-latest", node: 22 }]);
+  it("asks for a Mac in one job, alone in a workflow that only another one or a person starts", () => {
+    const asksForMac = /macos/;
+    const { jobs } = parse(workflow("ci.yml")) as { jobs: Record<string, unknown> };
+    expect(JSON.stringify(jobs)).not.toMatch(asksForMac);
+    for (const job of Object.values(macos.jobs)) expect(job["runs-on"]).toBe("ubuntu-latest");
+    const test = parse(workflow("macos-test.yml")) as Workflow;
+    expect(Object.keys(test.on)).toEqual(["workflow_dispatch"]);
+    expect(Object.values(test.jobs).map((job) => job["runs-on"])).toEqual(["macos-latest"]);
+    expect(test.permissions).toEqual({ contents: "read" });
   });
 
   it("deletes only the bot's own waiting runs on a Release PR branch", () => {
@@ -61,31 +78,23 @@ describe("runs that fail although nothing is wrong", () => {
   });
 });
 
-interface CiJob {
-  needs?: string | string[];
-  if?: string;
-  permissions?: unknown;
-  "continue-on-error"?: string;
-  steps: { run?: string }[];
-  strategy?: { matrix: { os: string } };
-}
-const ci = (parse(workflow("ci.yml")) as { jobs: Record<string, CiJob> }).jobs;
-const script = (job: string): string => ci[job]?.steps.find((step) => step.run)?.run ?? "";
+const script = (job: string): string => macos.jobs[job]?.steps.find((step) => step.run)?.run ?? "";
 const hasTools = ["bash", "git", "jq"].every((tool) => spawnSync(tool, ["--version"]).status === 0);
 
-describe("the macOS job of CI", () => {
-  it("is there only when it is asked for, and only it cannot fail the run by itself", () => {
-    expect(ci.test?.needs).toBe("mac");
-    expect(ci.test?.strategy?.matrix.os).toContain("needs.mac.outputs.needed != 'true'");
-    expect(ci.test?.["continue-on-error"]).toBe("${{ matrix.os == 'macos-latest' }}");
-    expect(ci["mac-result"]?.needs).toEqual(["mac", "test"]);
-    expect(ci["mac-result"]?.if).toContain("always()");
-    expect(ci["mac-result"]?.permissions).toEqual({});
+describe("the macOS workflow", () => {
+  it("may start and delete runs only in the job that checks out no code", () => {
+    expect(macos.permissions).toEqual({ contents: "read" });
+    expect(macos.jobs.look?.permissions).toBeUndefined();
+    expect(macos.jobs.mac?.permissions).toEqual({ actions: "write" });
+    expect(macos.jobs.mac?.steps.filter((step) => step.uses)).toEqual([]);
+    expect(macos.jobs.mac?.if).toBe("${{ needs.look.outputs.needed == 'true' }}");
   });
 
   it("puts no outside text into a shell line", () => {
-    expect(script("mac")).not.toContain("${{");
-    expect(script("mac-result")).not.toContain("${{");
+    for (const job of ["look", "mac"]) {
+      expect(script(job)).not.toBe("");
+      expect(script(job)).not.toContain("${{");
+    }
   });
 
   // The scripts run on Linux only. A computer without these tools has CI try them.
@@ -131,7 +140,7 @@ describe("the macOS job of CI", () => {
         GITHUB_OUTPUT: output,
         PRIVATE: String(isPrivate),
       };
-      const run = spawnSync("bash", ["-e", "-c", script("mac")], {
+      const run = spawnSync("bash", ["-e", "-c", script("look")], {
         cwd: repo,
         env,
         encoding: "utf8",
@@ -160,56 +169,137 @@ describe("the macOS job of CI", () => {
       expect(needed("pull_request", rename)).toBe("needed=true");
     });
 
-    it("asks for a Mac weekly and on a manual run, never on a push", () => {
+    it("asks for a Mac weekly and on a manual run", () => {
       expect(needed("schedule")).toBe("needed=true");
       expect(needed("workflow_dispatch")).toBe("needed=true");
-      expect(needed("push")).toBe("needed=false");
       expect(needed("schedule", undefined, true)).toBe("needed=true");
-      expect(needed("pull_request", undefined, true)).toBe("needed=false");
+      const code = (repo: string): void => {
+        write(join(repo, "src/b.ts"), "x\n");
+      };
+      expect(needed("pull_request", code, true)).toBe("needed=false");
     });
 
     const step = (conclusion: string): unknown => ({ conclusion });
     const mac = (conclusion: string | null, steps: unknown[], status = "completed"): unknown => ({
-      name: "Test (macos-latest, Node 24)",
       status,
       conclusion,
       steps,
     });
-    const linux = {
-      name: "Test (ubuntu-latest, Node 24)",
-      status: "completed",
-      conclusion: "failure",
-      steps: [step("failure")],
+
+    interface GitHub {
+      start?: unknown;
+      /** The HTTP status of an answer that is not there. */
+      refusal?: string;
+      status?: string;
+      jobs?: unknown[] | undefined;
+    }
+    /** Runs the script against a `gh` that answers from files and writes down what it was asked. */
+    const wait = (
+      { start = { workflow_run_id: 42 }, status = "completed", jobs, refusal = "422" }: GitHub,
+      env: Record<string, string> = {},
+    ): { status: number | null; stdout: string; calls: string[] } => {
+      const bin = mkdtempSync(join(dir, "bin-"));
+      const calls = join(bin, "calls");
+      write(calls, "");
+      if (start !== null) write(join(bin, "start.json"), JSON.stringify(start));
+      if (jobs) write(join(bin, "jobs.json"), JSON.stringify({ jobs }));
+      write(
+        join(bin, "gh"),
+        `#!/bin/bash
+all="$*"
+echo "\${all%%$'\\n'*}" >> "${calls}"
+case "$*" in
+  *DELETE*|*/cancel*) exit 0 ;;
+  *dispatches*) answer=start ;;
+  */jobs*) answer=jobs ;;
+  *) echo "${status}"; exit 0 ;;
+esac
+while [ $# -gt 1 ]; do [ "$1" != --jq ] || filter="$2"; shift; done
+if [ ! -f "${bin}/$answer.json" ]; then echo '{"message":"no","status":"${refusal}"}'; exit 1; fi
+exec jq -r "$filter" "${bin}/$answer.json"
+`,
+      );
+      chmodSync(join(bin, "gh"), 0o755);
+      const run = spawnSync("bash", ["-e", "-c", `sleep() { :; }\n${script("mac")}`], {
+        env: {
+          ...process.env,
+          PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+          FROM_FORK: "false",
+          GITHUB_HEAD_REF: "",
+          GITHUB_REF_NAME: "main",
+          GITHUB_REPOSITORY: "o/r",
+          GITHUB_SERVER_URL: "https://github.com",
+          GITHUB_SHA: "abc",
+          ...env,
+        },
+        encoding: "utf8",
+      });
+      const asked = readFileSync(calls, "utf8").trim();
+      return { status: run.status, stdout: run.stdout, calls: asked ? asked.split("\n") : [] };
     };
+    const passed = mac("success", [step("success"), step("skipped")]);
 
     it.each([
-      ["passed", [linux, mac("success", [step("success"), step("skipped")])], 0, "passed on macOS"],
-      [
-        "failed",
-        [linux, mac("failure", [step("success"), step("failure")])],
-        1,
-        "::error::The test",
-      ],
-      ["never started", [linux, mac("cancelled", [])], 0, "::notice title=Not tested on macOS"],
-      [
-        "was stopped",
-        [linux, mac("cancelled", [step("cancelled")])],
-        0,
-        "::warning title=Not tested",
-      ],
-      ["is not there", [linux], 0, "no test on macOS"],
-      ["never ends", [linux, mac(null, [], "in_progress")], 1, "::error::Could not read"],
-      ["cannot be read", undefined, 1, "::error::Could not read"],
-    ])("reads a macOS job that %s", (_, jobs, status, says) => {
-      const bin = mkdtempSync(join(dir, "bin-"));
-      write(join(bin, "jobs.json"), JSON.stringify({ jobs }));
-      write(join(bin, "gh"), `#!/bin/sh\n${jobs ? `cat "${bin}/jobs.json"` : "exit 1"}\n`);
-      write(join(bin, "sleep"), "#!/bin/sh\n");
-      for (const name of ["gh", "sleep"]) chmodSync(join(bin, name), 0o755);
-      const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` };
-      const run = spawnSync("bash", ["-e", "-c", script("mac-result")], { env, encoding: "utf8" });
+      ["passed", [passed], 0, "passed on macOS"],
+      ["failed", [mac("failure", [step("success"), step("failure")])], 1, "macOS failed: https:"],
+      ["never got a Mac", [mac("cancelled", [])], 0, "::notice title=Not tested on macOS"],
+      ["was stopped", [mac("cancelled", [step("cancelled")])], 0, "::warning title=Not tested"],
+      ["has no job", [], 1, "::error title=macOS::Could not read"],
+      ["cannot be read", undefined, 1, "::error title=macOS::Could not read"],
+    ])("reads a test that %s", (_, jobs, status, says) => {
+      const run = wait({ jobs });
       expect(run.stdout).toContain(says);
       expect(run.status).toBe(status);
+      const deleted = run.calls.filter((call) => call.includes("DELETE"));
+      expect(deleted).toEqual(
+        says.startsWith("::notice") ? ["api --method DELETE repos/o/r/actions/runs/42"] : [],
+      );
     });
+
+    it("starts the test on the branch of the pull request, with the commit to test", () => {
+      const branch = "fix/$(touch pwned)";
+      const [start] = wait({ jobs: [passed] }, { GITHUB_HEAD_REF: branch }).calls;
+      expect(start).toContain("/workflows/macos-test.yml/dispatches");
+      expect(start).toContain(`-f ref=${branch} -f inputs[commit]=abc`);
+      expect(wait({ jobs: [passed] }).calls[0]).toContain("-f ref=main ");
+    });
+
+    it("starts nothing for a pull request from a fork", () => {
+      const run = wait({}, { FROM_FORK: "true" });
+      expect(run.stdout).toContain("::notice title=Not tested on macOS");
+      expect(run).toMatchObject({ status: 0, calls: [] });
+    });
+
+    it("stays green while the workflow it starts is not on main yet", () => {
+      const run = wait({ start: null, refusal: "404" });
+      expect(run.stdout).toContain("::notice title=Not tested on macOS::macos-test.yml is not on");
+      expect(run.status).toBe(0);
+    });
+
+    it.each([
+      ["refuses", null, "Could not start"],
+      ["names no run", {}, "did not say which run"],
+    ])("fails when GitHub %s at the start", (_, start, says) => {
+      const run = wait({ start });
+      expect(run.stdout).toContain(says);
+      expect(run.status).toBe(1);
+    });
+
+    it(
+      "cancels a test that waits too long for a Mac, never one that runs",
+      { timeout: 60_000 },
+      () => {
+        const cancels = (run: { calls: string[] }): number =>
+          run.calls.filter((call) => call.includes("/cancel")).length;
+        const waiting = wait({ status: "queued" });
+        const running = wait({ status: "in_progress" });
+        expect(cancels(waiting)).toBeGreaterThan(0);
+        expect(cancels(running)).toBe(0);
+        for (const run of [waiting, running]) {
+          expect(run.stdout).toContain("did not end in time");
+          expect(run.status).toBe(1);
+        }
+      },
+    );
   });
 });
