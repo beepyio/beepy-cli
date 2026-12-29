@@ -370,8 +370,9 @@ async function waitWithProgress(
   const off = rt.onInterrupt(() => {
     controller.abort();
   });
+  let result: WaitResult;
   try {
-    return await waitForAnswer(run.api, run.ask, {
+    result = await waitForAnswer(run.api, run.ask, {
       waitMs: run.waitS * 1000,
       stop: controller.signal,
       ...(moving
@@ -388,8 +389,10 @@ async function waitWithProgress(
     });
   } finally {
     spinner.stop();
-    off();
+    await off();
   }
+  // Ctrl-C wins over an answer that came with it, also when it was handed over only now.
+  return controller.signal.aborted ? { ...result, end: "interrupted" } : result;
 }
 
 /** The ask was made, but Beepy does not show what was sent: the SDK has canceled it, or tried to. */

@@ -6,8 +6,8 @@ import { homedir, hostname } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { CliError } from "./errors.js";
-import { ExitCode } from "./exit-codes.js";
 import { directFetchOptions, followEnvProxy } from "./proxy.js";
+import { onInterrupt, onSignals } from "./signals.js";
 import { queryBackground } from "./terminal-query.js";
 import { windowsSystemDir } from "./windows-store.js";
 
@@ -30,6 +30,12 @@ export interface Child {
   /** Sends a signal to the command; nothing when it has already ended. */
   kill(signal: NodeJS.Signals): void;
 }
+
+/**
+ * Stops listening for a signal. Once it resolves, each one that came before was handed over: only then may the program
+ * go on as if there had been none.
+ */
+export type Stop = () => Promise<void>;
 
 /** Everything the commands need from the machine. bin/ uses {@link processRuntime}; tests pass their own. */
 export interface Runtime {
@@ -80,10 +86,10 @@ export interface Runtime {
   /** Resolves after `ms`, or at once when `signal` aborts (its timer is cleared, so it never keeps the process alive). */
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /**
-   * Runs `handler` on the first Ctrl-C; the returned function removes it. A second one ends the process as usual, and
+   * Runs `handler` on the first Ctrl-C until the returned function has stopped it. A second one ends the process as usual, and
    * so does the time: what still holds the process 4 seconds after the first is not waited for.
    */
-  onInterrupt(handler: () => void): () => void;
+  onInterrupt(handler: () => void): Stop;
   /** A terminal is attached to stdin, stdout or stderr: Ctrl-C there reaches every program in the foreground. */
   readonly hasTerminal: boolean;
   /**
@@ -96,11 +102,8 @@ export interface Runtime {
     onOutput?: (chunk: Uint8Array) => void,
     program?: Program,
   ): Child;
-  /** Runs `handler` on every one of these signals until the returned function removes it. */
-  onSignals(
-    signals: readonly NodeJS.Signals[],
-    handler: (signal: NodeJS.Signals) => void,
-  ): () => void;
+  /** Runs `handler` on every one of these signals until the returned function has stopped it. */
+  onSignals(signals: readonly NodeJS.Signals[], handler: (signal: NodeJS.Signals) => void): Stop;
   /** Ends this process with `signal` once stdout and stderr are written, as the wrapped command ended. */
   raise(signal: NodeJS.Signals): void;
 }
@@ -426,39 +429,6 @@ function spawnChild(
     kill: (signal) => {
       if (child.exitCode === null && child.signalCode === null) child.kill(signal);
     },
-  };
-}
-
-function onSignals(
-  signals: readonly NodeJS.Signals[],
-  handler: (signal: NodeJS.Signals) => void,
-): () => void {
-  for (const signal of signals) process.on(signal, handler);
-  return () => {
-    for (const signal of signals) process.off(signal, handler);
-  };
-}
-
-/**
- * `npm run` and `npx` pass on the Ctrl-C that the terminal has already sent to every program in the foreground, so one
- * press comes twice, milliseconds apart. A SIGINT this soon after the first is that copy, not a second press.
- */
-const SAME_PRESS_MS = 300;
-
-/** After Ctrl-C, how long an open connection or a name lookup may still hold the process. */
-const INTERRUPT_END_MS = 4_000;
-
-function onInterrupt(handler: () => void): () => void {
-  const pressed = () => {
-    const copy = () => undefined;
-    process.on("SIGINT", copy);
-    setTimeout(() => process.off("SIGINT", copy), SAME_PRESS_MS).unref();
-    setTimeout(() => process.exit(ExitCode.Interrupted), INTERRUPT_END_MS).unref();
-    handler();
-  };
-  process.once("SIGINT", pressed);
-  return () => {
-    process.off("SIGINT", pressed);
   };
 }
 

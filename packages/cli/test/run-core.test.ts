@@ -417,13 +417,13 @@ describe("process runtime: the wrapped command", () => {
     });
   });
 
-  it("listens for signals until removed", () => {
+  it("listens for signals until removed", async () => {
     const seen: string[] = [];
     const off = rt.onSignals(["SIGUSR2"], (signal) => {
       seen.push(signal);
     });
     expect(process.listenerCount("SIGUSR2")).toBeGreaterThan(0);
-    off();
+    await off();
     expect(process.listenerCount("SIGUSR2")).toBe(0);
     expect(typeof rt.hasTerminal).toBe("boolean");
   });

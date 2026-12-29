@@ -131,6 +131,7 @@ function clockSetup(api: Handler, env: Record<string, string> = {}) {
       interrupt = handler;
       return () => {
         interrupt = null;
+        return Promise.resolve();
       };
     },
     env: { BEEPY_API_KEY: LIVE_KEY, TZ: "UTC", ...env },

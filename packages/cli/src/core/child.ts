@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { constants } from "node:os";
 import { ExitCode } from "./exit-codes.js";
-import type { ChildExit, Program, Runtime } from "./runtime.js";
+import type { ChildExit, Program, Runtime, Stop } from "./runtime.js";
 
 /** Signals passed on to a command that beepy started. */
 export const PASSED_ON: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -18,7 +18,7 @@ export async function runChild(
   argv: readonly [string, ...string[]],
   o: { readonly onOutput?: ((chunk: Uint8Array) => void) | undefined; readonly program?: Program },
 ): Promise<ChildEnd> {
-  let off: () => void = () => undefined;
+  let off: Stop = () => Promise.resolve();
   try {
     const child = rt.spawn(argv, o.onOutput, o.program);
     off = rt.onSignals(PASSED_ON, (signal) => {
@@ -30,7 +30,7 @@ export async function runChild(
   } catch (error) {
     return { exit: null, error };
   } finally {
-    off();
+    await off();
   }
 }
 

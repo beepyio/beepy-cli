@@ -241,7 +241,7 @@ describe("beepy ask --confirm … -- <command>", () => {
       over: {
         onInterrupt: (handler) => {
           press = handler;
-          return () => undefined;
+          return () => Promise.resolve();
         },
       },
     });
@@ -262,7 +262,7 @@ describe("beepy ask --confirm … -- <command>", () => {
           onSignals: (_signals, handler) => {
             handler("SIGINT");
             handler("SIGTERM");
-            return () => undefined;
+            return () => Promise.resolve();
           },
           spawn: () => ({
             exited: Promise.resolve({ code: 0, signal: null }),

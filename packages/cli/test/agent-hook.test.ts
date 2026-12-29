@@ -41,6 +41,8 @@ interface Setup {
   readonly created?: (ask: Fields) => Fields | Response;
   readonly key?: string;
   readonly keyAnswer?: () => Response;
+  /** A signal that is handed over only once nobody listens for it anymore. */
+  readonly lateSignal?: boolean;
   readonly over?: Omit<Partial<Runtime>, "env">;
   readonly env?: Record<string, string>;
 }
@@ -64,7 +66,10 @@ function setup(o: Setup = {}) {
     now: () => clock.now,
     onSignals: (_signals, handler) => {
       signals.add(handler);
-      return () => signals.delete(handler);
+      return () => {
+        if (signals.delete(handler) && o.lateSignal === true) handler("SIGTERM");
+        return Promise.resolve();
+      };
     },
     api: async (request) => {
       const path = new URL(request.url).pathname;
@@ -572,6 +577,12 @@ describe("beepy agent hook: every doubt is not an allow", () => {
         },
       },
     });
+    expect(await s.decide()).toMatchObject({ decision: "deny", reason: /Stopped/ });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("a signal in the same moment as the yes, handed over only when nobody listens anymore", async () => {
+    const s = setup({ lateSignal: true });
     expect(await s.decide()).toMatchObject({ decision: "deny", reason: /Stopped/ });
     expect(s.sent).toHaveLength(1);
   });

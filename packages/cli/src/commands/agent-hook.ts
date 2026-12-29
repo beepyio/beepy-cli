@@ -78,7 +78,10 @@ function stoppable(rt: Runtime) {
   const onInterrupt: Runtime["onInterrupt"] = (handler) => {
     handlers.add(handler);
     if (stopped) handler();
-    return () => handlers.delete(handler);
+    return () => {
+      handlers.delete(handler);
+      return Promise.resolve();
+    };
   };
   return { rt: { ...rt, onInterrupt }, isStopped: () => stopped, off };
 }
@@ -171,6 +174,8 @@ async function askFirst(
       },
       about,
     });
+    // A signal in the same moment as the yes counts too.
+    if (exit === ExitCode.Ok) await off();
     if (isStopped()) return deny(t.stopped);
     switch (exit) {
       case ExitCode.Ok:
@@ -202,7 +207,7 @@ async function askFirst(
       ? deny(t.notAllowed(why))
       : atTheDesk(t.notAsked(why));
   } finally {
-    off();
+    await off();
   }
 }
 
