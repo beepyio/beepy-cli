@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { CliError } from "./errors.js";
 import { maskWords } from "./secret-mask.js";
+import { showsWhatRuns } from "./what-runs.js";
 
 /** A command as its words: the program and its arguments. */
 export type Words = readonly [string, ...string[]];
@@ -60,7 +61,10 @@ export function shownWords(words: Words): { readonly text: string; readonly hidd
     // `A=b x` would read as the program `x` with a variable; here it is the program `A=b`.
     return i === 0 && quoted === text && text.includes("=") ? `'${text}'` : quoted;
   });
-  return { text: shown.join(" "), hidden: masked.reduce((sum, word) => sum + word.hidden, 0) };
+  const text = shown.join(" ");
+  const hidden = masked.reduce((sum, word) => sum + word.hidden, 0);
+  if (hidden > 0 && !showsWhatRuns(text)) throw new CliError("secret_may_run");
+  return { text, hidden };
 }
 
 /** What stands after the question of `beepy ask`: its text, or the command to start. */

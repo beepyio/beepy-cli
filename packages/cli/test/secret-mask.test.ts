@@ -284,6 +284,78 @@ describe("secrets in a command that somebody approves", () => {
   });
 });
 
+describe("secrets behind escaped quotes", () => {
+  const value = fake("", "hunter", 2);
+  const shapes: [string, string][] = [
+    [`-d "{\\"password\\":\\"V\\"}" x`, "JSON in double quotes"],
+    [`-d "{ \\"api_key\\" : \\"V\\", \\"a\\": 1 }" x`, "with spaces"],
+    [`-d "{\\"a\\":{\\"token\\":\\"V\\"},\\"b\\":\\"c\\"}" x`, "deeper in it"],
+    [`sh -c "x -d \\"{\\\\\\"token\\\\\\":\\\\\\"V\\\\\\"}\\" y"`, "escaped twice"],
+    [`-d '{'"'"'token'"'"': '"'"'V'"'"'}' x`, "single quotes in single quotes"],
+    [`sh -c 'x -d '\\''{"token":"V"}'\\'' y'`, "a quoted part in single quotes"],
+    [`x '\\''token'\\'': '\\''V'\\'' y`, "escaped single quotes"],
+    [`-d "{'password':'V'}" x`, "single quotes in double quotes"],
+    [`-c "password: \\"V\\"" x`, "YAML in double quotes"],
+    [`-c "password: 'V'" x`, "YAML with single quotes"],
+    [`-c 'password: "V"' x`, "YAML in single quotes"],
+    [`-c "password=\\"V\\" ./x" y`, "a variable"],
+    [`sh -c "./x --password \\"V\\" y"`, "an option"],
+    [`sh -c "./x --password \\'V\\' y"`, "an option with single quotes"],
+    ['"{`"token`":`"V`"}" x', "PowerShell"],
+  ];
+
+  it.each(shapes)("hides it in output and in a command: %#", (shape) => {
+    const text = shape.replace("V", value);
+    const shown = shape.replace("V", "…");
+    expect(mask(text)).toBe(shown);
+    expect(maskCommand(text)).toEqual({ text: shown, hidden: 1 });
+  });
+
+  it("hides all of a value that holds quotes itself, or refuses the command", () => {
+    const tail = fake("tail", "x", 4);
+    for (const text of [
+      `{"password":"${value}\\"${tail}","a":1}`,
+      `"{\\"password\\":\\"${value}\\\\\\"${tail}\\"}"`,
+      `password: '${value}''${tail}'`,
+      `"password":"${value} ${tail}`,
+      `\\"password\\":\\"${value} ${tail}`,
+      `--password \\"${value} ${tail}\\" x`,
+      `--password "${value}\\"${tail}" x`,
+    ]) {
+      expect(mask(text)).not.toContain(value);
+      expect(mask(text)).not.toContain(tail);
+      expect(maskCommand(text)).toBeNull();
+    }
+  });
+
+  it("takes linear time on long lines", () => {
+    const long = [
+      '\\"token\\":\\"'.repeat(17_476),
+      "token='a".repeat(32_768),
+      `token=${"\\".repeat(262_000)}`,
+      `token=${"\"'".repeat(131_000)}`,
+      `token="${'\\"'.repeat(131_000)}`,
+    ];
+    const started = performance.now();
+    for (const text of long) mask(text);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("leaves what is empty, or a variable, alone", () => {
+    for (const text of [
+      `-d "{\\"password\\":\\"\\",\\"a\\":\\"b\\"}"`,
+      `-d "{\\"password\\":\\"$PASS\\"}"`,
+      `-d "{\\"password\\":\\"\${PASS}\\"}"`,
+      `sh -c "./x --password \\"$PASS\\""`,
+      `grep 'password="' src`,
+      `grep "token='" src`,
+      `password="" ./x ""`,
+      `echo "the \\"token\\" is gone"`,
+    ])
+      expect(maskCommand(text)).toEqual({ text, hidden: 0 });
+  });
+});
+
 describe("secrets in a list of words that somebody approves", () => {
   const value = fake("", "hunter", 2);
   const words = (list: readonly string[]) => maskWords(list)?.map((word) => word.text) ?? null;

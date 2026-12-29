@@ -243,8 +243,8 @@ The words after `--` are the command. The ask shows them, and only an Approve st
   - When one is gone or can no longer be read, nothing starts: exit code 1. A file that cannot be read before the ask stops it too, such as `sudo` on macOS, which nobody but root may read; put `sudo` inside a script of yours.
 - **What this does not cover:**
   - what a script or program loads on its own: other scripts, libraries, the settings it reads, what it downloads
-  - the program that runs a script (`#!/usr/bin/env python3`), and a program named anywhere but first, as in `env deploy` or `sh -c "deploy"`, unless its path is written out
-  - inside `sh -c '…'`: a file behind a `cd`, a variable or a pattern, or with a space in its name
+  - the program that runs a script (`#!/usr/bin/env python3`)
+  - inside `sh -c '…'`: what is known only while it runs, such as the files behind a pattern (`*.sh`), the output of `$(…)`, or a variable that the CLI does not know. The ask says so then: "Beepy cannot check a part of it: it is only known when it runs." Files behind `cd` and behind variables that the line sets are checked.
   - what is inside a folder that the command names, and environment variables
   - the instant between the last check and the start
 - **stdin, stdout and stderr are the command's.** Beepy's own lines all go to stderr. `--data -` uses up stdin.
@@ -275,7 +275,7 @@ beepy ask --confirm "Deploy to production?" --runs "./deploy.sh production" --wh
 - `--where`, `--changes`, `--checks`, `--about` and `--permanent` need `--runs` or a command after `--`. Each line holds up to 200 characters.
 - With a command Beepy writes the text of the ask from these facts, so that every version of the app shows the command. Your own text and `--body` are refused (exit code 64).
 - **An answer counts only for what was sent.** The CLI compares the command and what stands beside it with the ask Beepy made. If they differ, or the API cannot show a command yet, it cancels the ask and exits 1. It compares the command and the place again when the answer comes; if they differ then, it exits 1.
-- **Secrets.** Plain secrets in the command and in the lines become `…` on your computer, before anything is sent, by the same shapes as in [`beepy run --tail`](#wrapping-a-command-with-run); the CLI says how many it hid in the command. A value with a space or a character that a shell acts on is never hidden, as the person must see all that runs. The CLI does not send such an ask: exit code 64. The name of a variable is no secret and stays: `--runs './x --token "$TOKEN"'`. Use single quotes there, else your shell puts the value in its place. In a command after `--`, a secret counts as plain only when the whole word is. No filter finds every secret, such as one after `-p` of a program the CLI does not know.
+- **Secrets.** Plain secrets in the command and in the lines become `…` on your computer, before anything is sent, by the same shapes as in [`beepy run --tail`](#wrapping-a-command-with-run); the CLI says how many it hid in the command. A value with a space or a character that a shell acts on is never hidden, as the person must see all that runs. The CLI does not send such an ask: exit code 64. The same goes for a value that looks like a secret but may be what runs: a program, a script or a file of that name, a variable that is used for anything but a secret, or any secret in a line that makes itself what it runs (`curl … | sh`, `$(…)` in the place of a program). Write that part out, or let the command read the secret from a variable or a file. A program that gets a hidden value as its argument may still run it; the CLI sees only what a shell would run. The name of a variable is no secret and stays: `--runs './x --token "$TOKEN"'`. Use single quotes there, else your shell puts the value in its place. In a command after `--`, a secret counts as plain only when the whole word is. No filter finds every secret, such as one after `-p` of a program the CLI does not know.
 - A command with a character that nobody can see (a control character, a right-to-left mark, a zero-width space) is refused with exit code 64. The error names the character.
 
 ### Waiting
@@ -439,20 +439,20 @@ Add it to `.claude/settings.json` in a project, or to `~/.claude/settings.json` 
 - `--channel` and `--profile` work as everywhere, and so do `BEEPY_API_KEY` and `BEEPY_CHANNEL`. Sign in first (`beepy login`): the hook has no terminal to ask you on.
 - For PowerShell, add an entry with the matcher `PowerShell`, and `PowerShell(…)` in `if`.
 
-The ask shows the command letter for letter, the folder, and what Claude says about the command, marked "Claude says:". It also says when the command is to run outside Claude Code's sandbox, or in the background. Secrets are hidden [as with `--runs`](#showing-what-a-yes-starts).
+The ask shows the command letter for letter, the folder, and what Claude says about the command, marked "Claude says:". It also says when the command is to run outside Claude Code's sandbox, or in the background. Secrets are hidden [as with `--runs`](#showing-what-a-yes-starts). When a part of the command is known only while it runs, the ask says "Beepy cannot check a part of it".
 
-| What happens                                                                                                                           | Claude Code                   |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| Approve                                                                                                                                | runs the command              |
-| Deny, or the ask is canceled in Beepy                                                                                                  | does not run it               |
-| A file that the command names changes while the ask waits                                                                              | beepy asks once more          |
-| It changes a second time, is gone, or less than a minute is left                                                                       | does not run it               |
-| You stop Claude Code while the ask waits                                                                                               | does not run it               |
-| The command holds a character that nobody can see                                                                                      | does not run it               |
-| Nobody answers in time                                                                                                                 | asks you at the computer      |
-| beepy cannot ask: not signed in, no connection, a plan without asks, a secret that cannot be hidden, a command over 4,000 characters … | asks you at the computer      |
-| Another tool than Bash or PowerShell, or a request beepy does not know in full                                                         | asks you at the computer      |
-| beepy cannot read the request, or an option of the hook is wrong                                                                       | does not run it (exit code 2) |
+| What happens                                                                                                                                               | Claude Code                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Approve                                                                                                                                                    | runs the command              |
+| Deny, or the ask is canceled in Beepy                                                                                                                      | does not run it               |
+| A file that the command names changes while the ask waits                                                                                                  | beepy asks once more          |
+| It changes a second time, is gone, or less than a minute is left                                                                                           | does not run it               |
+| You stop Claude Code while the ask waits                                                                                                                   | does not run it               |
+| The command holds a character that nobody can see                                                                                                          | does not run it               |
+| Nobody answers in time                                                                                                                                     | asks you at the computer      |
+| beepy cannot ask: not signed in, no connection, a plan without asks, a secret that cannot be hidden or may be what runs, a command over 4,000 characters … | asks you at the computer      |
+| Another tool than Bash or PowerShell, or a request beepy does not know in full                                                                             | asks you at the computer      |
+| beepy cannot read the request, or an option of the hook is wrong                                                                                           | does not run it (exit code 2) |
 
 - **Asks you at the computer** is Claude Code's own prompt, with the reason in it. It comes even when one of your `allow` rules matches the command. Where nobody can answer that prompt (`claude -p`), Claude Code does not run the command. In the modes `bypassPermissions` and `plan` the hook says no instead, as Claude Code may not prompt there.
 - **Your permission rules still hold.** An Approve does not lift a `deny` or `ask` rule, and in plan mode Claude Code does not take it.
@@ -464,7 +464,9 @@ The ask shows the command letter for letter, the folder, and what Claude says ab
 - Commands of the Monitor tool. A `Bash` matcher sees them too, but Claude Code asks you again at the computer after your Approve.
 - Shell commands that a skill runs while it loads.
 - Changes to the settings themselves: whoever can change the settings file can take the hook out.
-- What a script or program does on its own, as [with `-- <command>`](#starting-the-command-after-a-yes). beepy compares the files that the command names, also behind `cd`, `~` and variables it knows, and the programs it finds on the `PATH`; not what is behind a pattern (`*.sh`) or inside `$(…)`, and not in the instant between the last check and the start.
+- What a script or program does on its own, as [with `-- <command>`](#starting-the-command-after-a-yes). beepy compares the files that the command names, and the programs it finds on the `PATH`. It follows the command through `cd`, `~`, variables that it knows or that the command sets, loops, `eval`, `sh -c '…'` and commands inside `$(…)`. It cannot tell which files a pattern (`*.sh`), the output of `$(…)`, an unknown variable or a pipe into `sh` stands for: the ask says so, and you decide. The instant between the last check and the start is not covered.
+- Lines for PowerShell are read less closely: the ask says more often that a part of them cannot be checked.
+- Aliases and functions from your own shell settings, and programs that are not shells but run what they are given (`make`, `vim -c`).
 - A second hook that rewrites commands. beepy hands the approved command back, but Claude Code does not say whose version runs then.
 
 ## Shell completion

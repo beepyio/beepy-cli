@@ -143,6 +143,7 @@ const CLI_HINTS: Partial<Record<CliError["code"], Hint>> = {
   ask_already_answered: t.errors.ask_already_answered_hint,
   ask_text_with_runs: t.errors.ask_text_with_runs_hint,
   secret_not_plain: t.errors.secret_not_plain_hint,
+  secret_may_run: t.errors.secret_may_run_hint,
   command_outlives_wait: t.errors.command_outlives_wait_hint,
   command_not_found: t.errors.command_not_found_hint,
   command_secret_not_plain: t.errors.command_secret_not_plain_hint,

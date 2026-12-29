@@ -11,7 +11,7 @@ import type {
   Tone,
 } from "@beepyio/sdk";
 import { withRetries, type Api } from "../core/api.js";
-import { askDetails, MAX_LINE, stillShows } from "../core/ask-details.js";
+import { askDetails, hiddenIn, joinedLine, stillShows } from "../core/ask-details.js";
 import {
   buildQuestion,
   checkKind,
@@ -30,6 +30,8 @@ import {
 } from "../core/ask-wait.js";
 import {
   changeSince,
+  checkHidden,
+  followCommand,
   readCommandFiles,
   type CommandFiles,
   type FileChange,
@@ -554,6 +556,11 @@ async function askAndStart(
   const { exit, ask } = await askWhileSame(a, first, waitS, {
     changed: async () => {
       const { now, change } = await changeSince(a.rt, words, files);
+      await checkHidden(
+        a.rt,
+        hiddenIn(words).filter(({ isShape }) => isShape),
+        now.states,
+      );
       files = now;
       return change;
     },
@@ -568,10 +575,9 @@ async function askAndStart(
 function changedLine(name: string, details: AskDetailsInput): string {
   // A name that the ask does not show may hold what was hidden in it.
   const line = t.changedSince(
-    /^[\w.-]{1,100}$/.test(name) && details.runs.includes(name) ? name : null,
+    /^[\w.-]{1,80}$/.test(name) && details.runs.includes(name) ? name : null,
   );
-  const both = `${line} ${details.about ?? ""}`.trim();
-  return Array.from(both).length <= MAX_LINE ? both : line;
+  return joinedLine(line, details.about ?? undefined);
 }
 
 /** The command after `--`, with all that would let a yes start it late, twice or not at all refused. */
@@ -649,13 +655,18 @@ async function ask(
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
   const key = idempotencyKey(o.idempotencyKey);
   const words = commandWords(args.command, o, waitS, expiresIn);
-  const details = askDetails(o, words);
+  const shown = askDetails(o, words);
+  const details =
+    shown === undefined || words === null || followCommand(rt, words).isKnown
+      ? shown
+      : { ...shown, about: joinedLine(t.notAllKnown, shown.about ?? undefined) };
   if (o.body === "-" && o.data === "-") throw new CliError("ask_stdin_twice");
   // With what runs, Beepy writes the text itself, so that every app shows the command.
   if (words !== null && (args.text !== undefined || o.body !== undefined))
     throw new CliError("ask_text_with_runs");
   // Before anything else is read, so that a change from here on is seen.
   const files = words === null ? null : await readCommandFiles(rt, words);
+  if (details !== undefined) await checkHidden(rt, hiddenIn(words ?? o.runs ?? ""), files?.states);
   // stdin is read only for `--body -` and `--data -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
   const body = o.body === undefined ? undefined : await readBody(rt, o.body);
   const message = composeMessage(args.title, args.text, body);

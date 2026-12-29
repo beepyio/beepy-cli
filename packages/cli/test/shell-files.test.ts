@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { firstChange, readShellFiles } from "../src/core/command-files.js";
+import { firstChange, followLine, readShellFiles } from "../src/core/command-files.js";
 import { shellWords } from "../src/core/shell-words.js";
 import { fakeRuntime } from "./helpers.js";
 
@@ -98,9 +98,69 @@ describe.skipIf(onWindows)("readShellFiles", () => {
     ["A=1 sudo -n deploy prod", "bin/deploy"],
     ["psql < app/drop.sql", "app/drop.sql"],
     ["curl -d @body.json https://example.com", "body.json"],
+    ["cd -- app && ./deploy.sh", "app/deploy.sh"],
+    ["cd -P app && ./deploy.sh", "app/deploy.sh"],
+    ["cd 2>/dev/null app && ./deploy.sh", "app/deploy.sh"],
+    ["builtin cd app && ./deploy.sh", "app/deploy.sh"],
+    ["cd app/sub/.. && ./deploy.sh", "app/deploy.sh"],
+    ["pushd app >/dev/null && ./deploy.sh && popd", "app/deploy.sh"],
+    ["cd bin; cd - ; ./deploy.sh", "deploy.sh"],
+    ["(cd bin && ls); cd app; cd sub; ./x.sh", "app/sub/x.sh"],
+    ['sh -c "cd app && ./deploy.sh"', "app/deploy.sh"],
+    ["bash -lc 'cd app; ./deploy.sh'", "app/deploy.sh"],
+    ["sudo -u app sh -c 'cd app; ./deploy.sh'", "app/deploy.sh"],
+    ["sh -c 'cd \"$1\" && ./deploy.sh' x app", "app/deploy.sh"],
+    ["su app -c 'cd app && ./deploy.sh'", "app/deploy.sh"],
+    ["sh <<'E'\ncd app\n./deploy.sh\nE", "app/deploy.sh"],
+    ["sh <<< 'cd app; ./deploy.sh'", "app/deploy.sh"],
+    ["eval 'cd app; ./deploy.sh'", "app/deploy.sh"],
+    ["eval cd app '&&' ./deploy.sh", "app/deploy.sh"],
+    ["echo $(cd app && ./deploy.sh)", "app/deploy.sh"],
+    ["echo `cd app && ./deploy.sh`", "app/deploy.sh"],
+    ['echo "$(cd app && ./deploy.sh)"', "app/deploy.sh"],
+    ["D=./app; sh $D/deploy.sh", "app/deploy.sh"],
+    ["D=app\nsh $D/deploy.sh", "app/deploy.sh"],
+    ["export D=app && sh ./$D/deploy.sh", "app/deploy.sh"],
+    ["D=app; E=$D/sub; cd $E && ./x.sh", "app/sub/x.sh"],
+    ['D=app; sh "${D}/deploy.sh"', "app/deploy.sh"],
+    ["sh ${NOT_SET:-app}/deploy.sh", "app/deploy.sh"],
+    ["D=bin; [ -d app ] && D=app; sh $D/deploy.sh", "app/deploy.sh"],
+    ["for d in bin app; do sh $d/deploy.sh; done", "app/deploy.sh"],
+    ["for d in bin app; do (cd $d && ./deploy.sh); done", "app/deploy.sh"],
+    ["f=deploy.sh; while true; do sh $f; f=app/deploy.sh; done", "app/deploy.sh"],
+    ["D=app sh -c 'sh $D/deploy.sh'", "app/deploy.sh"],
+    ["run() { cd app; ./deploy.sh; }; run", "app/deploy.sh"],
+    ["if true; then cd app; fi; ./deploy.sh", "app/deploy.sh"],
+    ["cd missing; ./deploy.sh", "deploy.sh"],
+    ["alias d='cd app && ./deploy.sh'; d", "app/deploy.sh"],
+    ["X='sh app/deploy.sh'; $X", "app/deploy.sh"],
+    ["PATH=./app:$PATH; tool", "app/tool"],
+    ["sudo -u app deploy prod", "bin/deploy"],
+    ["timeout 5 deploy prod", "bin/deploy"],
+    ["find . -name x -exec deploy {} +", "bin/deploy"],
+    ["# don't\ncd app && ./deploy.sh", "app/deploy.sh"],
+    ["cat <<E\nit's\nE\ncd app && ./deploy.sh", "app/deploy.sh"],
   ])("sees a change: %s", async (line, name) => {
     const { seen } = setup();
     expect(await seen(line, name)).toEqual({ name: name.split("/").at(-1), isGone: false });
+  });
+
+  it.each([
+    ["cd app; ./deploy.ps1", "app/deploy.ps1", true],
+    ["Set-Location app; ./deploy.ps1", "app/deploy.ps1", true],
+    ["& $env:APP/deploy.ps1", "app/deploy.ps1", true],
+    ["Set-Location -Path app; ./deploy.ps1", "deploy.ps1", false],
+    ["$x = 'deploy.ps1'; & ./$x", "deploy.ps1", false],
+    ["iex (cat deploy.ps1)", "deploy.ps1", false],
+  ])("reads a line for PowerShell, and says when it cannot: %s", async (line, name, isKnown) => {
+    const { rt, file } = setup();
+    file(name);
+    const before = await readShellFiles(rt, line, "powershell");
+    file(name, "other");
+    expect(firstChange(before, await readShellFiles(rt, line, "powershell"))?.name).toBe(
+      "deploy.ps1",
+    );
+    expect(followLine(rt, line, "powershell").isKnown).toBe(isKnown);
   });
 
   it("says that a file is gone, and sees no change where there is none", async () => {

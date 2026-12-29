@@ -3,7 +3,8 @@
 import type { Ask, AskDetailsInput } from "@beepyio/sdk";
 import { shownWords, type Words } from "./command-words.js";
 import { CliError } from "./errors.js";
-import { maskCommand } from "./secret-mask.js";
+import { maskCommand, maskWords, type Hidden } from "./secret-mask.js";
+import { showsWhatRuns } from "./what-runs.js";
 
 /** Limits of public.v1 (AskDetailsInput), checked here so a wrong value exits 64 before any call. */
 const MAX_RUNS = 4_000;
@@ -51,6 +52,7 @@ function shownCommand(runs: string): { readonly text: string; readonly hidden: n
     throw new CliError("secret_not_plain", "--runs");
   const count = length(masked.text);
   if (count > MAX_RUNS) throw new CliError("runs_too_long", String(count));
+  if (masked.hidden > 0 && !showsWhatRuns(masked.text)) throw new CliError("secret_may_run");
   return masked;
 }
 
@@ -100,17 +102,39 @@ export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsI
   };
 }
 
+/** What is hidden in a line or in a list of words, as it was: to look whether it names something that can be run. */
+export function hiddenIn(command: string | Words): readonly Hidden[] {
+  const found: Hidden[] = [];
+  if (typeof command === "string") maskCommand(command, found);
+  else maskWords(command, found);
+  return found;
+}
+
+/** Two parts of one line. The second is cut when both do not fit. */
+export function joinedLine(first: string, second: string | undefined): string {
+  const both = `${first} ${second ?? ""}`.trim();
+  return length(both) <= MAX_LINE
+    ? both
+    : `${Array.from(both)
+        .slice(0, MAX_LINE - 1)
+        .join("")}…`;
+}
+
 /** How much of what an agent says about its command stands on the card. */
 const MAX_SAID = 150;
 
-/** What an agent says about its command, as one line; undefined when there is nothing that may be shown. */
-export function saidLine(description: string | undefined): string | undefined {
+/**
+ * What an agent says about its command, as one line of up to `room` characters; undefined when there is nothing that
+ * may be shown.
+ */
+export function saidLine(description: string | undefined, room: number): string | undefined {
+  const max = Math.min(room, MAX_SAID);
   const line = (description ?? "").replace(/\s+/g, " ").trim();
   if (line === "" || unseenIn(line) !== null) return undefined;
   const masked = maskCommand(line)?.text;
-  if (masked === undefined || length(masked) <= MAX_SAID) return masked;
+  if (masked === undefined || length(masked) <= max) return masked;
   return `${Array.from(masked)
-    .slice(0, MAX_SAID - 1)
+    .slice(0, max - 1)
     .join("")}…`;
 }
 
@@ -121,11 +145,19 @@ const MAX_COMMAND = 16_000;
 export function shellDetails(
   command: string,
   folder: string,
-  about: string | undefined,
+  about: () => string | undefined,
 ): AskDetailsInput {
   // Hidden secrets make a command shorter on the card than it is.
   if (command.length > MAX_COMMAND) throw new CliError("hook_command_too_long");
-  const details = askDetails({ runs: command, where: folder, about }, null);
+  let details: AskDetailsInput | undefined;
+  try {
+    details = askDetails({ runs: command, where: folder, about: about() }, null);
+  } catch (error) {
+    // Nobody has typed `--runs` here.
+    if (error instanceof CliError && error.code === "secret_not_plain" && error.detail === "--runs")
+      throw new CliError("command_secret_not_plain");
+    throw error;
+  }
   // A place that does not read as it is would name another folder.
   if (details?.where !== folder) throw new CliError("hook_folder_unclear");
   return { ...details, tied: true };

@@ -15,9 +15,12 @@ const PEM_BLOCK = new RegExp(`-----BEGIN ${PEM_LABEL}-----[\\s\\S]*?(?:-----END 
 const PEM_BEGIN = new RegExp(`-----BEGIN ${PEM_LABEL}-----`);
 const PEM_END = new RegExp(`-----END ${PEM_LABEL}-----`);
 
-/** `name=value` / `name: value` where the name says it holds a secret. Groups: name with separator, the value. */
+/**
+ * `name=` / `name:` where the name says that it holds a secret. The name may stand in quotes, and these in others: `"`,
+ * `\"`, `\\\"`, `'\''`, `'"'"'`, or the `` `" `` of PowerShell.
+ */
 const NAMED =
-  /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{0,48}(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}["']?[ \t]{0,4}[:=][ \t]{0,4})(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'&,;…]+)(?=[\s"'&,;]|$))/gi;
+  /(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,48}(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]{0,48}(?:[\\`]{0,16}["']){0,6}[ \t]{0,4}[:=][ \t]{0,4}/gi;
 
 /** A Beepy key anywhere, not only the one in use. */
 const BEEPY_KEY = /(?<![A-Za-z0-9_-])bpy_[A-Za-z0-9_-]{8,124}(?![A-Za-z0-9_-])/g;
@@ -79,37 +82,119 @@ interface Found {
   readonly value: string;
   /** For a `name=value`: the name with its separator, and the text after the value and its quote. */
   readonly named?: { readonly name: string; readonly after: string };
-  /** The three characters in front of a token shape. */
-  readonly before?: string;
+  /** For a token shape: all of it, and a few characters in front of it and behind it. */
+  readonly shape?: { readonly whole: string; readonly before: string; readonly after: string };
+  /** The value begins with a quote that never ends, so where it does is not known. */
+  readonly isOpen?: boolean;
 }
 
 /** Whether to hide what was found. */
 type Decide = (found: Found) => boolean;
 
+/** A value with the quotes around it. */
+interface Value {
+  readonly open: string;
+  readonly value: string;
+  readonly close: string;
+  readonly isOpen: boolean;
+}
+
+/** One quote with the escapes in front of it. */
+const QUOTE = /[\\`]{0,16}["']/g;
+const FIRST_QUOTE = /[\\`]{0,16}["']/y;
+/** A single quote inside single quotes, as a shell needs it written, and the same with double quotes. */
+const QUOTED_QUOTE = /'\\''|'"'"'|"'"'"/y;
+const DOUBLE_QUOTED = /"((?:[^"\\\n]|\\.)*)"/y;
+/** In YAML and SQL, `''` is a quote inside the value. */
+const SINGLE_QUOTED = /'((?:[^'\n]|'')*)'/y;
+/** Behind `""`, the value of `""name"":""value""`. */
+const BEHIND_EMPTY = /[\p{L}\p{N}_][^\s"'&,;…]*/uy;
+
+function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+/** Where the line of a place ends, for places from left to right. A long line is looked through only once. */
+function lineEnds(text: string): (at: number) => number {
+  let end = -1;
+  return (at) => {
+    if (at > end) end = text.indexOf("\n", at);
+    if (end === -1) end = text.length;
+    return end;
+  };
+}
+
+/** The value that begins at `at` with a quote; null when that quote holds nothing. */
+function quotedAt(text: string, at: number, lineEnd: number): Value | null {
+  const idiom = matchAt(QUOTED_QUOTE, text, at)?.[0];
+  const open = idiom ?? matchAt(FIRST_QUOTE, text, at)?.[0] ?? "";
+  const from = at + open.length;
+  const line = text.slice(from, lineEnd);
+  const ending = (to: number): Value => ({
+    open,
+    value: line.slice(0, to),
+    close: open,
+    isOpen: false,
+  });
+  if (idiom !== undefined) {
+    const to = line.indexOf(idiom);
+    if (to !== -1) return ending(to);
+  } else if (open.length === 1) {
+    const whole = matchAt(open === '"' ? DOUBLE_QUOTED : SINGLE_QUOTED, text, at);
+    if (whole?.[1] === "") {
+      const behind = matchAt(BEHIND_EMPTY, text, at + 2)?.[0];
+      if (behind === undefined) return null;
+      const pair = open + open;
+      const close = text.startsWith(pair, at + 2 + behind.length) ? pair : "";
+      return { open: pair, value: behind, close, isOpen: false };
+    }
+    if (whole !== null) return ending(whole[1]?.length ?? 0);
+  } else
+    for (const { 0: quote, index } of line.matchAll(QUOTE)) {
+      if (quote === open) return index === 0 ? null : ending(index);
+      // The same quote with fewer escapes ends the text around the value.
+      if (quote.at(-1) === open.at(-1) && quote.length < open.length) break;
+    }
+  return { open, value: line, close: "", isOpen: true };
+}
+
+const BARE_VALUE = /[^\s"'&,;…]+(?=[\s"'&,;]|$)/y;
+
+function bareAt(text: string, at: number, pattern: RegExp): Value | null {
+  const found = matchAt(pattern, text, at)?.[0];
+  if (found === undefined) return null;
+  // `\"password: x\"`: the escape belongs to the quote behind the value.
+  const isEscape = /["']/.test(text.charAt(at + found.length));
+  const value = isEscape ? found.replace(/[\\`]{1,16}$/, "") : found;
+  return value === "" ? null : { open: "", value, close: "", isOpen: false };
+}
+
+const startsQuoted = (text: string, at: number): boolean => matchAt(FIRST_QUOTE, text, at) !== null;
+/** A quote with a space or nothing behind it is the end of a text (`grep 'token="' src`), not the start of a value. */
+const holdsNothing = ({ value, isOpen }: Value): boolean => isOpen && /^["']?(?:\s|$)/.test(value);
+
 function maskNamed(text: string, hides: Decide): string {
-  return text.replace(
-    NAMED,
-    (
-      whole: string,
-      name: string,
-      doubleQuoted: string | undefined,
-      singleQuoted: string | undefined,
-      bare: string | undefined,
-      at: number,
-    ) => {
-      const value = doubleQuoted ?? singleQuoted ?? bare ?? "";
-      if (bare === undefined && (value === "" || value.includes("…"))) return whole;
-      if (
-        !hides({
-          value,
-          named: { name, after: text.slice(at + whole.length, at + whole.length + 64) },
-        })
-      )
-        return whole;
-      const quote = bare !== undefined ? "" : doubleQuoted === undefined ? "'" : '"';
-      return `${name}${quote}${hiddenValue(value)}${quote}`;
-    },
-  );
+  let out = "";
+  let from = 0;
+  const lineEnd = lineEnds(text);
+  NAMED.lastIndex = 0;
+  for (let name = NAMED.exec(text); name !== null; name = NAMED.exec(text)) {
+    const at = name.index + name[0].length;
+    const found = startsQuoted(text, at)
+      ? quotedAt(text, at, lineEnd(at))
+      : bareAt(text, at, BARE_VALUE);
+    if (found === null || holdsNothing(found)) continue;
+    const { open, value, close, isOpen } = found;
+    if (open !== "" && !isOpen && value.includes("…")) continue;
+    const end = at + open.length + value.length + close.length;
+    const named = { name: name[0], after: text.slice(end, end + 64) };
+    if (!hides({ value, named, isOpen })) continue;
+    out += `${text.slice(from, at)}${open}${hiddenValue(value)}${close}`;
+    from = end;
+    NAMED.lastIndex = end;
+  }
+  return out + text.slice(from);
 }
 
 /** What may stand between a program and its option: quoted parts, escaped characters, and all that ends no command. */
@@ -143,11 +228,12 @@ const OPTIONS: readonly {
 
 /** An option that takes a secret as the next word: `--password x`, `-token x`. One that switches something takes none. */
 const SECRET_OPTION = String.raw`--?(?!-|(?:no|show|skip|print|list|enable|disable|require|allow|without)-)[\w.-]{0,48}?(?:password|passwd|passphrase|secret|token|(?:api|auth|access|private|secret)[_-]?key|credentials?)`;
-/** Groups: the option with what separates it, the value in double or single quotes, bare, or in a quote that never ends. */
+/** The option with what separates it from its value. */
 const SPACED = new RegExp(
-  String.raw`(?<![\w./-])(${SECRET_OPTION}(?:[ \t]|\\\r?\n){1,64})(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'|;&<>()#-][^\s"'|;&<>()]*)|(["'][^\n]*))`,
+  String.raw`(?<![\w./-])${SECRET_OPTION}(?:[ \t]|\\\r?\n){1,64}(?=[^\s])`,
   "gi",
 );
+const BARE_WORD = /[^\s"'|;&<>()#-][^\s"'|;&<>()]*/y;
 const IS_SECRET_OPTION = new RegExp(`^${SECRET_OPTION}$`, "i");
 /** The option's value is a file (`--private-key ~/.ssh/deploy`), or names one (`--secret id=npmrc,src=.npmrc`). */
 const VISIBLE_PLACE = /^(?:~|\.{1,2})\/|^[A-Za-z]:[\\/]/;
@@ -158,27 +244,27 @@ const isNoSecret = (option: string, value: string): boolean =>
 
 /** `--password x`: what follows an option that is named like a secret. */
 function maskSpaced(text: string, hides: Decide): string {
-  return text.replace(
-    SPACED,
-    (
-      whole: string,
-      lead: string,
-      doubleQuoted: string | undefined,
-      singleQuoted: string | undefined,
-      bare: string | undefined,
-      open: string | undefined,
-      at: number,
-    ) => {
-      const value = doubleQuoted ?? singleQuoted ?? bare ?? open ?? "";
-      const option = lead.replace(/[\s\\]+$/, "");
-      if (value === "" || value === "…" || isNoSecret(option, value)) return whole;
-      const end = at + whole.length;
-      const named = { name: `${option}=`, after: text.slice(end, end + 64) };
-      if (!hides({ value, named })) return whole;
-      const quote = doubleQuoted !== undefined ? '"' : singleQuoted !== undefined ? "'" : "";
-      return `${lead}${quote}${hiddenValue(value)}${quote}`;
-    },
-  );
+  let out = "";
+  let from = 0;
+  const lineEnd = lineEnds(text);
+  SPACED.lastIndex = 0;
+  for (let lead = SPACED.exec(text); lead !== null; lead = SPACED.exec(text)) {
+    const at = lead.index + lead[0].length;
+    const found = startsQuoted(text, at)
+      ? quotedAt(text, at, lineEnd(at))
+      : bareAt(text, at, BARE_WORD);
+    if (found === null) continue;
+    const { open, value, close, isOpen } = found;
+    const option = lead[0].replace(/[\s\\]+$/, "");
+    if (value === "" || value === "…" || isNoSecret(option, value)) continue;
+    const end = at + open.length + value.length + close.length;
+    const named = { name: `${option}=`, after: text.slice(end, end + 64) };
+    if (!hides({ value, named, isOpen })) continue;
+    out += `${text.slice(from, at)}${isOpen ? "" : open}${hiddenValue(value)}${close}`;
+    from = end;
+    SPACED.lastIndex = end;
+  }
+  return out + text.slice(from);
 }
 
 /** The word without the quotes around all of it, and that quote. */
@@ -221,15 +307,23 @@ function maskOptions(text: string, hides: Decide, reach: number): string {
   return out;
 }
 
+const shapeAt = (whole: string, at: number, all: string): NonNullable<Found["shape"]> => ({
+  whole,
+  before: all.slice(Math.max(0, at - 3), at),
+  after: all.slice(at + whole.length, at + whole.length + 2),
+});
+
 function maskShapes(text: string, hides: Decide, reach: number): string {
   let out = maskOptions(maskSpaced(maskNamed(text, hides), hides), hides, reach);
   for (const shape of TOKENS)
     out = out.replace(shape, (whole: string, prefix: string, at: number, all: string) =>
-      hides({ value: whole.slice(prefix.length), before: all.slice(Math.max(0, at - 3), at) })
+      hides({ value: whole.slice(prefix.length), shape: shapeAt(whole, at, all) })
         ? `${prefix}…`
         : whole,
     );
-  return out.replace(BEEPY_KEY, (key) => (hides({ value: key }) ? beepyKey(key) : key));
+  return out.replace(BEEPY_KEY, (key: string, at: number, all: string) =>
+    hides({ value: key, shape: shapeAt(key, at, all) }) ? beepyKey(key) : key,
+  );
 }
 
 /**
@@ -249,13 +343,15 @@ const PLAIN = /^(?=.*[\p{L}\p{N}])[\p{L}\p{N}_.,:/@%+=~-]+$/u;
 const VARIABLE = /^(["']?)(?:\$(?:env:)?[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%[A-Za-z_]\w*%)\1$/;
 /** A name that says its value is no secret but where one is, or what gives it: that value may run, so it stays. */
 const POINTER =
-  /(?:file|path|dir|helper|command|cmd|program|url|uri|host|server|name)["']?\s*[:=]\s*$/i;
+  /(?:file|path|dir|helper|command|cmd|program|url|uri|host|server|name)(?:[\\`]{0,16}["']){0,6}\s*[:=]\s*$|\balias\.[\w-]*=$/i;
 /** A file or an address: it may be what runs. */
 const PLACE = /^(?:[./~]|[A-Za-z]:[\\/])|:\/\//;
 /** What stands in front of a part of a path, which may be what runs; not that of an address (`https://token@host`). */
 const IN_A_PATH = /(?<!:\/)\/$|\\$/;
 /** The value goes on behind what was found of it. Another `name=` after a comma is no part of it. */
 const GOES_ON = /^["']?[\p{L}\p{N}_]|^,(?![\w.-]+[=:])[\p{L}\p{N}_]/u;
+/** A token shape goes on where no token does: `ghp_….sh` is the name of a file. */
+const SHAPE_GOES_ON = /^(?:\.?[\p{L}\p{N}_]|[/\\])/u;
 /** `NAME= word`: for a shell an empty value, and `word` is the program it starts. */
 const EMPTY_VALUE = /[^\s:=]=[ \t]+$/;
 
@@ -263,11 +359,13 @@ const EMPTY_VALUE = /[^\s:=]=[ \t]+$/;
 class NotPlain extends Error {}
 
 /** Hides only a value that is plain; throws {@link NotPlain} when it is neither that nor surely no secret. */
-const hidesPlain: Decide = ({ value, named, before }) => {
+const hidesPlain: Decide = ({ value, named, shape, isOpen }) => {
+  if (isOpen === true) throw new NotPlain();
   if (VARIABLE.test(value)) return false;
   // What an earlier shape has hidden already is no longer there to judge.
   const isPlain = PLAIN.test(value.replaceAll("…", "x"));
-  if (!isPlain || IN_A_PATH.test(before ?? "")) throw new NotPlain();
+  if (!isPlain || IN_A_PATH.test(shape?.before ?? "") || SHAPE_GOES_ON.test(shape?.after ?? ""))
+    throw new NotPlain();
   if (named === undefined) return true;
   if (POINTER.test(named.name)) return false;
   if (
@@ -287,14 +385,26 @@ export interface MaskedCommand {
   readonly hidden: number;
 }
 
+/** A hidden value as it was, which never leaves this computer. */
+export interface Hidden {
+  readonly text: string;
+  /** Only its shape says that it is a secret, no name in front of it. */
+  readonly isShape: boolean;
+}
+
 /**
  * The command with its secrets hidden, for the person who approves it. That person must see all that a shell acts on, so
  * only plain values are hidden: letters, digits and a few signs. Null when it holds a secret, or what looks like one,
- * that is not plain: then it can be neither hidden nor sent.
+ * that is not plain: then it can be neither hidden nor sent. What it hides is added to `found`.
  */
-export function maskCommand(command: string): MaskedCommand | null {
+export function maskCommand(command: string, found: Hidden[] = []): MaskedCommand | null {
   if (PEM_BEGIN.test(command) || PEM_END.test(command)) return null;
-  const hide = (text: string) => maskShapes(text, hidesPlain, REACH);
+  const hides: Decide = (one) => {
+    if (!hidesPlain(one)) return false;
+    found.push({ text: one.shape?.whole ?? one.value, isShape: one.shape !== undefined });
+    return true;
+  };
+  const hide = (text: string) => maskShapes(text, hides, REACH);
   try {
     if (command.includes("…")) {
       // Its own `…` would read as a hidden secret beside a real one, and could be a part of one.
@@ -352,7 +462,10 @@ function secretIn(word: string, { previous, mysql, curl }: Before): Cut {
  * As {@link maskCommand}, for a command given as its words. Where a word ends is known here, so a secret with a quote, a
  * space or a `;` in it is seen whole, and refused.
  */
-export function maskWords(words: readonly string[]): readonly MaskedCommand[] | null {
+export function maskWords(
+  words: readonly string[],
+  found: Hidden[] = [],
+): readonly MaskedCommand[] | null {
   const masked: MaskedCommand[] = [];
   let before: Before = { previous: "", mysql: false, curl: false };
   for (const word of words) {
@@ -364,13 +477,25 @@ export function maskWords(words: readonly string[]): readonly MaskedCommand[] | 
       curl: before.curl || CURL.test(name),
     };
     if (cut === null || cut.value === "" || VARIABLE.test(cut.value)) {
-      const shown = maskCommand(word);
+      const shown = maskCommand(word, found);
       if (shown === null) return null;
       masked.push(shown);
       continue;
     }
     if (!PLAIN.test(cut.value) || PLACE.test(cut.value) || cut.lead.includes("…")) return null;
+    found.push({ text: cut.value, isShape: false });
     masked.push({ text: `${cut.lead}${hiddenValue(cut.value)}`, hidden: 1 });
   }
   return masked;
+}
+
+/**
+ * Does every `mark` in this text stand where a secret goes: behind a name that says so, in a header, in the address of a
+ * server? A mark that would be shown there is used as something else.
+ */
+export function standsAsSecret(text: string, mark: string): boolean {
+  const hides: Decide = ({ value, named }) =>
+    value.includes(mark) &&
+    (named === undefined || !(POINTER.test(named.name) || EMPTY_VALUE.test(named.name)));
+  return !maskShapes(text, hides, REACH).includes(mark);
 }

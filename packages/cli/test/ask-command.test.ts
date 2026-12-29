@@ -448,6 +448,42 @@ describe("a file that changes while the ask waits", () => {
     ]);
   });
 
+  it.skipIf(onWindows)("follows a line for a shell to the file it starts", async () => {
+    const m = setup({
+      env: { PATH: "/bin" },
+      answer: (n) => (n === 1 ? "approve" : "deny"),
+      waiting: () => {
+        writeFileSync(m.file("app/run.sh"), "#!/bin/sh\necho two\n");
+      },
+    });
+    mkdirSync(m.file("app"));
+    writeFileSync(m.file("app/run.sh"), "#!/bin/sh\necho one\n");
+    await m.ask(...CONFIRM, "--", "sh", "-c", "D=app; cd -- $D && sh run.sh");
+    expect(m.sent).toHaveLength(2);
+    expect(m.started).toHaveLength(0);
+  });
+
+  it.skipIf(onWindows)("says in the ask when it cannot follow a part of the command", async () => {
+    const m = setup({ env: { PATH: "/bin" } });
+    const note = "Beepy cannot check a part of it: it is only known when it runs.";
+    await m.ask(...CONFIRM, "--", "sh", "-c", "sh dep*.sh");
+    expect(m.details(1).about).toBe(note);
+    await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh $(ls)");
+    expect(m.details(2).about).toBe(`${note} Ships it`);
+    await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh ./deploy.sh");
+    expect(m.details(3).about).toBe("Ships it");
+  });
+
+  it("sends nothing when what it would hide is the name of a file", async () => {
+    const m = setup();
+    for (const words of [
+      ["--", "./deploy.sh", "--token", "deploy.sh"],
+      ["--runs", "./x --token deploy.sh"],
+    ])
+      expect(await m.ask(...CONFIRM, ...words)).toMatchObject({ code: 64 });
+    expect(m.sent).toHaveLength(0);
+  });
+
   it("does not name a file in the ask whose name is hidden there", async () => {
     const secret = "hunter".repeat(2);
     const m = setup({

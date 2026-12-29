@@ -42,6 +42,7 @@ export type CliErrorCode =
   | "detail_line_invalid"
   | "detail_line_too_long"
   | "secret_not_plain"
+  | "secret_may_run"
   | "command_empty"
   | "command_with_runs"
   | "command_no_wait"
@@ -128,6 +129,7 @@ const USAGE_CODES: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "detail_line_invalid",
   "detail_line_too_long",
   "secret_not_plain",
+  "secret_may_run",
   "command_empty",
   "command_with_runs",
   "command_no_wait",

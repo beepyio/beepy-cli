@@ -6,6 +6,7 @@ import { access, open, realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Words } from "./command-words.js";
+import type { Hidden } from "./secret-mask.js";
 import { CliError } from "./errors.js";
 import {
   findWindowsProgram,
@@ -15,6 +16,7 @@ import {
   type Program,
   type Runtime,
 } from "./runtime.js";
+import { MAX_FOLDERS, walkShellLine, walkWords, type Walk } from "./shell-walk.js";
 import { shellWords } from "./shell-words.js";
 import { windowsSystemDir } from "./windows-store.js";
 
@@ -143,13 +145,17 @@ export async function readCommandFiles(rt: Runtime, words: Words): Promise<Comma
   const program = await findProgram(rt, words[0]);
   if (program === null) throw new CliError("command_not_found", words[0]);
   if (rt.platform === "win32") checkForCmd(rt, words, program);
-  const paths = new Set(program.kind === "file" ? [resolve(rt.cwd, program.path)] : []);
+  const paths = new Set(await pathsOf(rt, followCommand(rt, words), () => undefined));
+  if (program.kind === "file") paths.add(resolve(rt.cwd, program.path));
   for (const word of words) for (const place of placesIn(word)) paths.add(resolve(rt.cwd, place));
   return { program, states: await statesOf(paths) };
 }
 
-/** Commands and options behind which a shell line, or a program in it (`git -C`), goes on in another folder. */
-const MOVES = /^(?:-C|[cC][dD]|pushd|chdir|[sS]et-[lL]ocation)$/;
+/** Commands and options behind which a PowerShell line goes on in another folder. */
+const MOVES = /^(?:-C|cd|sl|pushd|chdir|(?:set|push)-location)$/i;
+/** What a PowerShell line may hold of which one cannot tell what it stands for. */
+const UNKNOWN_IN_POWERSHELL =
+  /[*?`{}()]|\$|(?:^|[\s;&|])(?:iex|invoke-expression|pwsh|powershell|popd|pop-location|(?:cd|sl|pushd|chdir|(?:set|push)-location)\s+-)/i;
 
 /** A word with its home folder and its variables filled in, as far as they are known here. */
 function filledIn(rt: Runtime, word: string): string {
@@ -164,26 +170,14 @@ function filledIn(rt: Runtime, word: string): string {
     );
 }
 
-/** Every file is looked for in every folder that a shell line moves to; no real one moves this often. */
-const MAX_FOLDERS = 40;
 /** How long the files of a shell line may take to read. */
 const SHELL_FILES_MS = 30_000;
 
-/**
- * Reads every file that a line for a shell names, as {@link readCommandFiles} does for the words of a command: from the
- * folder it starts in, from each folder it moves to with `cd`, and the programs it finds on the `PATH`. What only the
- * running shell knows (a pattern, the output of a command) is not seen.
- */
-export async function readShellFiles(
-  rt: Runtime,
-  line: string,
-  shell: "posix" | "powershell",
-): Promise<FileStates> {
-  const until = rt.now() + SHELL_FILES_MS;
-  const check = () => {
-    if (rt.now() > until) throw new CliError("command_files_too_slow");
-  };
-  const words = shellWords(line, shell).map((word) => ({
+type Followed = Pick<Walk, "texts" | "programs" | "searchPaths" | "folders" | "isKnown">;
+
+/** As {@link walkShellLine}, by the words alone: for PowerShell, whose lines are not read any closer. */
+function followWords(rt: Runtime, line: string): Followed {
+  const words = shellWords(line, "powershell").map((word) => ({
     ...word,
     text: filledIn(rt, word.text),
   }));
@@ -195,17 +189,90 @@ export async function readShellFiles(
     folders.add(resolve(rt.cwd, text));
     folder = resolve(folder, text);
     folders.add(folder);
-    if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");
+    if (folders.size > MAX_FOLDERS) break;
   }
+  return {
+    texts: new Set(words.map(({ text }) => text)),
+    programs: new Set(words.filter((word) => word.startsProgram).map(({ text }) => text)),
+    searchPaths: new Set(),
+    folders,
+    isKnown: !UNKNOWN_IN_POWERSHELL.test(filledIn(rt, line)),
+  };
+}
+
+const worldOf = ({ cwd, homedir, env }: Runtime) => ({ cwd, homedir, env });
+
+/** What a line for a shell names and where it goes, as far as one can tell without running it. */
+export function followLine(rt: Runtime, line: string, shell: "posix" | "powershell"): Followed {
+  return shell === "posix" ? walkShellLine(line, worldOf(rt)) : followWords(rt, line);
+}
+
+/** The same for the words of a command that starts without a shell of its own, such as `sh -c '…'`. */
+export function followCommand(rt: Runtime, words: Words): Followed {
+  return walkWords(words, worldOf(rt));
+}
+
+/** Every path that may be meant: each name from each folder, and the programs that the `PATH` leads to. */
+async function pathsOf(
+  rt: Runtime,
+  { texts, programs, searchPaths, folders }: Followed,
+  check: () => void,
+): Promise<ReadonlySet<string>> {
+  if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");
   const paths = new Set<string>();
-  for (const { text, startsProgram } of words) {
+  for (const text of texts) {
     check();
     for (const place of placesIn(text)) for (const from of folders) paths.add(resolve(from, place));
-    if (!startsProgram || /[/\\]/.test(text)) continue;
-    const program = await findProgram(rt, text);
-    if (program?.kind === "file") paths.add(resolve(rt.cwd, program.path));
   }
-  return statesOf(paths, check);
+  const searched = [rt.env.PATH, ...searchPaths];
+  for (const text of programs) {
+    if (/[/\\]/.test(text)) continue;
+    for (const PATH of searched) {
+      // A place such as `./bin` on the PATH counts from where the line is.
+      const isFixed = (PATH ?? DEFAULT_PATH).split(":").every((entry) => entry.startsWith("/"));
+      for (const cwd of rt.platform === "win32" || isFixed ? [rt.cwd] : folders) {
+        check();
+        const program = await findProgram({ ...rt, cwd, env: { ...rt.env, PATH } }, text);
+        if (program?.kind === "file") paths.add(resolve(cwd, program.path));
+      }
+    }
+  }
+  return paths;
+}
+
+/**
+ * Reads every file that a line for a shell names, as {@link readCommandFiles} does for the words of a command: from each
+ * folder that the line may be in, and the programs it finds on the `PATH`. What only the running shell knows (a pattern,
+ * the output of a command) is not seen: {@link followLine} says whether there is any.
+ */
+export async function readShellFiles(
+  rt: Runtime,
+  line: string,
+  shell: "posix" | "powershell",
+): Promise<FileStates> {
+  const until = rt.now() + SHELL_FILES_MS;
+  const check = () => {
+    if (rt.now() > until) throw new CliError("command_files_too_slow");
+  };
+  return statesOf(await pathsOf(rt, followLine(rt, line, shell), check), check);
+}
+
+/** Fails when a hidden value is the name of a file or a program: the person would not see what the command names. */
+export async function checkHidden(
+  rt: Runtime,
+  hidden: readonly Hidden[],
+  known?: FileStates,
+): Promise<void> {
+  const states =
+    known ??
+    (await statesOf(hidden.map(({ text }) => resolve(rt.cwd, text)).filter((p) => !isDevice(p))));
+  for (const { text, isShape } of hidden) {
+    for (const [path, state] of states)
+      if (state.startsWith("file ") && path === resolve(path, "..", text))
+        throw new CliError("secret_may_run");
+    // `PASSWORD=test` is no program because there is one of this name.
+    if (isShape && (await findProgram(rt, text)) !== null) throw new CliError("secret_may_run");
+  }
 }
 
 /** cmd.exe ends a command at a line break, so such a word cannot be passed on: said before anybody is asked. */
