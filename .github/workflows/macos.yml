@@ -66,11 +66,11 @@ jobs:
           not_tested() { echo "::notice title=Not tested on macOS::$1"; exit 0; }
           [ "$FROM_FORK" = false ] || not_tested "A pull request from a fork cannot start the test on macOS."
 
-          # On the branch of the pull request, so that main gets neither its result nor its cache. This version of the API
-          # answers with the number of the run it started.
+          # On the branch of the pull request: the test takes the newest commit there. This version of the API answers with the
+          # number of the run it started.
           api="repos/$GITHUB_REPOSITORY/actions"
           id="$(gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" "$api/workflows/macos-test.yml/dispatches" \
-            -f "ref=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" -f "inputs[commit]=$GITHUB_SHA" --jq .workflow_run_id)" ||
+            -f "ref=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" --jq .workflow_run_id)" ||
             case "$id" in
               *'"status":"404"'*) not_tested "macos-test.yml is not on main yet, and GitHub starts only what is there." ;;
               *) fail "Could not start the test. Is the branch older than macos-test.yml? Then merge main into it." ;;

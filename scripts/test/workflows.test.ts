@@ -60,9 +60,13 @@ describe("runs that fail although nothing is wrong", () => {
     expect(JSON.stringify(jobs)).not.toMatch(asksForMac);
     for (const job of Object.values(macos.jobs)) expect(job["runs-on"]).toBe("ubuntu-latest");
     const test = parse(workflow("macos-test.yml")) as Workflow;
-    expect(Object.keys(test.on)).toEqual(["workflow_dispatch"]);
+    expect(test.on).toEqual({ workflow_dispatch: null });
     expect(Object.values(test.jobs).map((job) => job["runs-on"])).toEqual(["macos-latest"]);
     expect(test.permissions).toEqual({ contents: "read" });
+    // A run on main must not test other code, nor leave anything in main's cache.
+    const text = workflow("macos-test.yml");
+    expect(text).not.toMatch(/^\s*(ref|cache):/m);
+    expect(text).toContain("package-manager-cache: false");
   });
 
   it("deletes only the bot's own waiting runs on a Release PR branch", () => {
@@ -229,7 +233,6 @@ exec jq -r "$filter" "${bin}/$answer.json"
           GITHUB_REF_NAME: "main",
           GITHUB_REPOSITORY: "o/r",
           GITHUB_SERVER_URL: "https://github.com",
-          GITHUB_SHA: "abc",
           ...env,
         },
         encoding: "utf8",
@@ -256,11 +259,11 @@ exec jq -r "$filter" "${bin}/$answer.json"
       );
     });
 
-    it("starts the test on the branch of the pull request, with the commit to test", () => {
+    it("starts the test on the branch of the pull request, and names no commit", () => {
       const branch = "fix/$(touch pwned)";
       const [start] = wait({ jobs: [passed] }, { GITHUB_HEAD_REF: branch }).calls;
       expect(start).toContain("/workflows/macos-test.yml/dispatches");
-      expect(start).toContain(`-f ref=${branch} -f inputs[commit]=abc`);
+      expect(start).toContain(`-f ref=${branch} --jq`);
       expect(wait({ jobs: [passed] }).calls[0]).toContain("-f ref=main ");
     });
 
