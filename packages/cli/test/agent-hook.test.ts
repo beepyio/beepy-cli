@@ -161,6 +161,7 @@ const command = (text: string, more: Fields = {}) => ({ tool_input: { command: t
 const NOTE = "Beepy cannot check a part of it.";
 const ONLY = "Beepy only checks that these files are unchanged before the line starts:";
 const NONE = "Beepy compared no files.";
+const IN_APP = join("app", "deploy.sh");
 
 describe("beepy agent hook: a yes", () => {
   it("shows exactly the request, and allows exactly it", async () => {
@@ -344,7 +345,7 @@ describe("beepy agent hook: a yes", () => {
         !whole.includes(text)
           ? expect.stringMatching(/^Beepy cannot check a part of it\. Beepy /)
           : text.endsWith("./deploy.sh")
-            ? `${ONLY} deploy.sh, app/deploy.sh.`
+            ? `${ONLY} deploy.sh, ${IN_APP}.`
             : NONE,
       ]);
     }
@@ -362,8 +363,8 @@ describe("beepy agent hook: a yes", () => {
     copyFileSync(s.file("deploy.sh"), s.file("app/deploy.sh"));
     await s.decide(command("cd app && ./deploy.sh"));
     expect(s.sent.map((ask) => (ask.details as Fields).about)).toEqual([
-      `${ONLY} deploy.sh, app/deploy.sh.`,
-      `Asked again: app changed after the first answer. ${NOTE} ${ONLY} deploy.sh, app/deploy.sh.`,
+      `${ONLY} deploy.sh, ${IN_APP}.`,
+      `Asked again: app changed after the first answer. ${NOTE} ${ONLY} deploy.sh, ${IN_APP}.`,
     ]);
   });
 
