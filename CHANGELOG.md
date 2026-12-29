@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/beepyio/beepy-cli/compare/v0.2.1...v0.3.0) (2026-12-29)
+
+
+### Features
+
+* **cli:** beepy agent hook asks on the phone before Claude Code runs a command, and lets only that command run ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+* **sdk:** details on an ask, and approvedFor for a yes to exactly the command and the place that you name ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+* show exactly what a yes starts, and start only that ([#16](https://github.com/beepyio/beepy-cli/issues/16)) ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+
+
+### Bug fixes
+
+* **cli:** end also behind a proxy that never answers ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+* **cli:** let a Ctrl-C count also while the terminal is asked for its colour ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+* **cli:** let a Ctrl-C in the same moment as the Approve always count ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+* **cli:** wait the whole time for a terminal's answer on a busy computer ([5088278](https://github.com/beepyio/beepy-cli/commit/5088278e1779151f98fa2fd0cbe8953fae78f0f8))
+
 ## [0.2.1](https://github.com/beepyio/beepy-cli/compare/v0.2.0...v0.2.1) (2026-12-28)
 
 
