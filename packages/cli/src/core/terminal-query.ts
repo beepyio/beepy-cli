@@ -43,7 +43,7 @@ function interrupt(): void {
  * `timeoutMs`), or null when there is no terminal to ask. The terminal is read in raw mode (nothing is echoed) until
  * its DA1 answer, which comes after any OSC 11 answer: the answer is never left for the shell or a wrapped command to
  * read. A terminal that does not answer in time is still read up to {@link DRAIN_MS} for a late answer. A Ctrl-C typed
- * meanwhile ends the program, as at any other time.
+ * meanwhile ends the program as at any other time, once the answer is read or the wait is over.
  */
 export function queryBackground(timeoutMs: number): Promise<string | null> {
   let fd: number;
@@ -78,7 +78,8 @@ export function queryBackground(timeoutMs: number): Promise<string | null> {
     };
     const onData = (chunk: Buffer) => {
       input += chunk.toString("latin1");
-      if (input.includes(CTRL_C) || DA1_ANSWER.test(input)) finish();
+      // A Ctrl-C waits for the answer too: one that comes after the end would be typed into the shell.
+      if (DA1_ANSWER.test(input)) finish();
     };
     // In time: what came so far is the answer; later bytes are only swallowed.
     const answerTimer = setTimeout(() => {

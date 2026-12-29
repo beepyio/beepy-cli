@@ -10,32 +10,35 @@ import { json, keyInfo, LIVE_KEY } from "./helpers.js";
 import { buildProgram } from "./real-program.js";
 
 /**
- * A terminal with a shell in it. Once beepy asks for the colour, it answers or not, and `delay` ms later the keys are
- * typed. Prints what the terminal showed.
+ * A terminal with a shell in it. Once beepy asks for the colour, it answers after `answer` ms ("silent": never), and
+ * the keys are typed after `delay` ms. When beepy has ended ("code-") and all of that is typed, the person types
+ * `next`. Prints what the terminal showed.
  */
 const TERMINAL = String.raw`
 import os, pty, select, sys, time
-answer, delay, keys, line = sys.argv[1], float(sys.argv[2]) / 1000, sys.argv[3].encode(), sys.argv[4]
+answer, delay, keys, next, line = sys.argv[1], float(sys.argv[2]), *(a.encode() for a in sys.argv[3:5]), sys.argv[5]
+REPLY = b"\x1b]11;rgb:1e1e/1e1e/1e1e\x07\x1b[?62;22c"
 pid, fd = pty.fork()
 if pid == 0: os.execv("/bin/sh", ["sh", "-c", line])
-seen, typeAt, end = b"", None, time.time() + 30
+seen, typed, end = b"", None, time.time() + 30
 while time.time() < end:
-    wait = 0.2 if typeAt is None else max(0, typeAt - time.time())
+    wait = max(0, min(0.2, typed[0][0] - time.time())) if typed else 0.2
     if select.select([fd], [], [], wait)[0]:
         try: got = os.read(fd, 65536)
         except OSError: break
         if not got: break
-        isFirst = b"\x1b[c" not in seen
         seen += got
-        if isFirst and b"\x1b[c" in seen:
-            reply = b"\x1b]11;rgb:1e1e/1e1e/1e1e\x07\x1b[?62;22c" if answer == "answers" else b""
-            if delay == 0: os.write(fd, reply + keys)
-            else:
-                if reply: os.write(fd, reply)
-                typeAt = time.time() + delay
-    if typeAt is not None and time.time() >= typeAt:
-        os.write(fd, keys)
-        typeAt = None
+        if typed is None and b"\x1b[c" in seen:
+            typed = [(time.time() + delay / 1000, keys)]
+            if answer != "silent": typed.insert(0, (time.time() + float(answer) / 1000, REPLY))
+            typed.sort(key=lambda one: one[0])
+    due = [one for one in typed or [] if one[0] <= time.time()]
+    if due:
+        typed = typed[len(due):]
+        os.write(fd, b"".join(what for _, what in due))
+    if next and typed == [] and b"code-" in seen:
+        os.write(fd, next + b"\r")
+        next = b""
 sys.stdout.buffer.write(seen)
 `;
 
@@ -61,7 +64,14 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
       delay = 0,
       before = "",
       behind = "",
-    }: { answer?: string; delay?: number; before?: string; behind?: string } = {},
+      next = "",
+    }: {
+      answer?: number | "silent";
+      delay?: number;
+      before?: string;
+      behind?: string;
+      next?: string;
+    } = {},
   ) {
     const id = "0193f0a9-1111-7aaa-8bbb-00000000000c";
     const channel = "0193f0a2-7b1c-7d3e-9a4f-2c5d6e7f8a99";
@@ -97,7 +107,8 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
     const work = mkdtempSync(join(dir, "work-"));
     const beepy = `"${process.execPath}" "${join(dir, "cli/bin/beepy.js")}"`;
     const line = `${before}${beepy} ask "Ship it?" --confirm --wait=20s && touch ran${behind}`;
-    const child = spawn("python3", ["-I", "-c", TERMINAL, answer, String(delay), keys, line], {
+    const typed = [String(answer), String(delay), keys, next];
+    const child = spawn("python3", ["-I", "-c", TERMINAL, ...typed, line], {
       cwd: work,
       stdio: ["ignore", "pipe", "inherit"],
       env: {
@@ -126,9 +137,14 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
     ["silent", 60],
     ["silent", 120],
     ["silent", 200],
-    ["answers", 0],
-  ])(
-    "counts a Ctrl-C in a terminal that is %s, %i ms after its question",
+    [0, 0],
+    [30, 0],
+    [120, 60],
+    [120, 120],
+    [235, 60],
+    [400, 60],
+  ] as const)(
+    "counts a Ctrl-C in a terminal that answers after %s ms, %i ms after its question",
     async (answer, delay) => {
       const { ran, asks } = await type(CTRL_C, { answer, delay });
       expect({ ran, asks }).toEqual({ ran: false, asks: 0 });
@@ -139,6 +155,30 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
     for (let delay = 235; delay <= 255; delay += 2)
       expect((await type(CTRL_C, { delay })).ran).toBe(false);
   });
+
+  // The wait ends 245 ms after the question: on a busy computer the last answer may miss it, so it may try again.
+  it.each([
+    [30, 0],
+    [120, 0],
+    [120, 60],
+    [235, 0],
+    [235, 60],
+    [235, 200],
+  ])(
+    "leaves nothing of an answer after %i ms for the shell, with a Ctrl-C after %i ms",
+    { retry: 4 },
+    async (answer, delay) => {
+      const { ran, asks, seen } = await type(CTRL_C, {
+        ...{ answer, delay, next: "ls" },
+        before: "trap : INT; ",
+        behind: '; echo "code-$?"; read -r next; echo "next=[$next]"',
+      });
+      expect({ ran, asks }).toEqual({ ran: false, asks: 0 });
+      expect(seen).toContain("code-130");
+      expect(seen).toContain("next=[ls]");
+      expect(seen).not.toContain("rgb:");
+    },
+  );
 
   it("counts it between other keys", async () => {
     expect((await type(`ab${CTRL_C}c`, { delay: 50 })).ran).toBe(false);
@@ -164,7 +204,7 @@ describe.skipIf(windows)("a key at the start of beepy ask --confirm", OPTIONS, (
   });
 
   it("goes on in a terminal that answers", async () => {
-    const { ran, asks } = await type("", { answer: "answers" });
+    const { ran, asks } = await type("", { answer: 0 });
     expect({ ran, asks }).toEqual({ ran: true, asks: 1 });
   });
 });
