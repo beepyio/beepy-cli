@@ -26,6 +26,8 @@ export interface Redirect {
   /** `file`: the word is a file. `text`: the word is what the command reads (`<<`, `<<<`). */
   readonly kind: "file" | "text";
   readonly writes: boolean;
+  /** It is what the command reads as its input, not through another number (`3<file`). */
+  readonly isInput: boolean;
   readonly word: Word;
 }
 
@@ -58,8 +60,11 @@ export interface ShellLine {
 }
 
 const MAX_DEPTH = 40;
+/** What a sum never holds: signs that end a command, quotes, a path, or two words side by side. */
+const NO_SUM = /[;\n'"`\\]|\.\/|[\w)}][ \t]+(?:[\w.$]|\/\w)/;
 
-const PLAIN_RUN = /[^\\'"$`\s;&|()<>]+/y;
+/** Only a space, a tab and a line break end a word; another kind of space is a part of it. */
+const PLAIN_RUN = /[^\\'"$` \t\n;&|()<>]+/y;
 const DOUBLE_RUN = /[^\\"$`]+/y;
 const BRACE_RUN = /[^\\'"$`}]+/y;
 const PARAMETER = /([!#]?)([A-Za-z_]\w*|\d+|[@*#?$!-])/y;
@@ -293,7 +298,7 @@ class Reader {
         this.nested();
       } else if (sign === "(") {
         // `name()`: what follows is its body.
-        isBody = words.length === 1 && this.give(/\(\s*\)/y) !== null;
+        isBody = words.length === 1 && this.give(/\([ \t]*\)/y) !== null;
         if (isBody) {
           words = [];
           continue;
@@ -302,10 +307,14 @@ class Reader {
         this.at += 1;
         this.nested();
       } else if ((sign === "<" || sign === ">" || sign === "&") && !/[<>]\(/.test(this.next(2))) {
-        this.redirect(redirects);
+        this.redirect(redirects, "0");
       } else {
         // `2>file`: the number is no word of its own.
-        if (this.give(/\d+(?=[<>])/y) !== null) continue;
+        const number = this.give(/\d+(?=[<>])/y)?.[0];
+        if (number !== undefined) {
+          this.redirect(redirects, number);
+          continue;
+        }
         const word = this.word();
         const bare = bareText(word);
         if (words.length === 0 && isKeyword(bare)) continue;
@@ -323,19 +332,19 @@ class Reader {
 
   /** Spaces and comments; with `lines`, line breaks too. */
   private blanks(lines = false): void {
-    while (this.give(/(?:[^\S\n]|\\\r?\n)+/y) !== null || (lines && this.give(/\n+/y) !== null));
+    while (this.give(/(?:[ \t]|\\\n)+/y) !== null || (lines && this.give(/\n+/y) !== null));
     if (this.has("#")) this.give(/#[^\n]*/y);
   }
 
   /** `for NAME in a b c` */
   private forHead(): void {
     this.blanks();
-    if (this.arithmetic()) return;
+    if (this.arithmetic(true)) return;
     const name = this.give(/[A-Za-z_]\w*/y)?.[0];
     if (name === undefined) return;
     const words: Word[] = [];
     this.blanks(true);
-    if (this.give(/in(?=\s)/y) !== null) {
+    if (this.give(/in(?=[ \t\n])/y) !== null) {
       this.blanks();
       while (this.at < this.line.length && !/[;&|()\n]/.test(this.next(1))) {
         const from = this.at;
@@ -375,7 +384,8 @@ class Reader {
     this.isWhole = false;
   }
 
-  private redirect(redirects: Redirect[]): void {
+  private redirect(redirects: Redirect[], number: string): void {
+    const isInput = /^0+$/.test(number);
     const sign = this.give(REDIRECT)?.[0] ?? "";
     if (sign === "") {
       this.at += 1;
@@ -389,7 +399,7 @@ class Reader {
         end: parts.map((part) => part.text).join(""),
         isLiteral: parts.some((part) => part.quoted),
         trimsTabs: sign === "<<-",
-        done: (body) => redirects.push({ kind: "text", writes: false, word: body }),
+        done: (body) => redirects.push({ kind: "text", writes: false, isInput, word: body }),
       });
       return;
     }
@@ -398,6 +408,7 @@ class Reader {
     redirects.push({
       kind: sign === "<<<" ? "text" : "file",
       writes: sign.includes(">"),
+      isInput: isInput && !sign.startsWith(">"),
       word,
     });
   }
@@ -408,7 +419,7 @@ class Reader {
     this.heredocs = [];
     for (const { end, isLiteral, trimsTabs, done } of waiting) {
       const from = this.at;
-      let to = this.line.length;
+      let to = -1;
       while (this.at < this.line.length) {
         const start = this.at;
         const stop = this.line.indexOf("\n", start);
@@ -418,7 +429,9 @@ class Reader {
         to = start;
         break;
       }
-      const body = this.line.slice(from, to);
+      // Where such a text ends without its last line, shells do not agree.
+      if (to === -1) this.isWhole = false;
+      const body = this.line.slice(from, to === -1 ? undefined : to);
       if (isLiteral) done(wordOf([text(body, true)]));
       else
         done(
@@ -453,7 +466,7 @@ class Reader {
   }
 
   /** `((…))`. False, with nothing read, when it is a bracket in a bracket: `((a); b)`. */
-  private arithmetic(): boolean {
+  private arithmetic(isLoop = false): boolean {
     const from = this.at;
     if (!this.has("((") || this.brackets.has(from)) return false;
     const { isWhole } = this;
@@ -473,7 +486,9 @@ class Reader {
         }
       }
     });
-    if (open === 0 && this.line[this.at - 2] === ")") return true;
+    // zsh runs `((a; b))` as commands, so only what can be nothing but a sum is one.
+    const isSum = isLoop || !NO_SUM.test(this.line.slice(from + 2, this.at - 2));
+    if (open === 0 && this.line[this.at - 2] === ")" && isSum) return true;
     this.brackets.add(from);
     this.steps.length = count;
     this.isWhole = isWhole;
@@ -596,9 +611,12 @@ class Reader {
       this.quoted(parts, true);
     } else {
       const name = this.give(NAME)?.[0];
+      // zsh takes `$NAME:h` for a part of the value, bash for the value and `:h`.
+      const isPart = name !== undefined && /^:[ahrelutpqQAP](?!\w)/.test(this.next(3));
       parts.push(
         name === undefined ? text("$", true) : { kind: "name", name, quoted, fallback: null },
       );
+      if (isPart) parts.push({ kind: "unknown", inLine: false });
     }
   }
 

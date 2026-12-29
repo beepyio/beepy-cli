@@ -341,6 +341,12 @@ describe("secrets behind escaped quotes", () => {
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
+  it("refuses a value that begins on the next line", () => {
+    for (const quote of ['"', "'", '\\"'])
+      for (const name of ["--password ", "password="])
+        expect(maskCommand(`./x ${name}${quote}\n${value}${quote}`)).toBeNull();
+  });
+
   it("leaves what is empty, or a variable, alone", () => {
     for (const text of [
       `-d "{\\"password\\":\\"\\",\\"a\\":\\"b\\"}"`,

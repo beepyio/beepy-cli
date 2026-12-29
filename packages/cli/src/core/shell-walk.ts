@@ -19,6 +19,8 @@ export interface Walk {
   readonly texts: ReadonlySet<string>;
   /** What stands where a program does. */
   readonly programs: ReadonlySet<string>;
+  /** Scripts that a shell reads: it looks for these on the `PATH` too, whether or not they can be started. */
+  readonly scripts: ReadonlySet<string>;
   /** Every `PATH` that the line sets. */
   readonly searchPaths: ReadonlySet<string>;
   /** Every folder that the line may be in. */
@@ -71,7 +73,7 @@ const AWKS = /^[gmn]?awk$/;
 const INLINE = /^-(?:[A-Za-z]*[ceEr]|p|pe|-eval|-print|-command|command|encodedcommand)$|^\/c$/i;
 /** They start the program that their words name. */
 const WRAPPERS =
-  /^(?:sudo|doas|env|nohup|time|timeout|gtimeout|nice|ionice|chrt|taskset|stdbuf|setsid|setarch|xargs|exec|command|builtin|noglob|nocorrect|watch|parallel|flock|chroot|caffeinate|unbuffer|busybox|toybox|strace|ltrace|dtruss|script|su|runuser|start-process|start)$/i;
+  /^(?:sudo|doas|env|nohup|time|timeout|gtimeout|nice|ionice|chrt|taskset|stdbuf|setsid|setarch|xargs|exec|command|builtin|noglob|nocorrect|watch|parallel|flock|chroot|caffeinate|unbuffer|busybox|toybox|strace|ltrace|dtruss|script|su|runuser|start-process|start|repeat|systemd-run)$/i;
 /** They run something of their own that a word names. */
 const TASK_RUNNERS =
   /^(?:npm|pnpm|yarn|npx|pnpx|bunx|bun|deno|corepack|make|gmake|just|task|rake|bundle|gradlew?|mvnw?|ant|cargo|go|dotnet|composer|poetry|uv|uvx|pipx|tox|nox|docker|podman|kubectl|ssh|git|gh|systemctl|launchctl|service|open)$/i;
@@ -87,7 +89,7 @@ const DOES_MORE =
 const DECLARERS = /^(?:export|declare|typeset|local|readonly)$/;
 const FILLERS = /^(?:read|mapfile|readarray|getopts|let|vared)$/;
 const FOLDER_OPTION =
-  /^(?:-C|--(?:cwd|chdir|directory|prefix|dir|work-tree|project-directory))(?:=([\s\S]*))?$/;
+  /^(?:-C|--(?:cwd|chdir|directory|prefix|dir|work-tree|project-directory|working-directory|workdir))(?:=([\s\S]*))?$/;
 const SETS = /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/;
 /** A text that may be a line of its own which goes to another folder. */
 const MOVES_IN_TEXT = /(?:^|[;&|(\n])\s*(?:cd|pushd)\s/;
@@ -113,6 +115,7 @@ const isOption = (word: string) => /^[-+]./.test(word);
 class Walker {
   readonly texts = new Set<string>();
   readonly programs = new Set<string>();
+  readonly scripts = new Set<string>();
   readonly searchPaths = new Set<string>();
   readonly folders = new Set<string>();
   readonly codes: string[] = [];
@@ -205,6 +208,8 @@ class Walker {
           }
           const before = state;
           state = this.command(step, state, line);
+          // In `a || b && c`, c also comes after an a that went well, without b.
+          if (step.joined === "or") state = united([state, before], this.lookUp);
           // `a && b` may end before b, and a `cd` may fail; setting a variable does not.
           if (state !== before && (step.joined !== "first" || state.folders !== before.folders))
             ends.push(before);
@@ -298,7 +303,10 @@ class Walker {
   /** What a word may be once the shell has filled it in. */
   private expand(word: Word, state: State): Value {
     let texts = [""];
-    let doubt: Doubt = word.isPattern ? 1 : 0;
+    const [first] = word.parts;
+    // `~ann` is somebody's home folder, or a name that zsh gives to one.
+    const isNamedHome = first?.kind === "text" && !first.quoted && /^~[^/]/.test(first.text);
+    let doubt: Doubt = word.isPattern || isNamedHome ? 1 : 0;
     for (const [i, part] of word.parts.entries()) {
       let more: Value;
       switch (part.kind) {
@@ -307,9 +315,11 @@ class Walker {
           break;
         case "name": {
           more = this.value(part.name, state);
+          // With an IFS of its own, the line is cut in other places than at spaces.
+          if (!part.quoted && state.vars.has("IFS")) more = { ...more, doubt: 2 };
           if (part.fallback === null) break;
           const other = this.expand(part.fallback, state);
-          const isSet = state.vars.has(part.name) || more.doubt === 0;
+          const isSet = state.vars.has(part.name) || more.doubt !== 1;
           more = isSet
             ? { texts: [...more.texts, ...other.texts], doubt: maxDoubt(more.doubt, other.doubt) }
             : other;
@@ -362,7 +372,10 @@ class Walker {
         const sets =
           part?.kind === "text" && !part.quoted ? (SETS.exec(part.text)?.[1] ?? null) : null;
         if (sets !== null || !splits(word)) return [{ text, doubt, sets }];
-        return pieces(text).map((piece) => ({ text: piece, doubt, sets: null }));
+        const cut = pieces(text);
+        // What is not known is not nothing.
+        if (cut.length === 0 && doubt > 0) return [{ text, doubt, sets: null }];
+        return cut.map((piece) => ({ text: piece, doubt, sets: null }));
       });
       after.push(this.chosen(step, args, state, line));
     }
@@ -380,7 +393,15 @@ class Walker {
     if (words.length === 0) return state;
     // `A=b program` sets it for that program alone.
     const after = this.program(step, words, state, line);
-    return start > 0 && after === state ? before : after;
+    if (start === 0) return after;
+    if (after === state) return before;
+    const vars = new Map(after.vars);
+    for (const { sets } of args.slice(0, start)) {
+      const old = before.vars.get(sets ?? "");
+      if (old === undefined) vars.delete(sets ?? "");
+      else vars.set(sets ?? "", old);
+    }
+    return { ...after, vars };
   }
 
   private assign(arg: Arg, state: State): State {
@@ -405,7 +426,11 @@ class Walker {
     /** Where a program may stand: `sudo -u ann env A=b deploy` has it in four places. */
     const places = [...leads(words, 0)];
     for (const [i, { text }] of words.entries())
-      if (/^-(?:exec|ok)(?:dir)?$/.test(text)) places.push(...leads(words, i + 1));
+      if (/^-(?:exec|ok)(?:dir)?$/.test(text)) {
+        places.push(...leads(words, i + 1));
+        // It runs in every folder where something is found.
+        if (text.endsWith("dir")) this.isKnown = false;
+      }
     const isReader = READERS.test(nameOf(words[0]?.text ?? ""));
     const onlyReads =
       isReader &&
@@ -431,6 +456,9 @@ class Walker {
         this.aside(text, state);
     }
     const isPlace = new Set(places);
+    // `env A=b program` sets it for that program alone.
+    let inner = state;
+    for (const i of places) if (words[i] !== undefined) inner = this.assign(words[i], inner);
     for (const [i, { text }] of words.entries()) {
       // `echo sh x` runs no shell.
       if ((isReader && !isPlace.has(i)) || !KNOWN.some((known) => known.test(nameOf(text))))
@@ -440,7 +468,8 @@ class Walker {
         this.stop();
         break;
       }
-      state = this.runner(step, words, i, isPlace.has(i), state);
+      const after = this.runner(step, words, i, isPlace.has(i), inner);
+      if (after !== inner) state = inner = after;
     }
     return state;
   }
@@ -491,7 +520,10 @@ class Walker {
         this.walkLine(text.slice(text.indexOf("=") + 1), state);
       }
     if (name === "source" || name === ".") {
-      if (args[0] !== undefined) this.runs(args[0]);
+      if (args[0] !== undefined) {
+        this.runs(args[0]);
+        this.scripts.add(args[0].text);
+      }
       this.isTainted = true;
     }
     return this.sets(name, args, state);
@@ -502,7 +534,9 @@ class Walker {
     let state = before;
     if (DECLARERS.test(name)) {
       if (args.some(({ text }) => /^-\w*n/.test(text)) && name !== "export") this.isTainted = true;
-      for (const arg of args) state = this.assign(arg, state);
+      // `-l`, `-u` and `-i` change the value.
+      const isOther = args.some(({ text }) => /^-\w*[luicLRZ]/.test(text));
+      for (const arg of args) state = this.assign(isOther ? { ...arg, doubt: 2 } : arg, state);
     } else if (FILLERS.test(name) || (name === "printf" && args[0]?.text === "-v")) {
       for (const { text } of args)
         if (/^[A-Za-z_]\w*$/.test(text))
@@ -548,9 +582,11 @@ class Walker {
     if (operand !== undefined && operand.text !== "-" && !readsInput) {
       // `find … -exec sh {} +`, `xargs -I{} sh {}`
       this.runs(operand.text.includes("{}") ? { ...operand, doubt: 2 } : operand);
+      this.scripts.add(operand.text);
       return;
     }
-    if (isPlace) this.input(step, words, at, state, true);
+    if (isPlace && !args.some(({ text }) => /^--(?:version|help)$/.test(text)))
+      this.input(step, words, at, state, true);
   }
 
   /** A program that reads what it runs from its input. */
@@ -561,7 +597,7 @@ class Walker {
     state: State,
     isShell: boolean,
   ): void {
-    const sources = step.redirects.filter(({ writes }) => !writes);
+    const sources = step.redirects.filter(({ isInput }) => isInput);
     for (const { kind, word } of sources) {
       const { texts, doubt } = this.expand(word, state);
       for (const text of texts)
@@ -571,7 +607,8 @@ class Walker {
         } else this.runs({ text, doubt });
     }
     const isHanded = words.slice(0, at).some(({ text }) => nameOf(text) === "xargs");
-    if ((sources.length === 0 && step.joined === "pipe") || isHanded) this.miss(2, true);
+    // Its input comes from a pipe, maybe from one around the brackets that it stands in.
+    if (sources.length === 0 || isHanded) this.miss(2, true);
   }
 
   private interpreter(
@@ -724,7 +761,7 @@ function isBareHidden(text: string, previous: string | undefined): boolean {
 /** Whether the shell cuts the word at the spaces of what it fills in. */
 const splits = (word: Word): boolean =>
   word.parts.some((part) => part.kind === "name" && (!part.quoted || part.name === "@"));
-const pieces = (text: string): string[] => text.split(/\s+/).filter((piece) => piece !== "");
+const pieces = (text: string): string[] => text.split(/[ \t\n]+/).filter((piece) => piece !== "");
 
 const capped = (texts: readonly string[]): string[] => [...new Set(texts)].slice(0, MAX_CHOICES);
 

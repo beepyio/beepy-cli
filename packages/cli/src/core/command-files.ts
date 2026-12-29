@@ -173,7 +173,10 @@ function filledIn(rt: Runtime, word: string): string {
 /** How long the files of a shell line may take to read. */
 const SHELL_FILES_MS = 30_000;
 
-type Followed = Pick<Walk, "texts" | "programs" | "searchPaths" | "folders" | "isKnown">;
+type Followed = Pick<
+  Walk,
+  "texts" | "programs" | "scripts" | "searchPaths" | "folders" | "isKnown"
+>;
 
 /** As {@link walkShellLine}, by the words alone: for PowerShell, whose lines are not read any closer. */
 function followWords(rt: Runtime, line: string): Followed {
@@ -194,6 +197,7 @@ function followWords(rt: Runtime, line: string): Followed {
   return {
     texts: new Set(words.map(({ text }) => text)),
     programs: new Set(words.filter((word) => word.startsProgram).map(({ text }) => text)),
+    scripts: new Set(),
     searchPaths: new Set(),
     folders,
     isKnown: !UNKNOWN_IN_POWERSHELL.test(filledIn(rt, line)),
@@ -215,7 +219,7 @@ export function followCommand(rt: Runtime, words: Words): Followed {
 /** Every path that may be meant: each name from each folder, and the programs that the `PATH` leads to. */
 async function pathsOf(
   rt: Runtime,
-  { texts, programs, searchPaths, folders }: Followed,
+  { texts, programs, scripts, searchPaths, folders }: Followed,
   check: () => void,
 ): Promise<ReadonlySet<string>> {
   if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");
@@ -225,6 +229,15 @@ async function pathsOf(
     for (const place of placesIn(text)) for (const from of folders) paths.add(resolve(from, place));
   }
   const searched = [rt.env.PATH, ...searchPaths];
+  for (const text of scripts) {
+    if (text === "" || /[/\\\0]/.test(text)) continue;
+    for (const PATH of searched)
+      for (const entry of (PATH ?? DEFAULT_PATH).split(rt.platform === "win32" ? ";" : ":"))
+        for (const folder of entry.startsWith("/") ? [rt.cwd] : folders) {
+          check();
+          paths.add(resolve(folder, entry, text));
+        }
+  }
   for (const text of programs) {
     if (/[/\\]/.test(text)) continue;
     for (const PATH of searched) {

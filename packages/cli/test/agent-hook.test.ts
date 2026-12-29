@@ -238,6 +238,16 @@ describe("beepy agent hook: a yes", () => {
       "PATH=$(pwd):$PATH tool",
       "./{deploy,x}.sh",
       "sh 'open",
+      "cd ~name && ./deploy.sh",
+      "D=$(ls); cd $D; ./deploy.sh",
+      "D=$(ls); $D",
+      "IFS=,; X=cd,app; $X; ./deploy.sh",
+      "find . -name x -execdir ./deploy.sh {} +",
+      "cat deploy.sh | (sh)",
+      "cat deploy.sh | { sh; }",
+      "declare -l D=APP; sh $D/x.sh",
+      "D=app/x; sh $D:h/x.sh",
+      "echo $(cat <<E\nhi\nE)\nls",
     ])
       expect([text, await about(text)]).toEqual([text, note]);
     expect(await about("sh $X", { description: "x".repeat(400), run_in_background: true })).toBe(
@@ -268,6 +278,9 @@ describe("beepy agent hook: a yes", () => {
       "psql -c 'select * from users where a > 1'",
       "awk '{print $1}' x.txt | sort | uniq -c",
       "python3 -c 'import sys; print(sys.argv[1])' a",
+      "bash --version && node -v",
+      "IMG=app; docker push $IMG:latest",
+      'while IFS= read -r f; do echo "$f"; done < x.txt; D=app; ls $D',
     ];
     for (const text of usual) {
       const { decision } = await s.decide(command(text));

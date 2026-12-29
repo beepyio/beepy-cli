@@ -184,8 +184,11 @@ function maskNamed(text: string, hides: Decide): string {
     const found = startsQuoted(text, at)
       ? quotedAt(text, at, lineEnd(at))
       : bareAt(text, at, BARE_VALUE);
-    if (found === null || holdsNothing(found)) continue;
+    if (found === null) continue;
     const { open, value, close, isOpen } = found;
+    // The value may begin on the next line.
+    const goesOn = value === "" && text[at + open.length] === "\n";
+    if (holdsNothing(found) && !goesOn) continue;
     if (open !== "" && !isOpen && value.includes("…")) continue;
     const end = at + open.length + value.length + close.length;
     const named = { name: name[0], after: text.slice(end, end + 64) };
@@ -256,7 +259,7 @@ function maskSpaced(text: string, hides: Decide): string {
     if (found === null) continue;
     const { open, value, close, isOpen } = found;
     const option = lead[0].replace(/[\s\\]+$/, "");
-    if (value === "" || value === "…" || isNoSecret(option, value)) continue;
+    if ((value === "" && !isOpen) || value === "…" || isNoSecret(option, value)) continue;
     const end = at + open.length + value.length + close.length;
     const named = { name: `${option}=`, after: text.slice(end, end + 64) };
     if (!hides({ value, named, isOpen })) continue;
@@ -349,7 +352,9 @@ const PLACE = /^(?:[./~]|[A-Za-z]:[\\/])|:\/\//;
 /** What stands in front of a part of a path, which may be what runs; not that of an address (`https://token@host`). */
 const IN_A_PATH = /(?<!:\/)\/$|\\$/;
 /** The value goes on behind what was found of it. Another `name=` after a comma is no part of it. */
-const GOES_ON = /^["']?[\p{L}\p{N}_]|^,(?![\w.-]+[=:])[\p{L}\p{N}_]/u;
+const GOES_ON = /^(?:[\\`]{0,16}["'])?[\p{L}\p{N}_]|^,(?![\w.-]+[=:])[\p{L}\p{N}_]/u;
+/** `$NAME\\"tail`: more than the variable. */
+const ESCAPED_TAIL = /^[\\`]{1,16}["'][\p{L}\p{N}_]/u;
 /** A token shape goes on where no token does: `ghp_….sh` is the name of a file. */
 const SHAPE_GOES_ON = /^(?:\.?[\p{L}\p{N}_]|[/\\])/u;
 /** `NAME= word`: for a shell an empty value, and `word` is the program it starts. */
@@ -361,7 +366,10 @@ class NotPlain extends Error {}
 /** Hides only a value that is plain; throws {@link NotPlain} when it is neither that nor surely no secret. */
 const hidesPlain: Decide = ({ value, named, shape, isOpen }) => {
   if (isOpen === true) throw new NotPlain();
-  if (VARIABLE.test(value)) return false;
+  if (VARIABLE.test(value)) {
+    if (ESCAPED_TAIL.test(named?.after ?? "")) throw new NotPlain();
+    return false;
+  }
   // What an earlier shape has hidden already is no longer there to judge.
   const isPlain = PLAIN.test(value.replaceAll("…", "x"));
   if (!isPlain || IN_A_PATH.test(shape?.before ?? "") || SHAPE_GOES_ON.test(shape?.after ?? ""))
