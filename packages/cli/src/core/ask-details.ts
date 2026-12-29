@@ -4,7 +4,7 @@ import type { Ask, AskDetailsInput } from "@beepyio/sdk";
 import { shownWords, type Words } from "./command-words.js";
 import { CliError } from "./errors.js";
 import { maskCommand, maskWords, type Hidden } from "./secret-mask.js";
-import { hidesOnlySecrets, showsWhatRuns } from "./what-runs.js";
+import { checkShown, hidesOnlySecrets } from "./what-runs.js";
 
 /** Limits of public.v1 (AskDetailsInput), checked here so a wrong value exits 64 before any call. */
 const MAX_RUNS = 4_000;
@@ -23,7 +23,7 @@ const UNSEEN =
 /** Looks like a space and is none: a shell takes it for a letter, so another file could be named than one reads. */
 const NO_SPACE = /(?! )\p{Zs}/u;
 
-const length = (text: string) => Array.from(text).length;
+export const length = (text: string) => Array.from(text).length;
 
 /** The first unseen character, written visibly (`\u202e`); null when there is none. */
 function unseenIn(text: string, more?: RegExp): string | null {
@@ -55,19 +55,23 @@ function shownCommand(runs: string): { readonly text: string; readonly hidden: n
     throw new CliError("secret_not_plain", "--runs");
   const count = length(masked.text);
   if (count > MAX_RUNS) throw new CliError("runs_too_long", String(count));
-  if (masked.hidden > 0 && !showsWhatRuns(masked.text)) throw new CliError("secret_may_run");
+  if (masked.hidden > 0) checkShown(masked.text);
   return masked;
 }
 
+/** The words around a text that say whose it is. */
+type Marked = (text: string) => string;
+
 /** One line beside the command. Spaces and line breaks at its ends go, as `$(…)` may leave some there. */
-function shownLine(flag: string, value: string): string {
+function shownLine(flag: string, value: string, marked: Marked): string {
   const line = value.trim();
   const blank = flag === "--where" ? NO_SPACE : undefined;
   if (line === "" || /[\t\n\r]/.test(line) || unseenIn(line, blank) !== null)
     throw new CliError("detail_line_invalid", flag);
   const masked = maskCommand(line);
   if (masked === null) throw new CliError("secret_not_plain", flag);
-  if (length(masked.text) > MAX_LINE) throw new CliError("detail_line_too_long", flag);
+  const room = MAX_LINE - length(marked(""));
+  if (length(masked.text) > room) throw new CliError("detail_line_too_long", flag);
   return masked.text;
 }
 
@@ -85,9 +89,14 @@ function shownStart(words: Words): { readonly text: string; readonly hidden: num
 
 /**
  * What the ask shows of what a yes starts; undefined without these flags and without a command. Every other one needs
- * `--runs`, or `words`: the command that beepy starts itself after a yes.
+ * `--runs`, or `words`: the command that beepy starts itself after a yes. `marked` says on each line whose words it
+ * holds; `about` is given back without it, as Beepy's own words come in front of that one.
  */
-export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsInput | undefined {
+export function askDetails(
+  flags: DetailFlags,
+  words: Words | null,
+  marked: Marked = (text) => text,
+): AskDetailsInput | undefined {
   const given = LINES.filter((name) => flags[name] !== undefined);
   if (flags.runs === undefined && words === null) {
     const [first] = [...given, ...(flags.permanent === true ? ["permanent"] : [])];
@@ -98,7 +107,12 @@ export function askDetails(flags: DetailFlags, words: Words | null): AskDetailsI
   return {
     runs: text,
     runs_kind: "command",
-    ...Object.fromEntries(given.map((name) => [name, shownLine(`--${name}`, flags[name] ?? "")])),
+    ...Object.fromEntries(
+      given.map((name) => {
+        const line = shownLine(`--${name}`, flags[name] ?? "", marked);
+        return [name, name === "about" ? line : marked(line)];
+      }),
+    ),
     permanent: flags.permanent === true,
     // A command that comes after `&&` is the shell's: nothing here ties it to what the ask shows.
     tied: words !== null,
@@ -118,42 +132,32 @@ export function hiddenIn(command: string | Words): readonly Hidden[] {
   return found;
 }
 
-/** The same with another line about the command, or without one. */
-export function withAbout(details: AskDetailsInput, about: string | undefined): AskDetailsInput {
-  const rest = { ...details };
-  delete rest.about;
-  return about === undefined ? rest : { ...rest, about };
-}
-
-/** Two parts of one line. The second is cut when both do not fit. */
-export function joinedLine(first: string, second: string | undefined): string {
-  const both = `${first} ${second ?? ""}`.trim();
-  return length(both) <= MAX_LINE
-    ? both
-    : `${Array.from(both)
-        .slice(0, MAX_LINE - 1)
-        .join("")}…`;
-}
+/** The same with another line about the command. */
+export const withAbout = (details: AskDetailsInput, about: string): AskDetailsInput => ({
+  ...details,
+  about,
+});
 
 /** How much of what an agent says about its command stands on the card. */
 const MAX_SAID = 150;
-const MIN_SAID = 12;
+/** A few letters of a longer text say nothing. */
+const MIN_CUT = 12;
 
-/**
- * What an agent says about its command, as one line of up to `room` characters; undefined when there is nothing that
- * may be shown.
- */
-export function saidLine(description: string | undefined, room: number): string | undefined {
-  const max = Math.min(room, MAX_SAID);
-  // A few letters say nothing.
-  if (max < MIN_SAID) return undefined;
-  const line = (description ?? "").replace(/\s+/g, " ").trim();
-  if (line === "" || unseenIn(line) !== null) return undefined;
-  const masked = maskCommand(line)?.text;
-  if (masked === undefined || length(masked) <= max) return masked;
-  return `${Array.from(masked)
-    .slice(0, max - 1)
+/** The text in up to `room` characters; undefined when nothing of it fits, or when it is empty. */
+export function cutTo(text: string, room: number): string | undefined {
+  if (text === "") return undefined;
+  if (length(text) <= room) return text;
+  if (room < MIN_CUT) return undefined;
+  return `${Array.from(text)
+    .slice(0, room - 1)
     .join("")}…`;
+}
+
+/** What an agent says about its command, as one line; undefined when there is nothing that may be shown. */
+export function saidLine(description: string | undefined): string | undefined {
+  const line = (description ?? "").replace(/\s+/g, " ").trim();
+  if (unseenIn(line) !== null) return undefined;
+  return cutTo(maskCommand(line)?.text ?? "", MAX_SAID);
 }
 
 /** The longest command that is looked into, with the secrets that the card hides. */
@@ -170,6 +174,8 @@ export function shellDetails(command: string, folder: string): AskDetailsInput {
     // Nobody has typed `--runs` here.
     if (error instanceof CliError && error.code === "secret_not_plain" && error.detail === "--runs")
       throw new CliError("command_secret_not_plain");
+    if (error instanceof CliError && error.code === "detail_line_too_long")
+      throw new CliError("hook_folder_unclear");
     throw error;
   }
   // A place that does not read as it is would name another folder.

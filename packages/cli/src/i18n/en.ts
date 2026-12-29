@@ -7,6 +7,9 @@
  */
 type Em = (text: string) => string;
 const asIs: Em = (text) => text;
+/** Somebody else's words: with no quote inside, so that they end where the last one stands. */
+const quoted = (text: string): string =>
+  `"${text.replace(/["\u201c-\u201f\u00ab\u00bb\uff02]/g, "'")}"`;
 
 export const en = {
   program: {
@@ -283,7 +286,7 @@ A tool that cannot open a browser uses an API key with beepy ask instead.
       title: "Let Claude Code run this command?",
       outsideSandbox: "Runs outside the sandbox.",
       inBackground: "Runs in the background.",
-      claudeSays: (text: string) => `Claude says: ${text}`,
+      claudeSays: (text: string) => `Claude says: ${quoted(text)}`,
       /* The reasons go to Claude, or into Claude Code's own prompt. */
       approved: "Approved in Beepy.",
       denied:
@@ -646,16 +649,23 @@ without hiding a part of the command is not sent (exit code 64).
       "The answered ask does not show the command that was sent, so its answer starts nothing.",
     askingAgain: (name: string) =>
       `"${name}" has changed since the ask was sent, so that answer starts nothing. Asking once more.`,
-    /** In front of the line about a command, when the files it starts cannot all be named before it runs. */
+    /** First in the line about a command, when beepy cannot tell all that it does. */
     notAllKnown: "Beepy cannot check a part of it.",
-    /** In front of it: the files that are compared again right before the start. */
+    /** Then the files that are compared again right before the start. It never says that one of them is what runs. */
     compared: (names: string, more: number) =>
-      `Compared: ${names}${more === 0 ? "" : ` and ${String(more)} more`}.`,
-    /** For `--runs`, where the shell starts the command and beepy only shows it. */
+      `Beepy only checks that these files are unchanged before the line starts: ${names}${more === 0 ? "" : ` and ${String(more)} more`}.`,
+    /** The same when no name can be shown. */
+    comparedCount: (count: number) =>
+      `Beepy only checks that ${count === 1 ? "1 file is" : `${String(count)} files are`} unchanged before the line starts.`,
     comparedNone: "Beepy compared no files.",
-    /** The line in the second ask; the person has just said yes to the same command. */
-    changedSince: (name: string | null) =>
-      `Asked again: ${name ?? "a file it uses"} changed after the first answer.`,
+    /** What the caller says about the command, so that nobody takes it for Beepy's own word. */
+    senderSays: (text: string) => `Sender says: ${quoted(text)}`,
+    /** In front of all that in the second ask, as long as there is room for it. */
+    changedSince: (name: string | null): readonly string[] => [
+      ...(name === null ? [] : [`Asked again: ${name} changed after the first answer.`]),
+      "Asked again: a file that Beepy checks changed after the first answer.",
+      "Asked again: a file changed.",
+    ],
     ended: { ok: "Finished", failed: "Failed", stopped: "Stopped" },
     cancelledBy: {
       sender: "The ask was canceled by its sender.",
@@ -888,13 +898,18 @@ command runs anyway (--strict makes a successful command exit 1 then).
       `The command holds a character nobody can see or tell from a space (${character}), so nothing was sent.`,
     detail_line_invalid: (flag: string) =>
       `${flag} takes one line, not empty and without characters nobody can see.`,
-    detail_line_too_long: (flag: string) => `${flag} takes up to 200 characters.`,
+    // 200 on the ask, less the words that mark it as the sender's.
+    detail_line_too_long: (flag: string) => `${flag} takes up to 185 characters.`,
     secret_not_plain: (flag: string) =>
       `${flag} seems to hold a secret that cannot be hidden safely, so nothing was sent.`,
     secret_not_plain_hint:
       "Name a variable instead, in single quotes: --runs './x --token \"$TOKEN\"'",
     secret_may_run: "What looks like a secret there may be what runs, so nothing was sent.",
     secret_may_run_hint: "Put the secret into a variable before, outside this line.",
+    password_takes_no_value:
+      "Not sent: --password takes no value here, so the next word is no password.",
+    password_takes_no_value_hint:
+      "Put --password in front of another option: dropdb --password -h db shop",
     command_empty: "There is no command after --, so nothing was sent.",
     command_with_runs:
       "Give the command once: after -- (beepy starts it), or in --runs (it does not).",

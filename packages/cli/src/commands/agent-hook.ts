@@ -3,7 +3,7 @@
 import type { Command } from "commander";
 import type { Ask } from "@beepyio/sdk";
 import type { AskDetailsInput } from "@beepyio/sdk";
-import { hiddenIn, MAX_LINE, saidLine, shellDetails, withAbout } from "../core/ask-details.js";
+import { hiddenIn, saidLine, shellDetails, withAbout } from "../core/ask-details.js";
 import { buildQuestion, waitSeconds } from "../core/ask-input.js";
 import { takeBack } from "../core/ask-wait.js";
 import { PASSED_ON } from "../core/child.js";
@@ -14,7 +14,7 @@ import {
   readShellFiles,
   type FileStates,
 } from "../core/command-files.js";
-import { checkedLines } from "./compared.js";
+import { cardLine, comparedFiles } from "./card-line.js";
 import { CliError, type CliErrorCode } from "../core/errors.js";
 import { ExitCode } from "../core/exit-codes.js";
 import {
@@ -50,6 +50,12 @@ const DENIED: ReadonlySet<CliErrorCode> = new Set<CliErrorCode>([
   "runs_unseen_character",
 ]);
 
+/** What to do instead, for failures that a change of the command mends. */
+const HINTS: Readonly<Partial<Record<CliErrorCode, string>>> = {
+  secret_may_run: messages.errors.secret_may_run_hint,
+  password_takes_no_value: messages.errors.password_takes_no_value_hint,
+};
+
 interface HookOptions {
   readonly wait: string;
   readonly channel?: string;
@@ -78,21 +84,24 @@ function stoppable(rt: Runtime) {
 }
 
 /** The line under the command: what beepy compared, what Claude Code asks for beside it, and what Claude says. */
-function aboutLine(
+const aboutLine = (
   rt: Runtime,
   run: ShellRequest,
   files: FileStates,
   details: AskDetailsInput,
-): string | undefined {
-  const parts = [
-    ...checkedLines(rt, followLine(rt, run.command, run.shell), files, details),
-    ...(run.outsideSandbox ? [t.outsideSandbox] : []),
-    ...(run.inBackground ? [t.inBackground] : []),
-  ];
-  const said = saidLine(run.description, MAX_LINE - [...parts, t.claudeSays("")].join(" ").length);
-  if (said !== undefined) parts.push(t.claudeSays(said));
-  return parts.length === 0 ? undefined : parts.join(" ");
-}
+  changed?: readonly string[],
+): string =>
+  cardLine({
+    details,
+    isKnown: followLine(rt, run.command, run.shell).isKnown,
+    compared: comparedFiles(rt, files, details.runs),
+    changed,
+    more: [
+      ...(run.outsideSandbox ? [t.outsideSandbox] : []),
+      ...(run.inBackground ? [t.inBackground] : []),
+    ],
+    said: { text: saidLine(run.description), by: t.claudeSays },
+  });
 
 /** Asks on the phone whether the command may run, and says what that means for Claude Code. */
 async function askFirst(
@@ -109,7 +118,7 @@ async function askFirst(
     const shown = shellDetails(run.command, rt.cwd);
     const hidden = hiddenIn(run.command);
     let files = await readShellFiles(rt, run.command, run.shell);
-    const about = () => aboutLine(rt, run, files, shown);
+    const about = (changed?: readonly string[]) => aboutLine(rt, run, files, shown, changed);
     await checkHidden(rt, hidden, files);
     const { channelId, ...sender } = await askSender(rt, out, scope, o.channel);
     // Nobody is asked with a test key, so there is no yes to wait for.
@@ -187,11 +196,8 @@ async function askFirst(
     if (isStopped()) return deny(t.stopped);
     const { title } = problemJson(error);
     // What to do instead: the reason is all that Claude Code and the person at the computer get.
-    const hint =
-      error instanceof CliError && error.code === "secret_may_run"
-        ? ` ${messages.errors.secret_may_run_hint}`
-        : "";
-    const why = clean(`${String(title)}${hint}`);
+    const hint = error instanceof CliError ? HINTS[error.code] : undefined;
+    const why = clean([String(title), ...(hint === undefined ? [] : [hint])].join(" "));
     return error instanceof CliError && DENIED.has(error.code)
       ? deny(t.notAllowed(why))
       : atTheDesk(t.notAsked(why));

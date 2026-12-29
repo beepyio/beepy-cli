@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
+import { CliError } from "./errors.js";
+import { baseName, isPasswordSwitch } from "./known-programs.js";
 import { standsAsSecret } from "./secret-mask.js";
 import { hiddenPlaces } from "./secret-places.js";
 import { HIDDEN, walkShellLine } from "./shell-walk.js";
@@ -66,6 +68,21 @@ export function showsWhatRuns(masked: string): boolean {
     [...names].some((name) => new RegExp(String.raw`(?<!\w)${name}(?!\w)`).test(code)),
   );
   return !hidesWhatRuns && !makesWhatRuns && !isInCode;
+}
+
+/** Is the value behind a `--password` hidden that takes none? What stands there is the name of the database then. */
+function hidesDatabase(masked: string): boolean {
+  const words = masked.split(/[\s"']+/);
+  const at = words.findIndex((word, i) => word === "--password" && words[i + 1] === HIDDEN);
+  return (
+    at !== -1 && words.slice(0, at).some((word) => isPasswordSwitch(baseName(word), "--password"))
+  );
+}
+
+/** Fails when the line, with its secrets hidden, does not show all that it runs. */
+export function checkShown(masked: string): void {
+  if (showsWhatRuns(masked)) return;
+  throw new CliError(hidesDatabase(masked) ? "password_takes_no_value" : "secret_may_run");
 }
 
 /** Whether all that is hidden in such a line is surely a secret, and not only named like one. */

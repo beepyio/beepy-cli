@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Joystery Ltd
 import { isApiKeyShape, keyHint } from "./key-mask.js";
+import { endsAsSecret, looksLikeSecret } from "./secret-names.js";
 
 /*
  * Masking of well-known secret shapes, in command output that goes into a post (`beepy run --tail`) and in a command that
@@ -366,6 +367,12 @@ const EMPTY_VALUE = /[^\s:=]=[ \t]+$/;
 /** A secret stands in the command that cannot be hidden without hiding what a shell acts on. */
 class NotPlain extends Error {}
 
+/** `"token_type": ` without what separates it from its value. */
+const bareName = (named: string): string => /^[\w.-]*/.exec(named)?.[0] ?? "";
+/** Has the value nothing of a secret but a word somewhere in its name? */
+const isOrdinary = (named: string, value: string): boolean =>
+  !endsAsSecret(bareName(named)) && !looksLikeSecret(value);
+
 /** Hides only a value that is plain; throws {@link NotPlain} when it is neither that nor surely no secret. */
 const hidesPlain: Decide = ({ value, named, shape, isOpen }) => {
   if (isOpen === true) throw new NotPlain();
@@ -404,17 +411,45 @@ export interface Hidden {
 }
 
 /**
+ * Masks with {@link hidesPlain}, and leaves what stands behind a name that does not end as a secret's does. When such a
+ * value is hidden elsewhere (`password=x&password_confirmation=x`), it masks once more and hides it there too.
+ */
+function maskPlain<T>(mask: (hides: Decide, add: (one: Hidden) => void) => T, found: Hidden[]): T {
+  const once = (known: ReadonlySet<string>) => {
+    const hidden: Hidden[] = [];
+    const left = new Set<string>();
+    const add = (one: Hidden) => {
+      hidden.push(one);
+    };
+    const hides: Decide = (one) => {
+      const { value, named, shape } = one;
+      if (named !== undefined && isOrdinary(named.name, value) && !known.has(value)) {
+        left.add(value);
+        return false;
+      }
+      if (!hidesPlain(one)) return false;
+      add({ text: shape?.whole ?? value, isShape: shape !== undefined });
+      return true;
+    };
+    return { masked: mask(hides, add), hidden, left };
+  };
+  let result = once(new Set());
+  const again = result.hidden.map(({ text }) => text).filter((text) => result.left.has(text));
+  if (again.length > 0) result = once(new Set(again));
+  found.push(...result.hidden);
+  return result.masked;
+}
+
+/**
  * The command with its secrets hidden, for the person who approves it. That person must see all that a shell acts on, so
  * only plain values are hidden: letters, digits and a few signs. Null when it holds a secret, or what looks like one,
  * that is not plain: then it can be neither hidden nor sent. What it hides is added to `found`.
  */
-export function maskCommand(command: string, found: Hidden[] = []): MaskedCommand | null {
+export const maskCommand = (command: string, found: Hidden[] = []): MaskedCommand | null =>
+  maskPlain((hides) => maskLine(command, hides), found);
+
+function maskLine(command: string, hides: Decide): MaskedCommand | null {
   if (PEM_BEGIN.test(command) || PEM_END.test(command)) return null;
-  const hides: Decide = (one) => {
-    if (!hidesPlain(one)) return false;
-    found.push({ text: one.shape?.whole ?? one.value, isShape: one.shape !== undefined });
-    return true;
-  };
   const hide = (text: string) => maskShapes(text, hides, REACH);
   try {
     if (command.includes("…")) {
@@ -466,16 +501,24 @@ function secretIn(word: string, { previous, mysql, curl }: Before): Cut {
     if (user !== null) return { lead: user[1] ?? "", value: user[2] ?? "" };
   }
   const named = NAMED_WORD.exec(word);
-  if (named === null || POINTER.test(named[1] ?? "") || LISTS_MORE.test(word)) return null;
-  return { lead: named[1] ?? "", value: named[2] ?? "" };
+  const [, lead = "", value = ""] = named ?? [];
+  if (named === null || POINTER.test(lead) || LISTS_MORE.test(word)) return null;
+  return isOrdinary(lead, value) ? null : { lead, value };
 }
+
 /**
  * As {@link maskCommand}, for a command given as its words. Where a word ends is known here, so a secret with a quote, a
  * space or a `;` in it is seen whole, and refused.
  */
-export function maskWords(
+export const maskWords = (
   words: readonly string[],
   found: Hidden[] = [],
+): readonly MaskedCommand[] | null => maskPlain((hides, add) => maskEach(words, hides, add), found);
+
+function maskEach(
+  words: readonly string[],
+  hides: Decide,
+  add: (one: Hidden) => void,
 ): readonly MaskedCommand[] | null {
   const masked: MaskedCommand[] = [];
   let before: Before = { previous: "", mysql: false, curl: false };
@@ -488,13 +531,13 @@ export function maskWords(
       curl: before.curl || CURL.test(name),
     };
     if (cut === null || cut.value === "" || VARIABLE.test(cut.value)) {
-      const shown = maskCommand(word, found);
+      const shown = maskLine(word, hides);
       if (shown === null) return null;
       masked.push(shown);
       continue;
     }
     if (!PLAIN.test(cut.value) || PLACE.test(cut.value) || cut.lead.includes("…")) return null;
-    found.push({ text: cut.value, isShape: false });
+    add({ text: cut.value, isShape: false });
     masked.push({ text: `${cut.lead}${hiddenValue(cut.value)}`, hidden: 1 });
   }
   return masked;

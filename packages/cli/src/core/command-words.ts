@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Joystery Ltd
 import { CliError } from "./errors.js";
 import { maskWords } from "./secret-mask.js";
-import { showsWhatRuns } from "./what-runs.js";
+import { checkShown } from "./what-runs.js";
 
 /** A command as its words: the program and its arguments. */
 export type Words = readonly [string, ...string[]];
@@ -63,7 +63,7 @@ export function shownWords(words: Words): { readonly text: string; readonly hidd
   });
   const text = shown.join(" ");
   const hidden = masked.reduce((sum, word) => sum + word.hidden, 0);
-  if (hidden > 0 && !showsWhatRuns(text)) throw new CliError("secret_may_run");
+  if (hidden > 0) checkShown(text);
   return { text, hidden };
 }
 

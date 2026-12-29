@@ -101,37 +101,6 @@ export function looksElsewhere(name: string, args: readonly string[]): boolean {
   return at > 0 || own.some((arg) => /^-(?!-$)/.test(arg));
 }
 
-/** Options and words of a program that surely name a file in the folder where it starts. What is missing is not named. */
-export function filesOf(name: string, args: readonly string[]): readonly string[] {
-  if (args.some((arg) => FOLDER_OPTION.test(arg))) return [];
-  const behind = (option: RegExp) => args.filter((_, i) => option.test(args[i - 1] ?? ""));
-  const [first = ""] = args;
-  switch (name) {
-    // A file may send the program to another folder, where it looks for the next one.
-    case "psql":
-      return behind(/^(?:-f|--file)$/).slice(0, 1);
-    case "make":
-      return behind(/^(?:-f|--file|--makefile)$/).slice(0, 1);
-    case "rake":
-      return behind(/^(?:-f|--rakefile)$/).slice(0, 1);
-    case "helm":
-      return /^(?:upgrade|install|template)$/.test(first) ? behind(/^(?:-f|--values)$/) : [];
-    case "kubectl":
-      return /^(?:apply|create|delete|replace|diff)$/.test(first)
-        ? behind(/^(?:-f|--filename)$/)
-        : [];
-    case "docker": {
-      const files: string[] = [];
-      // Behind the word that says what to do, `-f` may be an option of a program in a container.
-      for (let at = 1; first === "compose" && /^(?:-f|--file)$/.test(args[at] ?? ""); at += 2)
-        files.push(args[at + 1] ?? "");
-      return files;
-    }
-    default:
-      return [];
-  }
-}
-
 const PASSWORD = /^--password$/;
 const TOKEN = /^--token$/;
 const MYSQL = /^(?:mysql[a-z]*|mariadb(?:-[a-z]+)?)$/;

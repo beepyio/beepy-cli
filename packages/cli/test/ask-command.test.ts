@@ -130,6 +130,7 @@ function setup(o: Setup = {}) {
   return { folder, file, sent, keys, calls, started, raised, clock, ask, details, rt };
 }
 
+const ONLY = "Beepy only checks that these files are unchanged before the line starts:";
 const CONFIRM = ["--confirm", "Deploy?"];
 const DEPLOY = ["--", "./deploy.sh", "prod"];
 const edit = (path: string) => {
@@ -144,8 +145,8 @@ describe("beepy ask --confirm … -- <command>", () => {
     expect(m.details(1)).toEqual({
       runs: "./deploy.sh prod 'a b'",
       runs_kind: "command",
-      where: "api-prod",
-      about: "Compared: deploy.sh.",
+      where: 'Sender says: "api-prod"',
+      about: `${ONLY} deploy.sh.`,
       permanent: false,
       tied: true,
       hidden_parts: 0,
@@ -336,8 +337,7 @@ describe("a file that changes while the ask waits", () => {
     expect(m.sent).toHaveLength(2);
     expect(m.details(2)).toEqual({
       ...m.details(1),
-      about:
-        "Asked again: deploy.sh changed after the first answer. Compared: deploy.sh. Release 2",
+      about: `Asked again: deploy.sh changed after the first answer. ${ONLY} deploy.sh. Sender says: "Release 2"`,
       replaces: askId(1),
     });
     expect(m.sent[1]).toMatchObject({ title: "Deploy?", expires_in: 595 });
@@ -469,13 +469,13 @@ describe("a file that changes while the ask waits", () => {
     const m = setup({ env: { PATH: "/bin" } });
     const note = "Beepy cannot check a part of it.";
     await m.ask(...CONFIRM, "--", "sh", "-c", "sh dep*.sh");
-    expect(m.details(1).about).toBe(note);
+    expect(m.details(1).about).toBe(`${note} Beepy compared no files.`);
     await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh $(ls)");
-    expect(m.details(2).about).toBe(`${note} Ships it`);
+    expect(m.details(2).about).toBe(`${note} Beepy compared no files. Sender says: "Ships it"`);
     await m.ask(...CONFIRM, "--about", "Ships it", "--", "sh", "-c", "sh ./deploy.sh");
-    expect(m.details(3).about).toBe("Compared: deploy.sh. Ships it");
+    expect(m.details(3).about).toBe(`${ONLY} deploy.sh. Sender says: "Ships it"`);
     await m.ask(...CONFIRM, "--", "./deploy.sh", "--rotate-token", "production");
-    expect(m.details(4).about).toBe(`Compared: deploy.sh. ${note}`);
+    expect(m.details(4).about).toBe(`${note} ${ONLY} deploy.sh.`);
   });
 
   it("sends nothing when what it would hide is the name of a file", async () => {
@@ -497,7 +497,7 @@ describe("a file that changes while the ask waits", () => {
     });
     await m.ask(...CONFIRM, ...DEPLOY, "--token", secret);
     expect(m.details(2).about).toBe(
-      "Asked again: a file it uses changed after the first answer. Compared: deploy.sh. Beepy cannot check a part of it.",
+      `Asked again: a file that Beepy checks changed after the first answer. Beepy cannot check a part of it. ${ONLY} deploy.sh and 1 more.`,
     );
     expect(JSON.stringify(m.sent)).not.toContain(secret);
   });

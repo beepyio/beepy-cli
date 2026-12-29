@@ -154,6 +154,8 @@ function setup(o: Setup = {}) {
 const command = (text: string, more: Fields = {}) => ({ tool_input: { command: text, ...more } });
 
 const NOTE = "Beepy cannot check a part of it.";
+const ONLY = "Beepy only checks that these files are unchanged before the line starts:";
+const NONE = "Beepy compared no files.";
 
 describe("beepy agent hook: a yes", () => {
   it("shows exactly the request, and allows exactly it", async () => {
@@ -174,7 +176,7 @@ describe("beepy agent hook: a yes", () => {
         runs: "./deploy.sh prod",
         runs_kind: "command",
         where: folder,
-        about: "Compared: deploy.sh. Claude says: Deploy to prod",
+        about: `${ONLY} deploy.sh. Claude says: "Deploy to prod"`,
         tied: true,
         permanent: false,
         hidden_parts: 0,
@@ -188,9 +190,9 @@ describe("beepy agent hook: a yes", () => {
     await decide(command("ls", { description: "x".repeat(400) }));
     await decide(command("ls", { description: 'use TOKEN="a b;c"' }));
     const about = sent.map((ask) => (ask.details as Fields).about);
-    expect(about[0]).toBe("Runs outside the sandbox. Runs in the background.");
-    expect(about[1]).toBe(`Claude says: ${"x".repeat(149)}…`);
-    expect(about[2]).toBeUndefined();
+    expect(about[0]).toBe(`${NONE} Runs outside the sandbox. Runs in the background.`);
+    expect(about[1]).toBe(`${NONE} Claude says: "${"x".repeat(149)}…"`);
+    expect(about[2]).toBe(NONE);
   });
 
   it("hides a plain secret on the card and gives the real command back", async () => {
@@ -199,6 +201,41 @@ describe("beepy agent hook: a yes", () => {
     expect(decision).toBe("allow");
     expect(sent[0]?.details).toMatchObject({ runs: "./deploy.sh --token …", hidden_parts: 1 });
     expect(answer.updatedInput).toEqual({ command: "./deploy.sh --token abc123" });
+  });
+
+  it("keeps the note in the second ask, whatever the names are", async () => {
+    const name = `database/${"add-an-index-to-orders-".repeat(3)}.sql`;
+    const s = setup({
+      waiting: (n) => {
+        if (n === 1) writeFileSync(s.file(name), "select 2");
+      },
+    });
+    mkdirSync(s.file("database"));
+    writeFileSync(s.file(name), "select 1");
+    await s.decide(command(`psql -f ${name} && some-tool`, { description: "Adds an index" }));
+    const about = s.sent.map((ask) => String((ask.details as Fields).about));
+    expect(about).toHaveLength(2);
+    for (const text of about) expect(text).toContain(`${NOTE} Beepy only checks that`);
+    expect(about[1]).toMatch(/^Asked again: .+ changed after the first answer\. /);
+  });
+
+  it("shows what is only named a little like a secret", async () => {
+    const { sent, decide } = setup();
+    await decide(command("SECRETS_ENV=production ./deploy.sh"));
+    expect(sent[0]?.details).toMatchObject({
+      runs: "SECRETS_ENV=production ./deploy.sh",
+      hidden_parts: 0,
+    });
+  });
+
+  it("says what to do when the word behind --password is the database", async () => {
+    const { sent, decide } = setup();
+    const { decision, reason } = await decide(command("dropdb --password shop"));
+    expect(decision).toBe("ask");
+    expect(reason).toContain("Put --password in front of another option");
+    expect(sent).toHaveLength(0);
+    await decide(command("dropdb --password -h localhost shop"));
+    expect(sent[0]?.details).toMatchObject({ runs: "dropdb --password -h localhost shop" });
   });
 
   it("asks nobody when a hidden value may be what runs", async () => {
@@ -262,9 +299,9 @@ describe("beepy agent hook: a yes", () => {
       "D=app/x; sh $D:h/x.sh",
       "echo $(cat <<E\nhi\nE)\nls",
     ])
-      expect([text, await about(text)]).toEqual([text, NOTE]);
+      expect([text, (await about(text))?.toString().split(" Beepy ")[0]]).toEqual([text, NOTE]);
     expect(await about("sh $X", { description: "x".repeat(400), run_in_background: true })).toBe(
-      `${NOTE} Runs in the background. Claude says: ${"x".repeat(129)}…`,
+      `${NOTE} ${NONE} Runs in the background. Claude says: "${"x".repeat(102)}…"`,
     );
   });
 
@@ -281,10 +318,10 @@ describe("beepy agent hook: a yes", () => {
       "docker compose up -d",
       "NODE_ENV=production npm start",
       "kubectl get pods -o json",
-      "psql -c 'select * from users where a > 1'",
       "bash --version && node -v",
     ];
     const others = [
+      "psql -c 'select * from users where a > 1'",
       "cd app && npm ci && npm test 2>&1 | tail -20",
       "D=app; cd $D && ./deploy.sh",
       "sh $APP/deploy.sh",
@@ -300,10 +337,10 @@ describe("beepy agent hook: a yes", () => {
         text,
         "allow",
         !whole.includes(text)
-          ? NOTE
+          ? expect.stringMatching(/^Beepy cannot check a part of it\. Beepy /)
           : text.endsWith("./deploy.sh")
-            ? "Compared: app/deploy.sh."
-            : null,
+            ? `${ONLY} deploy.sh, app/deploy.sh.`
+            : NONE,
       ]);
     }
   });
@@ -320,8 +357,8 @@ describe("beepy agent hook: a yes", () => {
     copyFileSync(s.file("deploy.sh"), s.file("app/deploy.sh"));
     await s.decide(command("cd app && ./deploy.sh"));
     expect(s.sent.map((ask) => (ask.details as Fields).about)).toEqual([
-      "Compared: app/deploy.sh.",
-      `Asked again: app changed after the first answer. ${NOTE}`,
+      `${ONLY} deploy.sh, app/deploy.sh.`,
+      `Asked again: app changed after the first answer. ${NOTE} ${ONLY} deploy.sh, app/deploy.sh.`,
     ]);
   });
 
@@ -335,8 +372,8 @@ describe("beepy agent hook: a yes", () => {
       command(`sh ${name} && some-tool`, { ...more, description: "Tidy up the whole folder" }),
     );
     expect(s.sent.map((ask) => (ask.details as Fields).about)).toEqual([
-      `${NOTE} Runs outside the sandbox. Runs in the background. Claude says: Tidy up`,
-      `Compared: ${name}. ${NOTE} Runs outside the sandbox. Runs in the background.`,
+      `${NOTE} Beepy only checks that 1 file is unchanged before the line starts. Runs outside the sandbox. Runs in the background. Claude says: "Tidy up"`,
+      `${NOTE} Beepy only checks that 1 file is unchanged before the line starts. Runs outside the sandbox. Runs in the background. Claude says: "Tidy up the whole folder"`,
     ]);
   });
 
@@ -368,8 +405,7 @@ describe("beepy agent hook: a yes", () => {
     expect((await s.decide()).decision).toBe("allow");
     expect(s.sent[1]?.details).toMatchObject({
       replaces: askId(1),
-      about:
-        "Asked again: deploy.sh changed after the first answer. Compared: deploy.sh. Claude says: Deploy to production",
+      about: `Asked again: deploy.sh changed after the first answer. ${ONLY} deploy.sh. Claude says: "Deploy to production"`,
     });
   });
 });

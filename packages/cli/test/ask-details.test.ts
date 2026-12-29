@@ -122,10 +122,10 @@ describe("beepy ask --runs", () => {
       details: {
         runs,
         runs_kind: "command",
-        about: "Beepy compared no files. Adds the index",
-        where: WHERE,
-        changes: "2 tables",
-        checks: "14 passed",
+        about: 'Beepy compared no files. Sender says: "Adds the index"',
+        where: `Sender says: "${WHERE}"`,
+        changes: 'Sender says: "2 tables"',
+        checks: 'Sender says: "14 passed"',
         permanent: true,
         tied: false,
         hidden_parts: 0,
@@ -141,7 +141,7 @@ describe("beepy ask --runs", () => {
     await api.call(...CONFIRM, "--runs", "./deploy.sh --rotate-token production");
     expect(api.sent.map((ask) => (ask.details as Fields).about)).toEqual([
       "Beepy compared no files.",
-      "Beepy compared no files. Beepy cannot check a part of it.",
+      "Beepy cannot check a part of it. Beepy compared no files.",
     ]);
   });
 
@@ -153,7 +153,7 @@ describe("beepy ask --runs", () => {
     expect(code).toBe(0);
     expect(api.sent[0]?.details).toMatchObject({
       runs: "DB_PASSWORD=… ./x",
-      about: "Beepy compared no files. token: …",
+      about: 'Beepy compared no files. Sender says: "token: …"',
       hidden_parts: 1,
     });
     expect(err).toContain("  Runs: DB_PASSWORD=… ./x\n  1 secret hidden\n");
@@ -277,7 +277,7 @@ describe("wrong use exits 64 before any call", () => {
     [["--runs", RUNS, "--where", ""], "--where takes one line"],
     [["--runs", RUNS, "--changes", "a\nb"], "--changes takes one line"],
     [["--runs", RUNS, "--checks", "a\u200bb"], "--checks takes one line"],
-    [["--runs", RUNS, "--about", "x".repeat(201)], "--about takes up to 200 characters."],
+    [["--runs", RUNS, "--about", "x".repeat(201)], "--about takes up to 185 characters."],
     [["--runs", RUNS, "--body", "more"], "With a command Beepy writes the text"],
     [["Text", "--runs", RUNS], "With a command Beepy writes the text"],
     [["--body", "-", "--data", "-"], "Only one of --body and --data can read stdin"],

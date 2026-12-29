@@ -13,6 +13,7 @@ import {
   SCRIPT_RUNNERS,
 } from "./known-programs.js";
 import { isSecretOption } from "./secret-mask.js";
+import { endsAsSecret } from "./secret-names.js";
 import { readShellLine, type Word } from "./shell-line.js";
 import { handsOn, HIDDEN } from "./shell-walk.js";
 
@@ -70,6 +71,15 @@ const PLACE_OPTION = /^-(?:[Cf]|-?[\w-]*(?:dir|directory|cwd|prefix|root|file|fi
 const RUNS_ELSEWHERE = /^(?:docker|podman|kubectl)$/;
 
 const countOf = (text: string): number => text.split(HIDDEN).length - 1;
+
+/** `NAME=…`, `"name": "…"`, `Name: …`, but not `name:…@host`. */
+const BEHIND_NAME = /([A-Za-z_][\w.-]*)(?:[\\`]*["'])*\s{0,9}[:=]\s{0,9}(?:[\\`]*["'])*…(?!@)/g;
+/** Of `all` hidden parts: one behind a name that does not end as a secret's does may be something else. */
+function judged(text: string, all: number): Count {
+  const names = [...text.matchAll(BEHIND_NAME)].filter(([, name = ""]) => !endsAsSecret(name));
+  const some = Math.min(all, names.length);
+  return { sure: all - some, likely: some };
+}
 
 const textOf = ({ parts }: Word): string =>
   parts.map((part) => (part.kind === "text" ? part.text : FILLED)).join("");
@@ -141,7 +151,7 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
       (one) => one.program.test(name) && (one.option.test(option) || one.option.test(previous)),
     )
   )
-    return TAKES_ORDERS.test(name) && HAS_ORDERS.test(text) ? NONE : sure(all);
+    return TAKES_ORDERS.test(name) && HAS_ORDERS.test(text) ? NONE : judged(text, all);
   if (MYSQL.test(name) && /^-p[^\s]/.test(text)) return sure(all);
   if (name === "curl" && (CURL_USER.test(previous) ? /^[^…]*:/ : CURL_USER_WORD).test(text))
     return sure(all);
@@ -156,7 +166,7 @@ function countInWord(name: string, args: readonly string[], at: number, nesting:
   if (PLACE_OPTION.test(previous)) return NONE;
   const inAddress = countInAddress(text);
   return inAddress > 0 || /\s/.test(text) || namesThings(name)
-    ? sure(inAddress)
+    ? judged(text, inAddress)
     : likely([...text.matchAll(NAMED)].filter(([, word = ""]) => isSecretName(word)).length);
 }
 
@@ -181,7 +191,7 @@ function countPlaces(line: string, nesting: number): Count {
     const at = isExport || isAssignment ? texts.length : programAt(texts, start);
     // Whatever cannot be told adds nothing to the count.
     const end = at === -1 ? start : at;
-    for (const text of texts.slice(0, end)) count = sum(count, sure(countInSet(text)));
+    for (const text of texts.slice(0, end)) count = sum(count, judged(text, countInSet(text)));
     if (isAssignment) count = sum(count, sure(countOf(texts[2] ?? "")));
     const program = texts[end] ?? "";
     if (at !== -1 && program !== "") {

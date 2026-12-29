@@ -216,6 +216,17 @@ describe("secrets in a command that somebody approves", () => {
     "set TOKEN=%GITHUB_TOKEN%",
     "x --token-file=/run/secrets/token",
     "git -c credential.helper=/tmp/evil.sh pull",
+    "git -c 'credential.helper=!sh /tmp/x' pull",
+    // a word for a secret in the name, at another place than its end
+    "SECRETS_ENV=production ./x",
+    "export TOKEN_SCOPE=all && ./x",
+    "PASSWORD_RESET_USER=ann ./x",
+    "SECRET_ID=prod/shop ./x",
+    `psql -c "delete from a where token_type = 'refresh'"`,
+    "helm upgrade a ./a --set auth.existingSecret=prod-db",
+    "./x --token-type=all --existing-secret-name=a",
+    `curl -d '{"max_tokens":1024,"token_type":"a b"}' https://x.test/?token_type=all`,
+    `curl -H "X-Token-Scope: all" https://x.test`,
     "TOKEN_URL=https://evil.test/x ./x",
     "git clone https://x:$(id>/tmp/p)@example.test/r.git",
     "echo a … b",
@@ -258,7 +269,6 @@ describe("secrets in a command that somebody approves", () => {
     "secret=https://evil.test/x.sh",
     "${TOKEN:-$(id)}",
     "[ $TOKEN == x ]",
-    "git -c 'credential.helper=!sh /tmp/x' pull",
     `mysql -p"${value} $(id)" prod`,
     `mysql -p"${value}`,
     "curl -u admin:$(id) https://x.test",
@@ -281,6 +291,42 @@ describe("secrets in a command that somebody approves", () => {
   ];
   it.each(refused.map((command) => [command]))("cannot be hidden safely: %#", (command) => {
     expect(maskCommand(command)).toBeNull();
+  });
+});
+
+describe("a name that only holds a word for a secret", () => {
+  const made = fake("", "aB3", 8);
+  it.each([
+    [`SECRET_KEY_BASE=${made} ./x`, "SECRET_KEY_BASE=… ./x", 1],
+    [`TOKEN_TYPE=${fake("ghp_", "aB3", 12)} ./x`, "TOKEN_TYPE=… ./x", 1],
+    ["DB_PASSWORD_2=abc123 API_KEY=abc123 ./x", "DB_PASSWORD_2=… API_KEY=… ./x", 2],
+    [
+      "curl -d 'password=abc123&password_confirmation=abc123&token_type=a' x",
+      "curl -d 'password=…&password_confirmation=…&token_type=a' x",
+      2,
+    ],
+  ])("does not make a secret visible: %#", (command, text, hidden) => {
+    expect(maskCommand(command)).toEqual({ text, hidden });
+  });
+
+  it("is read in the same way in a list of words", () => {
+    const words = (...list: string[]) => maskWords(list)?.map(({ text }) => text);
+    expect(words("env", "SECRETS_ENV=production", "./x", "--token-type=a b")).toEqual([
+      "env",
+      "SECRETS_ENV=production",
+      "./x",
+      "--token-type=a b",
+    ]);
+    expect(words("env", `SECRET_KEY_BASE=${made}`)).toEqual(["env", "SECRET_KEY_BASE=…"]);
+    expect(words("x", "password_confirmation=abc123", "password=abc123")).toEqual([
+      "x",
+      "password_confirmation=…",
+      "password=…",
+    ]);
+  });
+
+  it("still hides its value in output, which nobody approves", () => {
+    expect(maskSecrets("SECRETS_ENV=production", null)).toBe("SECRETS_ENV=…");
   });
 });
 

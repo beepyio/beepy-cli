@@ -44,6 +44,11 @@ describe("what is hidden is surely a secret, or the ask says so", () => {
     "docker exec db dropdb --password shop",
     "kubectl exec db -- dropdb --password shop",
     "sh -c './deploy.sh --rotate-token production'",
+    // the value looks like a secret, its name does not
+    `SECRET_KEY_BASE=${"aB3".repeat(8)} ./deploy.sh`,
+    `docker run -e SECRET_KEY_BASE=${"aB3".repeat(8)} app`,
+    // the same value once more
+    "curl -d 'password=abc123&password_confirmation=abc123' https://x.test",
     // a value behind a name
     "heroku config:set API_KEY=abc123 -a acme-api",
     "fly secrets set API_KEY=abc123",
@@ -155,7 +160,7 @@ describe("what the shell would run is never hidden", () => {
     "export TOKEN=tidy; printenv TOKEN | xargs env",
     "export TOKEN=tidy; printenv TOKEN > a.sh && sh a.sh",
   ])("refuses the line: %#", (line) => {
-    expect(runs(line)).toThrow(/^(?:secret_not_plain|secret_may_run)$/);
+    expect(runs(line)).toThrow(/^(?:secret_not_plain|secret_may_run|password_takes_no_value)$/);
   });
 
   it.each<[Words]>([

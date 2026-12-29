@@ -11,15 +11,8 @@ import type {
   Tone,
 } from "@beepyio/sdk";
 import { withRetries, type Api } from "../core/api.js";
-import {
-  askDetails,
-  hiddenIn,
-  hidesMore,
-  joinedLine,
-  stillShows,
-  withAbout,
-} from "../core/ask-details.js";
-import { checkedLines } from "./compared.js";
+import { askDetails, hiddenIn, stillShows, withAbout } from "../core/ask-details.js";
+import { cardLine, comparedFiles } from "./card-line.js";
 import {
   buildQuestion,
   checkKind,
@@ -512,8 +505,8 @@ export async function askWhileSame(
   o: {
     /** What has changed since the last call, or since the files were read before the first ask. */
     readonly changed: () => Promise<FileChange | null>;
-    /** The line about the command anew, as another file may read differently. */
-    readonly about: () => string | undefined;
+    /** The line about the command anew, as another file may read differently, with what has changed in front. */
+    readonly about: (changed: readonly string[]) => string;
     /** `--data` anew, for the second ask. */
     readonly readData?: () => Promise<string | undefined>;
   },
@@ -545,7 +538,7 @@ export async function askWhileSame(
       expires_in: Math.min(first.expires_in, leftS),
       details: {
         ...first.details,
-        about: changedLine(name, first.details.runs, o.about()),
+        about: o.about(changedTexts(name, first.details.runs)),
         replaces: ask.id,
       },
       ...(data === undefined ? {} : { body: data }),
@@ -560,7 +553,7 @@ async function askAndStart(
   firstFiles: CommandFiles,
   first: CommandAsk,
   waitS: number,
-  about: (files: CommandFiles) => string | undefined,
+  about: (files: CommandFiles, changed: readonly string[]) => string,
   readData: () => Promise<string | undefined>,
 ): Promise<number> {
   let files = firstFiles;
@@ -575,7 +568,7 @@ async function askAndStart(
       files = now;
       return change;
     },
-    about: () => about(files),
+    about: (changed) => about(files, changed),
     readData,
   });
   if (exit === ExitCode.Ok) return startCommand(a.rt, a.out, words, files.program, ask);
@@ -583,12 +576,9 @@ async function askAndStart(
   return exit;
 }
 
-/** The line of the second ask that says why it comes, with the sender's own line behind it when both fit. */
-function changedLine(name: string, runs: string, about: string | undefined): string {
-  // A name that the ask does not show may hold what was hidden in it.
-  const line = t.changedSince(/^[\w.-]{1,80}$/.test(name) && runs.includes(name) ? name : null);
-  return joinedLine(line, about);
-}
+/** Why the second ask comes. A name that the ask does not show may hold what was hidden in it. */
+const changedTexts = (name: string, runs: string): readonly string[] =>
+  t.changedSince(/^[\w.-]{1,80}$/.test(name) && runs.includes(name) ? name : null);
 
 /** The command after `--`, with all that would let a yes start it late, twice or not at all refused. */
 function commandWords(
@@ -665,7 +655,7 @@ async function ask(
   const test = o.testAnswer === undefined ? undefined : testOutcome(question, o.testAnswer);
   const key = idempotencyKey(o.idempotencyKey);
   const words = commandWords(args.command, o, waitS, expiresIn);
-  const shown = askDetails(o, words);
+  const shown = askDetails(o, words, t.senderSays);
   if (o.body === "-" && o.data === "-") throw new CliError("ask_stdin_twice");
   // With what runs, Beepy writes the text itself, so that every app shows the command.
   if (words !== null && (args.text !== undefined || o.body !== undefined))
@@ -673,16 +663,19 @@ async function ask(
   // Before anything else is read, so that a change from here on is seen.
   const files = words === null ? null : await readCommandFiles(rt, words);
   /** What beepy compared stands in front of the sender's own line. */
-  const aboutWith = (now: CommandFiles | null): string | undefined => {
-    if (shown === undefined) return undefined;
-    const checked =
-      words === null || now === null
-        ? [t.comparedNone, ...(hidesMore(shown) ? [t.notAllKnown] : [])]
-        : checkedLines(rt, followCommand(rt, words), now.states, shown);
-    const own = shown.about ?? undefined;
-    return checked.length === 0 ? own : joinedLine(checked.join(" "), own);
-  };
-  const details = shown === undefined ? undefined : withAbout(shown, aboutWith(files));
+  const aboutWith = (
+    from: AskDetailsInput,
+    now: CommandFiles | null,
+    changed?: readonly string[],
+  ): string =>
+    cardLine({
+      details: from,
+      isKnown: words === null || followCommand(rt, words).isKnown,
+      compared: comparedFiles(rt, now?.states ?? new Map(), from.runs),
+      changed,
+      said: { text: from.about, by: t.senderSays },
+    });
+  const details = shown === undefined ? undefined : withAbout(shown, aboutWith(shown, files));
   if (details !== undefined) await checkHidden(rt, hiddenIn(words ?? o.runs ?? ""), files?.states);
   // stdin is read only for `--body -` and `--data -`, so a tool or loop that leaves an open pipe on stdin does not hang the command.
   const body = o.body === undefined ? undefined : await readBody(rt, o.body);
@@ -739,11 +732,18 @@ async function ask(
     ownKey: o.idempotencyKey !== undefined,
     keepOpen: o.expiresIn !== undefined && waitS !== null && expiresIn > waitS,
   };
-  if (words !== null && files !== null && details !== undefined && waitS !== null) {
+  if (
+    words !== null &&
+    files !== null &&
+    shown !== undefined &&
+    details !== undefined &&
+    waitS !== null
+  ) {
     // `--data @file` may show the very file that has changed; what came on stdin can be read only once.
     const readAgain = async () =>
       o.data?.startsWith("@") === true ? readBody(rt, o.data, "data_file_unreadable") : undefined;
-    return askAndStart(asking, words, files, { ...request, details }, waitS, aboutWith, readAgain);
+    const about = (now: CommandFiles, changed: readonly string[]) => aboutWith(shown, now, changed);
+    return askAndStart(asking, words, files, { ...request, details }, waitS, about, readAgain);
   }
 
   const created = await sendAsk(asking, request, key);

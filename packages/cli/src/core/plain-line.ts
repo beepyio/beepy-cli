@@ -3,7 +3,6 @@
 import { resolve } from "node:path";
 import {
   baseName,
-  filesOf,
   holdsSecret,
   isHarmlessName,
   isKnownGit,
@@ -262,8 +261,6 @@ class Judge {
   private folder: string;
   /** Files may stand elsewhere, or be others, than before the line. */
   private hasMoved = false;
-  /** The files that the line starts or reads as they were before it, by their paths. */
-  compared = new Set<string>();
 
   private readonly world: PlainWorld;
   private readonly shell: "posix" | "powershell";
@@ -280,7 +277,6 @@ class Judge {
     if (commands === null) return false;
     let isPlain = true;
     for (const { words, writes, reads } of commands) {
-      if (this.hasMoved) this.forget(words);
       const isKnown = this.command(words, reads);
       isPlain &&= isKnown;
       // Behind what is not understood, nothing is as it was.
@@ -289,21 +285,8 @@ class Judge {
     return isPlain;
   }
 
-  /** A file that is named again after it may have changed is not the one that was compared. */
-  private forget(words: readonly PlainWord[]): void {
-    // Not every system tells the case of a file name.
-    const texts = words.map(({ text }) => text.toLowerCase());
-    for (const path of this.compared)
-      if (texts.some((text) => text.includes(baseName(path).toLowerCase())))
-        this.compared.delete(path);
-  }
-
   private isFile(name: string): boolean {
     return this.world.kindOf(this.folder, name) === "file";
-  }
-
-  private remember(name: string): void {
-    if (!this.hasMoved && this.isFile(name)) this.compared.add(resolve(this.folder, name));
   }
 
   private command(words: readonly PlainWord[], reads: string | null): boolean {
@@ -325,8 +308,7 @@ class Judge {
   ): boolean {
     const [first, ...args] = words;
     if (first === undefined || first.text === "" || !isPlainText(first.text)) return false;
-    if (isOwnScript(first.text) && !isRunner(first.text))
-      return this.starts(first.text, args, reads);
+    if (isOwnScript(first.text) && !isRunner(first.text)) return this.starts(first.text, args);
     // `sudo` may look for a program in other folders than the `PATH` says.
     if (place === "sudo" && !/[/\\]/.test(first.text)) return false;
     const name = baseName(first.text);
@@ -346,18 +328,17 @@ class Judge {
       if (script === undefined || script.text === "" || !isPlainText(script.text)) return false;
       if (PLAIN_SHELLS.has(name) && /^-[le]{0,2}c$/.test(script.text))
         return place !== "sudo" && args.length === 2 && line !== undefined && this.inner(line.text);
-      return !script.text.startsWith("-") && this.starts(script.text, args.slice(1), reads);
+      return !script.text.startsWith("-") && this.starts(script.text, args.slice(1));
     }
     return isKnownProgram(name) && this.known(name, args, reads);
   }
 
   /** A script that the line names. It has to be there: for `deploy`, some programs start `deploy.js`. */
-  private starts(script: string, args: readonly PlainWord[], reads: string | null): boolean {
+  private starts(script: string, args: readonly PlainWord[]): boolean {
     const isPlain =
       !this.hasMoved &&
       this.isFile(script) &&
       args.every(({ text }) => isPlainText(text.replaceAll(VALUE, "x")) && !MOVES_IN_IT.test(text));
-    if (isPlain) for (const file of [script, reads ?? ""]) this.remember(file);
     // What it does to other files is not seen.
     this.hasMoved = true;
     return isPlain;
@@ -384,8 +365,6 @@ class Judge {
       if (!isPlainText(text) || SENDS_ELSEWHERE.test(text)) return false;
       return onlyReads || isRemote || !MAY_BE_A_LINE.test(text.replace(ADDRESSES, ""));
     });
-    if (isPlain && !onlyReads && name !== "git")
-      for (const file of [...filesOf(name, texts), reads ?? ""]) this.remember(file);
     if (!isRemote && !keepsFiles(name, texts)) this.hasMoved = true;
     return isPlain;
   }
@@ -432,7 +411,6 @@ class Judge {
     if (this.nesting >= MAX_NESTING) return false;
     const judge = new Judge({ ...this.world, cwd: this.folder }, "posix", this.nesting + 1);
     judge.hasMoved = this.hasMoved;
-    judge.compared = this.compared;
     const isPlain = judge.isPlain(plainCommands(line, this.world.homedir));
     this.hasMoved = judge.hasMoved;
     return isPlain;
@@ -456,34 +434,21 @@ function isHarmlessSet({ text, sets }: PlainWord): boolean {
   return sets !== null && isHarmlessName(sets) && !text.includes(VALUE);
 }
 
-export interface Plain {
-  /** All that the line runs, and where, stands in the line itself. */
-  readonly isPlain: boolean;
-  /** The files that it starts or reads as they are now, by their paths: none that it may replace before. */
-  readonly compared: ReadonlySet<string>;
-}
-
-const judged = (judge: Judge, commands: readonly PlainCommand[] | null): Plain => ({
-  isPlain: judge.isPlain(commands),
-  compared: judge.compared,
-});
-
-export const readPlainLine = (
+/** Does all that the line runs, and where, stand in the line itself? */
+export const isPlainLine = (
   line: string,
   world: PlainWorld,
   shell: "posix" | "powershell",
-): Plain =>
-  judged(
-    new Judge(world, shell),
+): boolean =>
+  new Judge(world, shell).isPlain(
     shell === "posix" ? plainCommands(line, world.homedir) : powershellCommands(line),
   );
 
 /** The same for a program and its arguments, which no shell reads before it starts. */
-export function readPlainCommand(words: readonly string[], world: PlainWorld): Plain {
+export function isPlainCommand(words: readonly string[], world: PlainWorld): boolean {
   const plain = words.map((text) => ({ text, isLoose: false, sets: null }));
   const isClear = !words.some((word) => word.includes(VALUE));
-  return judged(
-    new Judge(world, "posix"),
+  return new Judge(world, "posix").isPlain(
     isClear ? [{ words: plain, writes: false, reads: null }] : null,
   );
 }

@@ -16,7 +16,7 @@ import {
   type Program,
   type Runtime,
 } from "./runtime.js";
-import { readPlainCommand, readPlainLine, type PlainWorld } from "./plain-line.js";
+import { isPlainCommand, isPlainLine, type PlainWorld } from "./plain-line.js";
 import { MAX_FOLDERS, walkShellLine, walkWords, type Walk } from "./shell-walk.js";
 import { shellWords } from "./shell-words.js";
 import { windowsSystemDir } from "./windows-store.js";
@@ -112,6 +112,13 @@ async function stateOf(path: string, check?: () => void): Promise<string> {
   return info.isFile() ? `file ${await hashOf(real, check)} ${real}` : "other";
 }
 
+/** A program that only the `PATH` leads to: read as any file, but the command does not name it as one. */
+const PROGRAM = "program ";
+
+/** The real place of a file that was read, but for such a program; null when there was none to read. */
+export const realPlace = (state: string): string | null =>
+  /^file \S+ (.+)$/s.exec(state)?.[1] ?? null;
+
 /** By path: what stood there at one moment. */
 export type FileStates = ReadonlyMap<string, string>;
 
@@ -121,16 +128,23 @@ export interface CommandFiles {
   readonly states: FileStates;
 }
 
+/** What is to be read: files that the command names, and programs that the `PATH` leads to. */
+interface Paths {
+  readonly files: ReadonlySet<string>;
+  readonly programs: ReadonlySet<string>;
+}
+
 /** What stands at each of these paths now. Fails when one cannot be read: it could change unseen. */
 async function statesOf(
-  paths: Iterable<string>,
+  { files, programs }: Paths,
   check: () => void = () => undefined,
 ): Promise<FileStates> {
   const states = new Map<string, string>();
-  for (const path of paths) {
+  for (const path of new Set([...files, ...programs])) {
     check();
     try {
-      states.set(path, await stateOf(path, check));
+      const state = await stateOf(path, check);
+      states.set(path, files.has(path) ? state : state.replace(/^file /, PROGRAM));
     } catch (error) {
       if (error instanceof CliError) throw error;
       throw new CliError("command_file_unreadable", basename(path));
@@ -147,10 +161,12 @@ export async function readCommandFiles(rt: Runtime, words: Words): Promise<Comma
   const program = await findProgram(rt, words[0]);
   if (program === null) throw new CliError("command_not_found", words[0]);
   if (rt.platform === "win32") checkForCmd(rt, words, program);
-  const paths = new Set(await pathsOf(rt, followCommand(rt, words), () => undefined));
-  if (program.kind === "file") paths.add(resolve(rt.cwd, program.path));
-  for (const word of words) for (const place of placesIn(word)) paths.add(resolve(rt.cwd, place));
-  return { program, states: await statesOf(paths) };
+  const paths = await pathsOf(rt, followCommand(rt, words), () => undefined);
+  const files = new Set(paths.files);
+  const programs = new Set(paths.programs);
+  if (program.kind === "file") programs.add(resolve(rt.cwd, program.path));
+  for (const word of words) for (const place of placesIn(word)) files.add(resolve(rt.cwd, place));
+  return { program, states: await statesOf({ files, programs }) };
 }
 
 /** Commands and options behind which a PowerShell line goes on in another folder. */
@@ -177,8 +193,6 @@ type Places = Pick<Walk, "texts" | "programs" | "scripts" | "searchPaths" | "fol
 export type Followed = Places & {
   /** False when the ask has to say that a part of the line cannot be checked. */
   readonly isKnown: boolean;
-  /** The files that the ask may name as compared, by their paths. */
-  readonly compared: ReadonlySet<string>;
 };
 
 /** As {@link walkShellLine}, by the words alone: for PowerShell, whose lines are not read any closer. */
@@ -265,18 +279,16 @@ const plainWorldOf = (rt: Runtime): PlainWorld => ({
 export function followLine(rt: Runtime, line: string, shell: "posix" | "powershell"): Followed {
   const walk = shell === "posix" ? walkShellLine(line, worldOf(rt)) : followWords(rt, line);
   const { texts, programs, scripts, searchPaths, folders } = walk;
-  const { isPlain, compared } = readPlainLine(line, plainWorldOf(rt), shell);
-  const isKnown = walk.isKnown && isPlain;
-  return { texts, programs, scripts, searchPaths, folders, isKnown, compared };
+  const isKnown = walk.isKnown && isPlainLine(line, plainWorldOf(rt), shell);
+  return { texts, programs, scripts, searchPaths, folders, isKnown };
 }
 
 /** The same for the words of a command that starts without a shell of its own, such as `sh -c '…'`. */
 export function followCommand(rt: Runtime, words: Words): Followed {
   const walk = walkWords(words, worldOf(rt));
   const { texts, programs, scripts, searchPaths, folders } = walk;
-  const { isPlain, compared } = readPlainCommand(words, plainWorldOf(rt));
-  const isKnown = walk.isKnown && isPlain;
-  return { texts, programs, scripts, searchPaths, folders, isKnown, compared };
+  const isKnown = walk.isKnown && isPlainCommand(words, plainWorldOf(rt));
+  return { texts, programs, scripts, searchPaths, folders, isKnown };
 }
 
 /** Behind a link, `..` leads the system to another place than the names alone say. */
@@ -290,9 +302,10 @@ async function pathsOf(
   rt: Runtime,
   { texts, programs, scripts, searchPaths, folders }: Places,
   check: () => void,
-): Promise<ReadonlySet<string>> {
+): Promise<Paths> {
   if (folders.size > MAX_FOLDERS) throw new CliError("command_files_too_slow");
   const paths = new Set<string>();
+  const onPath = new Set<string>();
   for (const text of texts) {
     check();
     for (const place of placesIn(text))
@@ -317,11 +330,11 @@ async function pathsOf(
       for (const cwd of rt.platform === "win32" || isFixed ? [rt.cwd] : folders) {
         check();
         const program = await findProgram({ ...rt, cwd, env: { ...rt.env, PATH } }, text);
-        if (program?.kind === "file") paths.add(resolve(cwd, program.path));
+        if (program?.kind === "file") onPath.add(resolve(cwd, program.path));
       }
     }
   }
-  return paths;
+  return { files: paths, programs: onPath };
 }
 
 /**
@@ -349,10 +362,16 @@ export async function checkHidden(
 ): Promise<void> {
   const states =
     known ??
-    (await statesOf(hidden.map(({ text }) => resolve(rt.cwd, text)).filter((p) => !isDevice(p))));
+    (await statesOf({
+      files: new Set(hidden.map(({ text }) => resolve(rt.cwd, text)).filter((p) => !isDevice(p))),
+      programs: new Set(),
+    }));
   for (const { text, isShape } of hidden) {
     for (const [path, state] of states)
-      if (state.startsWith("file ") && path === resolve(path, "..", text))
+      if (
+        (state.startsWith("file ") || state.startsWith(PROGRAM)) &&
+        path === resolve(path, "..", text)
+      )
         throw new CliError("secret_may_run");
     // `PASSWORD=test` is no program because there is one of this name.
     if (isShape && (await findProgram(rt, text)) !== null) throw new CliError("secret_may_run");
