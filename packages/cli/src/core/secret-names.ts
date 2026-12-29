@@ -53,6 +53,14 @@ const COUNTS =
 const OTHER_WORD = /(?:token(?:i[sz]|ed)|password(?:less|ed)|secretar)/i;
 /** Letters and digits without a break, as they are made by a machine and not by a person. */
 const RUN = /[A-Za-z0-9]{16,}/g;
+/** A UUID, as the `secret_id` of a Vault AppRole is one; not in an address, a folder or a scope (`<UUID>/.default`). */
+const UUID = /^["']?[\w.-]{0,32}[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}(?![/\\])/i;
+/** One word with the signs of Base64, which may break a run. */
+const ONE_WORD = /^["']?([A-Za-z0-9][\w+/=-]{19,})["']?$/;
+/** Where a small letter, a capital and a digit take turns. */
+const TURN = /[a-z](?=[A-Z0-9])|[A-Z](?=[a-z0-9])|\d(?=[A-Za-z])/g;
+/** In what is random they do so at every second character, in `prod-db-2024-us-east-1` hardly ever. */
+const TURNS_IN_RANDOM = 0.4;
 
 /**
  * Does the name end as that of a secret does: `DB_PASSWORD`, `apiKey`, `API_KEY_PROD`? `SECRETS_ENV` and `token_type`
@@ -90,6 +98,14 @@ export const isByShortWord = (name: string): boolean =>
   SHORT_WORD.test(withoutWhich(name)) ||
   (HOLDS_SHORT_WORD.test(name) && !HOLDS_LONG_WORD.test(name));
 
-/** Does the value itself look like a secret, as that of `SECRET_KEY_BASE`? */
+function isRandomWord(value: string): boolean {
+  const word = ONE_WORD.exec(value)?.[1];
+  if (word === undefined || !/\d/.test(word)) return false;
+  return (word.match(TURN)?.length ?? 0) >= word.length * TURNS_IN_RANDOM;
+}
+
+/** Does the value itself look like a secret, as that of `SECRET_KEY_BASE` or `VAULT_SECRET_ID`? */
 export const looksLikeSecret = (value: string): boolean =>
-  [...value.matchAll(RUN)].some(([run]) => /\d/.test(run) && /[A-Za-z]/.test(run));
+  [...value.matchAll(RUN)].some(([run]) => /\d/.test(run) && /[A-Za-z]/.test(run)) ||
+  UUID.test(value) ||
+  isRandomWord(value);

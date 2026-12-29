@@ -452,6 +452,58 @@ describe("a name that only holds a word for a secret", () => {
       }
   });
 
+  /** Random, with a sign in it before 16 letters and digits stand in a row. */
+  const BROKEN = [fake("", "aB3", 10), fake("", "xY9", 11), fake("", "k7Q", 9)].join("-");
+  it.each([
+    "VAULT_SECRET_ID",
+    "vault.secretId",
+    "secret_id",
+    "SECRET_ID_PROD",
+    "API_KEY_ID",
+    "TOKEN_REF",
+    "API_KEY_BACKEND",
+    "DB_PASSWORD_USER",
+    "SECRET_VERSION",
+  ])("hides a value that is one by itself, whatever the name says: %s", (name) => {
+    // letters and digits hardly take turns in the second one
+    const ids = [UUID, "11223344-5566-4788-9900-aabbccddeeff"].flatMap((id) => [
+      id,
+      id.toUpperCase(),
+      `pat-na1-${id}`,
+      `${id}-prod`,
+    ]);
+    for (const value of [...ids, BROKEN, BROKEN.replaceAll("-", "_")]) {
+      for (const [i, line] of FORMS(name, value).entries())
+        expect(maskCommand(line)).toEqual({ text: FORMS(name, "…")[i], hidden: 1 });
+      expect(maskWords(["env", `${name}=${value}`])?.[1]?.text).toBe(`${name}=…`);
+    }
+  });
+
+  it("hides the id that is a credential, and not the one of a role", () => {
+    expect(maskCommand(`vault write auth/approle/login role_id=ci secret_id=${UUID}`)).toEqual({
+      text: "vault write auth/approle/login role_id=ci secret_id=…",
+      hidden: 1,
+    });
+  });
+
+  it.each([
+    "aws secretsmanager get-secret-value --secret-id prod/db",
+    "aws secretsmanager get-secret-value --secret-id=prod/db-2024-us-east-1",
+    "SECRET_ID=prod-db ./x",
+    `SECRET_ID=${"acme prod secrets 2024 12 29".replaceAll(" ", "-")} ./x`,
+    "TOKEN_REF=sqs-prod-eu-west-1-orders-v2 ./x",
+    "TOKEN_ALGORITHM=ECDHE-ECDSA-AES128-GCM-SHA256 ./x",
+    // an address, a folder or a scope with an id in it
+    `TOKEN_URL=https://login.test/${UUID}/oauth2/token ./x`,
+    `SECRETS_MOUNT=/run/${UUID}/s ./x`,
+    `TOKEN_SCOPE=${UUID}/.default ./x`,
+    `TOKEN_AUDIENCE=api://${UUID} ./x`,
+  ])("shows a plain name, or a place, behind such a name: %s", (command) => {
+    expect(maskCommand(command)).toEqual({ text: command, hidden: 0 });
+    const words = command.split(" ");
+    expect(maskWords(words)?.map(({ text }) => text)).toEqual(words);
+  });
+
   it.each([
     "ssh -o PasswordAuthentication=no a@b.test",
     "DB_PASSWORD_LOGIN=true ./x",
