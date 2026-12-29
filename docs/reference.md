@@ -302,7 +302,7 @@ beepy ask --confirm "Deploy to production?" --runs "./deploy.sh production" --wh
 - Only variables that change nothing of what runs are set, such as `API_KEY` or `NODE_ENV`, not `PATH` or `HOME`.
 - No script or file is used after a command that may have made or replaced it. That is every command but those that only read (`ls`, `cat`, `git status` …): `git pull && ./deploy.sh`, `npm run build && node dist/deploy.js` and `./build.sh && ./deploy.sh` bring the note.
 - All that is hidden is [surely a secret](#showing-what-a-yes-starts).
-- There is no SQL in it, as in `psql -c "…"`.
+- There is no SQL in it that the CLI recognizes, as in `psql -c "…"`. It does not recognize all SQL.
 
 So the note does not say that something is wrong. It says that a yes covers more than the CLI could compare.
 
