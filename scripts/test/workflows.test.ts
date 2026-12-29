@@ -53,6 +53,7 @@ describe("release.yml", () => {
   });
 });
 
+// GitHub has few macOS machines.
 describe("runs that fail although nothing is wrong", () => {
   it("asks for a Mac in one job, alone in a workflow that only another one or a person starts", () => {
     const asksForMac = /macos/;
